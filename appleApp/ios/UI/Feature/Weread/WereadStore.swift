@@ -1212,6 +1212,22 @@ final class WereadStore: ObservableObject {
             // 就先选那一边，不能被「0 秒前刚存过」挡住官方进度。
             let localHasPosition = local.chapterOffset > 0 || local.percent > 0
             let remoteHasPosition = remote.chapterOffset > 0 || remote.percent > 0
+            // 一边有真实位置、另一边只是章首 0 时，通常要选有位置的一边。
+            // 只看时间戳会让「服务端刚被异常上报成 0」压过本机还读得到的
+            // 位置，重进直接回本章开头。
+            if localHasPosition, !remoteHasPosition {
+                // 但云端换了章（chapterUid 不同）且更新时间更晚，说明用户
+                // 在别的设备真的读到了新章开头，这时仍要继承云端，不能为
+                // 了防 0 把云端进度同步整体挡掉。
+                if remote.chapterUid > 0,
+                   remote.chapterUid != local.chapterUid,
+                   remote.updatedAt > 0,
+                   remote.updatedAt > local.savedAt {
+                    remember(remote, bookId: bookId)
+                    return remote.progress
+                }
+                return local.progress
+            }
             if remoteHasPosition, !localHasPosition {
                 remember(remote, bookId: bookId)
                 return remote.progress

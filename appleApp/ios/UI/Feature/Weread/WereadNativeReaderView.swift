@@ -107,6 +107,12 @@ struct WereadNativeReaderView: View {
     /// 只有 true 才允许保存：打开书就退出时不能把章首 0 写成本机最新进度，
     /// 否则本机时间戳永远比官方新，下次就再也继承不到官方进度。
     @State private var hasReadingPosition = false
+    /// 本章最后一个可信位置。退出瞬间若 `chapterReady` / `hasReadingPosition`
+    /// 已被其它路径改掉，至少还能用它兜底，不能把进度退回本章开头。
+    @State private var lastGoodProgress: WereadProgressReport?
+    /// 正在退出/切到网页版：此后到达的滚动消息可能来自正在销毁的页面，
+    /// 不能再用它覆盖刚落盘的位置。
+    @State private var isLeavingReader = false
     /// 待执行的滚动请求。非 nil 时 `updateUIView` 会把它发给 JS，
     /// 发完立刻清空；用「值变化」驱动而不是闭包，避免 WebView 重建后请求丢失。
     @State private var scrollRequest: WereadScrollTarget?
@@ -688,7 +694,15 @@ struct WereadNativeReaderView: View {
                 WereadReaderView(target: webReaderTarget)
             }
         }
+        .onAppear {
+            // 被临时盖住/推入下一层后重新出现时恢复接收滚动消息；
+            // 退出只该在真正离开阅读页后短暂忽略迟到消息，不能永久卡死。
+            if scenePhase == .active, !showWeb {
+                isLeavingReader = false
+            }
+        }
         .onDisappear {
+            isLeavingReader = true
             translationTask?.cancel()
             stopReadingTimer()
             // 先同步落本机再上报：上报要等网络，进程可能先被挂起/回收，
@@ -700,6 +714,7 @@ struct WereadNativeReaderView: View {
         // 目标落盘才是「读到一半被杀」的主要保障。
         .backportOnChange(of: scenePhase) { _, phase in
             if phase == .active {
+                isLeavingReader = false
                 // 只算前台时间：回前台重新起锚点，不补后台停留的秒数。
                 startReadingTimer()
                 pendingUploads = WereadPendingUploadStore.load()
@@ -707,6 +722,7 @@ struct WereadNativeReaderView: View {
                     Task { await refreshNotes() }
                 }
             } else {
+                isLeavingReader = true
                 stopReadingTimer()
                 persistLocalProgress()
                 Task { await saveProgress() }
@@ -715,10 +731,12 @@ struct WereadNativeReaderView: View {
         .backportOnChange(of: showWeb) { _, shown in
             // 进了官方网页阅读器就交给它自己计时，避免两边同时上报。
             if shown {
+                isLeavingReader = true
                 stopReadingTimer()
                 persistLocalProgress()
                 Task { await saveProgress() }
             } else {
+                isLeavingReader = false
                 pdfZoomScale = 1
                 startReadingTimer()
             }
@@ -893,6 +911,26 @@ struct WereadNativeReaderView: View {
                     await refreshNotes()
                 }
             },
+            onHighlightStart: { value, offset in
+                guard token == self.loadToken, !isLeavingReader else { return }
+                // 划线会改正文 DOM 并触发重排；用改 DOM 前取样并随消息
+                // 送来的位置先同步落本机，即使随后排版异常或立即退出，
+                // 也不会退回本章开头。
+                let fraction = min(max(value, 0), 1)
+                let position = max(offset, 0)
+                if position > 0 || fraction > 0.001 {
+                    scrollFraction = fraction
+                    scrollOffset = position
+                    if let chapter = current, chapter.uid == chapterUid {
+                        rememberGoodProgress(
+                            chapter: chapter,
+                            offset: position,
+                            fraction: fraction
+                        )
+                    }
+                }
+                persistLocalProgress()
+            },
             onHighlightTap: { id, text, note, range in
                 guard token == self.loadToken else { return }
                 // 用 id / 原文对回云端条目，带上章信息，删除时才知道删哪条。
@@ -913,7 +951,7 @@ struct WereadNativeReaderView: View {
             },
             onScroll: { value, offset in
                 // 旧页面的 pagehide / 迟到的滚动消息不能覆盖新章节的位置。
-                guard token == self.loadToken else { return }
+                guard token == self.loadToken, !isLeavingReader else { return }
                 let fraction = min(max(value, 0), 1)
                 let position = max(offset, 0)
                 scrollFraction = fraction
@@ -923,6 +961,13 @@ struct WereadNativeReaderView: View {
                 startReadingTimer()
                 // 能收到滚动消息说明用户已经接管位置（恢复阶段 JS 不报）。
                 hasReadingPosition = true
+                if let chapter = current, chapter.uid == chapterUid {
+                    rememberGoodProgress(
+                        chapter: chapter,
+                        offset: position,
+                        fraction: fraction
+                    )
+                }
                 // 滚动中每 2 秒落一次本机；正常退出仍由 saveProgress 兜底。
                 let now = Date().timeIntervalSince1970
                 if chapterUid > 0, now - lastCachedAt > 2 {
@@ -987,6 +1032,8 @@ struct WereadNativeReaderView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             Button {
+                isLeavingReader = true
+                persistLocalProgress()
                 Task { await saveProgress() }
                 dismiss()
             } label: {
@@ -3735,6 +3782,8 @@ struct WereadNativeReaderView: View {
         scrollOffset = 0
         chapterReady = false
         hasReadingPosition = false
+        // 快照只属于上一章；新章没拿到可信位置前不能拿它冒充进度。
+        lastGoodProgress = nil
         lastCachedAt = 0
         // 上一章还没执行完的续读滚动不能落到新章上。
         scrollRequest = nil
@@ -3835,6 +3884,7 @@ struct WereadNativeReaderView: View {
     /// 只在「这本书第一次进章」时执行一次：`restoreFraction` 用完立刻清零，
     /// 否则后面手动翻章会被反复拽回原位（用户会觉得页面在抢滚动）。
     /// 调用点都在 `waitForRender` 之后，确保 DOM 已排版，`scrollTo` 才有意义。
+    @MainActor
     private func restoreScrollIfNeeded(token: Int) {
         let offset = restoreOffset
         let fraction = restoreFraction
@@ -3847,6 +3897,9 @@ struct WereadNativeReaderView: View {
         // 退出时也不会把刚恢复到的位置又覆盖成 0。
         scrollOffset = offset
         scrollFraction = fraction
+        if let chapter = current {
+            rememberGoodProgress(chapter: chapter, offset: offset, fraction: fraction)
+        }
         // 这里不再回写本机：恢复目标要么刚从本机读出，要么刚由
         // `progress(for:)` 把服务端进度 remember 下来，缓存已经是它；
         // 再用当前时间写一遍只会抬高 savedAt，压过后来的官方进度。
@@ -4334,17 +4387,62 @@ struct WereadNativeReaderView: View {
     /// 把当前章的位置取成快照，供异步上报使用。
     @MainActor
     private func progressReport() -> WereadProgressReport? {
-        guard chapterReady, hasReadingPosition, let current else { return nil }
+        guard let current, current.uid > 0 else {
+            // 退出瞬间目录/章节状态可能已经失效；有本章快照就继续用，
+            // 不能因为读不到当前视图而让保存链路直接放弃。
+            return lastGoodProgress
+        }
+        // 退出/换页瞬间状态可能已被别的路径清掉；只要本章还有最后可信
+        // 位置，就返回它，绝不把「拿不到当前状态」当作章首 0 写盘。
+        guard chapterReady, hasReadingPosition else {
+            guard let snapshot = lastGoodProgress,
+                  snapshot.chapterUid == current.uid else {
+                return nil
+            }
+            return snapshot
+        }
         var offset = scrollOffset
         if offset <= 0, scrollFraction > 0.001 {
             offset = Int(Double(max(current.wordCount, 1)) * scrollFraction)
+        }
+        let resolvedOffset = max(offset, 0)
+        let percent = Int((scrollFraction * 100).rounded())
+        // 划线重排若仍把页面带回章首，不能把 0 当成本次真实进度写下去；
+        // 本章已有可信位置时用它兜底。用户真的读回章首时也只是下次从
+        // 旧位置附近续读，不会丢掉已读进度。
+        if resolvedOffset == 0, percent == 0,
+           let snapshot = lastGoodProgress,
+           snapshot.chapterUid == current.uid {
+            return snapshot
         }
         return WereadProgressReport(
             bookId: target.book.id,
             chapterUid: current.uid,
             chapterIndex: current.index,
-            offset: max(offset, 0),
-            percent: Int((scrollFraction * 100).rounded())
+            offset: resolvedOffset,
+            percent: percent
+        )
+    }
+
+    /// 记下本章可信位置，供退出瞬间状态失效时兜底。
+    /// 只在确实有位置时记录；章首 0 不能盖掉已经读到的位置。
+    @MainActor
+    private func rememberGoodProgress(
+        chapter: WereadChapter,
+        offset: Int,
+        fraction: Double
+    ) {
+        guard offset > 0 || fraction > 0.001 else { return }
+        var resolved = max(offset, 0)
+        if resolved == 0 {
+            resolved = Int(Double(max(chapter.wordCount, 1)) * fraction)
+        }
+        lastGoodProgress = WereadProgressReport(
+            bookId: target.book.id,
+            chapterUid: chapter.uid,
+            chapterIndex: chapter.index,
+            offset: resolved,
+            percent: Int((max(fraction, 0) * 100).rounded())
         )
     }
 
@@ -4385,6 +4483,9 @@ struct WereadNativeReaderView: View {
     @discardableResult
     private func persistLocalProgress() -> WereadProgressReport? {
         guard let report = progressReport() else { return nil }
+        if report.offset > 0 || report.percent > 0 {
+            lastGoodProgress = report
+        }
         store.cacheProgress(
             bookId: report.bookId,
             chapterUid: report.chapterUid,
@@ -5164,6 +5265,9 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let translationVisible: Bool
     let highlights: [WereadHighlight]
     let onHighlight: (WereadHighlight) -> Void
+    /// 划线即将改 DOM 前发出（滚动比例、章内字符偏移）：Swift 侧先落一次
+    /// 进度，防排版异常丢位置。
+    let onHighlightStart: (Double, Int) -> Void
     /// 点正文里已有划线：id/text/note/range，Swift 侧弹「删除/改想法」。
     let onHighlightTap: (String, String, String, String) -> Void
     let onScroll: (Double, Int) -> Void
@@ -5549,6 +5653,14 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 // JS 解析完正文就会发 ready，比 didFinish 更早，先用它把
                 // 白屏收掉；两边都调一次，markReady 本身是幂等的。
                 markReady(in: message.webView)
+            case "highlightStart":
+                // 划线改 DOM / 重排前先让阅读器同步落一次进度；位置用
+                // JS 改 DOM 前取样的值，不能等重排后再读。
+                let value = (body["value"] as? NSNumber)?.doubleValue ?? 0
+                let offset = (body["offset"] as? NSNumber)?.intValue ?? 0
+                DispatchQueue.main.async {
+                    self.parent.onHighlightStart(value, offset)
+                }
             case "highlight":
                 let id = (body["id"] as? String) ?? UUID().uuidString
                 let text = (body["text"] as? String) ?? ""
@@ -5888,6 +6000,24 @@ enum WereadReaderHTML {
             var lastSelectionMenuPost = 0;
             var toolsShown = false;
             var toolsFollowFrame = 0;
+            // 划线/恢复划线会改正文 DOM 并触发重排，浏览器会补发 scroll。
+            // 这种 scroll 可能是「撑空隙」后的伪位置（甚至回到章首），不能
+            // 直接当阅读位置上报。必须等用户下一次真实拖动手势产生滚动后
+            // 才恢复信任；单纯点一下（没有 scroll）不解除，避免 touchend
+            // 把重排后的伪位置补报上去。
+            var scrollReportsSuppressed = false;
+            var userGestureSinceSuppress = false;
+            var suppressTouchStartY = null;
+            function suppressScrollReports() {
+                scrollReportsSuppressed = true;
+                userGestureSinceSuppress = false;
+                suppressTouchStartY = null;
+            }
+            function resumeScrollReports() {
+                scrollReportsSuppressed = false;
+                userGestureSinceSuppress = false;
+                suppressTouchStartY = null;
+            }
             // 只上报两种状态：工具条显示/隐藏，以及工具条是否还持有正文选区。
             // Swift 只在「两者都为真且焦点不在输入框」时收起系统编辑菜单。
             function reportTools(visible, hasSelection) {
@@ -6506,6 +6636,19 @@ enum WereadReaderHTML {
                 var groupId = 'h' + Date.now();
                 var rangeText = start + '-' + end;
                 var created = [];
+                // 接下来要改正文 DOM 并重排；先把划线前的位置随消息交给
+                // Swift 同步落盘，再抑制这段时间的伪 scroll。位置在改 DOM
+                // 前取样，即使随后的重排异常或立即退出也能保住进度。
+                suppressScrollReports();
+                var maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+                var scrollValue = maxScroll > 0
+                    ? Math.min(Math.max(window.scrollY / maxScroll, 0), 1)
+                    : 0;
+                window.webkit.messageHandlers.weread.postMessage({
+                    type: 'highlightStart',
+                    value: scrollValue,
+                    offset: currentOffset()
+                });
                 for (var i = 0; i < open.length; i++) {
                     var part = wrapTextSegments(
                         textNodeSegments(root, open[i].start, open[i].end),
@@ -6617,6 +6760,9 @@ enum WereadReaderHTML {
                 list = list || [];
                 var root = document.getElementById('wr-content');
                 if (!root) return;
+                // 恢复/拆除划线同样会重排；这段时间的 scroll 是副作用，
+                // 不能覆盖用户真实阅读位置。
+                suppressScrollReports();
                 // 先把本轮列表里已不存在的 App 划线拆掉。删除划线后本地镜像
                 // 已移除，正文也要立即恢复成普通文字；服务端自己的划线
                 // （wr_highlight_char 等）不在这里处理。
@@ -6957,6 +7103,9 @@ enum WereadReaderHTML {
             }
 
             window.__wrRestoreProgress = function (offset, fraction) {
+                // 书签/笔记跳转是用户明确选定的位置，恢复后要允许上报，
+                // 不能被之前划线留下的抑制挡住。
+                resumeScrollReports();
                 pendingRestore = {
                     offset: Number(offset) || 0,
                     fraction: Number(fraction) || 0,
@@ -7079,6 +7228,8 @@ enum WereadReaderHTML {
                     Math.round(Math.min(Math.max(target, 0), limit))
                 );
                 // 字号变了，旧的滚动比例已经不准，立即上报新 offset。
+                // 这是按正文偏移算出的用户主动落点，不受划线抑制影响。
+                resumeScrollReports();
                 reportScroll(true);
                 return true;
             };
@@ -7094,6 +7245,9 @@ enum WereadReaderHTML {
                 // 恢复本身也会触发 scroll；这时候报上去的落点和 Swift 记的目标
                 // 可能差一行，反复进出就会漂。恢复阶段先不报，等用户自己滚动。
                 if (restoring()) return;
+                // 划线重排触发的 scroll 不是用户滚动，位置可能被撑出的空隙
+                // 带偏；在用户真实拖动产生下一条 scroll 前一律不报。
+                if (scrollReportsSuppressed) return;
                 var max = document.documentElement.scrollHeight - window.innerHeight;
                 var value = max > 0 ? window.scrollY / max : 0;
                 var offset = currentOffset();
@@ -7110,6 +7264,11 @@ enum WereadReaderHTML {
             }
 
             window.addEventListener('scroll', function () {
+                // 真实拖动产生的第一条 scroll 才恢复进度上报；划线重排
+                // 自己补发的 scroll 不算数。
+                if (scrollReportsSuppressed && userGestureSinceSuppress) {
+                    resumeScrollReports();
+                }
                 followToolsOnScroll();
                 if (pendingRestore && !pendingRestore.moved && Date.now() - restoreAt > 400) {
                     pendingRestore.moved = true;
@@ -7125,9 +7284,32 @@ enum WereadReaderHTML {
             // 手指一碰就代表用户接管阅读位置，恢复阶段立即结束。
             ['touchstart', 'mousedown'].forEach(function (name) {
                 window.addEventListener(name, function () {
+                    // 单纯碰一下不解禁：划线后点一下也可能遇到图片加载/重排
+                    // 的伪 scroll，必须看到真实拖动才恢复上报。
                     if (pendingRestore) pendingRestore.moved = true;
                 }, { passive: true });
             });
+            window.addEventListener('touchstart', function (event) {
+                if (!scrollReportsSuppressed) return;
+                var touch = event.touches && event.touches[0];
+                suppressTouchStartY = touch ? touch.clientY : null;
+            }, { passive: true });
+            window.addEventListener('touchmove', function (event) {
+                if (!scrollReportsSuppressed) return;
+                var touch = event.touches && event.touches[0];
+                if (!touch) return;
+                if (suppressTouchStartY === null) {
+                    suppressTouchStartY = touch.clientY;
+                    return;
+                }
+                if (Math.abs(touch.clientY - suppressTouchStartY) > 6) {
+                    userGestureSinceSuppress = true;
+                }
+            }, { passive: true });
+            // 桌面/辅助输入的滚轮是明确的用户滚动，同样可以解禁。
+            window.addEventListener('wheel', function () {
+                if (scrollReportsSuppressed) userGestureSinceSuppress = true;
+            }, { passive: true });
 
             // 退出前/手指松开时立刻补一次，别被 200ms 节流吞掉最后一段。
             ['touchend', 'scrollend', 'pagehide'].forEach(function (name) {
