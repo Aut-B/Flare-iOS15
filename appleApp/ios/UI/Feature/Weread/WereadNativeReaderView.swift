@@ -5739,7 +5739,6 @@ enum WereadReaderHTML {
         html {
             font-size: var(--wr-font-size);
             max-width: 100%;
-            overflow-x: hidden;
         }
         html, body {
             margin: 0;
@@ -5752,13 +5751,23 @@ enum WereadReaderHTML {
             line-height: 1.85;
             -webkit-text-size-adjust: 100%;
             max-width: 100%;
-            overflow-x: hidden;
             word-wrap: break-word;
             overflow-wrap: break-word;
             word-break: break-word;
             -webkit-user-select: text;
             user-select: text;
             -webkit-touch-callout: default;
+        }
+        /* 横向裁剪不能用 overflow-x: hidden：只要另一轴是 visible，规范就会
+           把它算成 auto，html/body 于是带上纵向滚动容器语义。iOS 拖选择柄
+           到屏幕底边时 WebKit 会去滚这个容器而不是页面，表现就是必须先手动
+           滚一下才能继续扩选。overflow: clip 不生成滚动容器，也不会把另一轴
+           提升为 auto；iOS 15/6S 的 WebKit 不支持时整条规则不生效，横向溢出
+           由下面的断行、图片和表格约束从源头挡住。 */
+        @supports (overflow-x: clip) {
+            html, body {
+                overflow-x: clip;
+            }
         }
         /* 正文所有节点都放开选择。WeRead 章节 HTML 自带内联
            `-webkit-user-select:none`（有时还带 !important），只给 p/span
@@ -5781,13 +5790,15 @@ enum WereadReaderHTML {
             -webkit-touch-callout: none !important;
         }
         /* 字号放大到上限时，长英文 / URL / 代码 / 表格 / 图片都不能把正文
-           撑出屏幕。正文整体只纵向重排，横向溢出直接裁掉，不出现左右滚动。 */
+           撑出屏幕。正文只纵向重排；横向兜底交给 html/body 的 clip，正文自己
+           不能加 overflow-x 裁剪，否则又会变成纵向滚动容器。 */
         #wr-content {
             box-sizing: border-box;
             font-size: var(--wr-font-size);
             line-height: 1.85;
             max-width: 100%;
-            overflow-x: hidden;
+            /* 同理不能给正文加 overflow-x: hidden：会把 #wr-content 变成
+               纵向滚动容器。横向溢出一律靠断行和下面的最大宽度约束消化。 */
             overflow-wrap: break-word;
             word-break: break-word;
         }
@@ -5876,6 +5887,7 @@ enum WereadReaderHTML {
             var savedRange = null;
             var lastSelectionMenuPost = 0;
             var toolsShown = false;
+            var toolsFollowFrame = 0;
             // 只上报两种状态：工具条显示/隐藏，以及工具条是否还持有正文选区。
             // Swift 只在「两者都为真且焦点不在输入框」时收起系统编辑菜单。
             function reportTools(visible, hasSelection) {
@@ -6212,6 +6224,41 @@ enum WereadReaderHTML {
                 return { selection: selection, range: selection.getRangeAt(0), text: text };
             }
 
+            // 把工具条贴到 Range 当前的屏幕位置。滚动时每帧只量一次矩形，
+            // 不遍历文本、不改正文 DOM，老设备也只是一次布局读取。
+            function placeTools(range) {
+                if (!range) return false;
+                var rect;
+                try {
+                    rect = range.getBoundingClientRect();
+                } catch (e) {
+                    return false;
+                }
+                if (!rect || (rect.width === 0 && rect.height === 0)) return false;
+                var top = rect.top - 46;
+                if (top < 8) top = rect.bottom + 8;
+                if (top + 40 > window.innerHeight - 8) {
+                    top = Math.max(8, rect.top - 46);
+                }
+                var left = Math.min(Math.max(rect.left + rect.width / 2 - 62, 8), window.innerWidth - 132);
+                tools.style.top = top + 'px';
+                tools.style.left = left + 'px';
+                tools.style.display = 'flex';
+                toolsShown = true;
+                return true;
+            }
+
+            // 滚动时让固定工具条跟着选中文字走；选区本身是 DOM Range，
+            // 高亮由 WebKit 随正文一起滚，这里只补工具条的位置。
+            function followToolsOnScroll() {
+                if (!savedRange || !toolsShown || toolsFollowFrame) return;
+                toolsFollowFrame = window.requestAnimationFrame(function () {
+                    toolsFollowFrame = 0;
+                    if (!savedRange || !toolsShown) return;
+                    if (!placeTools(savedRange)) hideTools();
+                });
+            }
+
             // 微读服务端的 range 是章内文本偏移，必须在 surroundContents 之前算：
             // 包上 mark 之后文本节点会被拆开，再算就不准了。这里用 DOM 文本长度
             // 近似官方渲染口径，落点可能需要真机校准。
@@ -6239,18 +6286,7 @@ enum WereadReaderHTML {
                         }
                         return;
                     }
-                    var rect = current.range.getBoundingClientRect();
-                    if (!rect || (rect.width === 0 && rect.height === 0)) { hideTools(); return; }
-                    var top = rect.top - 46;
-                    if (top < 8) top = rect.bottom + 8;
-                    if (top + 40 > window.innerHeight - 8) {
-                        top = Math.max(8, rect.top - 46);
-                    }
-                    var left = Math.min(Math.max(rect.left + rect.width / 2 - 62, 8), window.innerWidth - 132);
-                    tools.style.top = top + 'px';
-                    tools.style.left = left + 'px';
-                    tools.style.display = 'flex';
-                    toolsShown = true;
+                    if (!placeTools(current.range)) { hideTools(); return; }
                     savedRange = current.range.cloneRange();
                     // 工具条已经显示。iOS 15 的编辑菜单偶尔由 WKContentView
                     // 直接询问，canPerformAction 兜不住；通知 Swift 再收一次，
@@ -6505,14 +6541,16 @@ enum WereadReaderHTML {
                 document.getElementById('wr-hl').addEventListener(name, keepSelection, { passive: true });
                 document.getElementById('wr-note').addEventListener(name, keepSelection, { passive: true });
             });
-            // 点正文或空白处才收起工具条并清掉暂存选区。
-            ['touchstart', 'mousedown'].forEach(function (name) {
-                document.addEventListener(name, function (event) {
-                    if (event.target && tools.contains(event.target)) return;
-                    savedRange = null;
-                    hideTools();
-                }, { passive: true, capture: true });
-            });
+            // 只在「真的点了空白/正文且选区已空」时收起工具条并清掉暂存
+            // Range。不能用 touchstart/mousedown：滚动也是从 touchstart
+            // 开始，一滚就清 savedRange 会让选中态和正文脱节。
+            document.addEventListener('click', function (event) {
+                if (event.target && tools.contains(event.target)) return;
+                var selection = window.getSelection();
+                if (selection && selection.rangeCount && !selection.isCollapsed) return;
+                savedRange = null;
+                hideTools();
+            }, true);
 
             document.getElementById('wr-hl').addEventListener('click', function (event) {
                 event.preventDefault();
@@ -7072,6 +7110,7 @@ enum WereadReaderHTML {
             }
 
             window.addEventListener('scroll', function () {
+                followToolsOnScroll();
                 if (pendingRestore && !pendingRestore.moved && Date.now() - restoreAt > 400) {
                     pendingRestore.moved = true;
                     reportScroll(true);
