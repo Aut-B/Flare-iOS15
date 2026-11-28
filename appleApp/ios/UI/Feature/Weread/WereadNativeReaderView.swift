@@ -2364,8 +2364,11 @@ struct WereadNativeReaderView: View {
     }
 
     /// 上传成功 / 用户删除某条内容后，按「reviewId 精确」或
-    /// 「章 + range + 原文 + 想法正文」精确移除队列项；绝不按同段原文批量清，
-    /// 避免把同一段上的另一条待传想法一起删掉。
+    /// 「章 + range + 原文 + 想法正文」精确移除队列项。
+    ///
+    /// `matchAnyNote` 只给「本次保存已经覆盖同段新建草稿」用：同段同原文在
+    /// 队列里只会保留一条新建项，这次成功的新正文就是它的最终版本，旧正文
+    /// 必须清掉，否则稍后重试会把刚保存的内容又改回旧稿。
     @MainActor
     private func removePendingUploadsMatching(
         bookId: String,
@@ -2391,8 +2394,8 @@ struct WereadNativeReaderView: View {
             if !reviewKey.isEmpty, normalizedText(item.reviewId ?? "") == reviewKey {
                 return true
             }
-            // 本次保存/上传已经覆盖了同一段的新建项：即使草稿正文变过，
-            // 旧待传项也不能留着在稍后重试时再新建一条。
+            // 本次保存已经覆盖了同一段的新建项：即使草稿正文变过，
+            // 旧待传项也不能留着在稍后重试时覆盖刚保存的新正文。
             if matchAnyNote, item.reviewId == nil,
                normalizedRange(item.range) == rangeKey,
                normalizedText(item.markText) == textKey {
@@ -2427,6 +2430,17 @@ struct WereadNativeReaderView: View {
     @MainActor
     private func flushPendingUploads() async {
         guard !pendingUploadFlushInFlight else { return }
+        // 过期清理不能只在 App 启动时做：前台长期挂着重试时，也要让超过
+        // 7 天的失败项及时消失，避免一直占 UserDefaults。
+        let fresh = WereadPendingUploadStore.normalized(pendingUploads)
+        if fresh != pendingUploads {
+            pendingUploads = fresh
+            WereadPendingUploadStore.save(fresh)
+            if pendingUploads.isEmpty {
+                pendingUploadNoticeToken += 1
+                pendingUploadNotice = nil
+            }
+        }
         guard !pendingUploads.isEmpty else { return }
         let cookie = store.cookie
         guard !cookie.isEmpty else { return }
@@ -2488,20 +2502,18 @@ struct WereadNativeReaderView: View {
 
         guard changed else { return }
         persistPendingUploads()
-        guard uploadedCount > 0 else {
-            if pendingUploads.isEmpty {
-                pendingUploadNoticeToken += 1
-                pendingUploadNotice = nil
-            }
-            return
-        }
-        // 全部上传成功后重新拉当前书的双索引，保持「笔记以服务端为准」。
+        // 队列一有变化就重新拉当前书的双索引：除了真正上传成功，
+        // 「服务端已经有了、只是移掉本地项」也必须刷新，否则列表仍停在旧索引。
         await reloadNotesForSync()
-        showPendingUploadNotice(
-            pendingUploads.isEmpty
-                ? "暂存笔记已全部上传"
-                : "已上传 \(uploadedCount) 条暂存笔记"
-        )
+        if pendingUploads.isEmpty {
+            showPendingUploadNotice(
+                uploadedCount > 0 ? "暂存笔记已全部上传" : "暂存笔记已与云端一致"
+            )
+        } else if uploadedCount > 0 {
+            showPendingUploadNotice("已上传 \(uploadedCount) 条暂存笔记")
+        } else {
+            showPendingUploadNotice("待同步笔记已核对")
+        }
         let line =
             "待传笔记上传 uploaded=\(uploadedCount) 剩余=\(pendingUploads.count)"
         WereadService.screenDiag(line)
