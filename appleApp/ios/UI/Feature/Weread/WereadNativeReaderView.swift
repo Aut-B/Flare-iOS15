@@ -249,6 +249,26 @@ struct WereadNativeReaderView: View {
         }
     }
 
+    /// 本章已本地移除、等待云端确认的删除签名。JS 只有拿到这份签名才拆旧
+    /// mark；列表里暂时缺失但没被明确删除的旧划线/想法要保留。
+    private var currentHighlightDeletions: [WereadHighlightRestoreDeletion] {
+        guard let current else { return [] }
+        return pendingHighlightDeletions
+            .filter { $0.chapterUid == current.uid }
+            .map { deletion in
+                let ids = [
+                    deletion.entryId,
+                    deletion.bookmarkId ?? "",
+                    deletion.reviewId ?? "",
+                ].filter { !$0.isEmpty }
+                return WereadHighlightRestoreDeletion(
+                    ids: ids,
+                    text: deletion.text,
+                    range: deletion.range
+                )
+            }
+    }
+
     private var pendingDeletionBanner: String {
         let count = pendingHighlightDeletions.count
         return count == 1
@@ -835,6 +855,7 @@ struct WereadNativeReaderView: View {
             fontSize: fontSize,
             translationVisible: translationVisible,
             highlights: currentHighlights,
+            deletions: currentHighlightDeletions,
             onHighlight: { item in
                 guard let chapter = current else { return }
                 acknowledgeHighlightRecreated(item, chapterUid: chapter.uid)
@@ -4839,6 +4860,14 @@ struct WereadHighlight: Codable, Hashable, Identifiable {
     }
 }
 
+/// 传给正文 JS 的「已确认删除」签名：本轮恢复必须拆掉这些旧 mark，
+/// 同时不能把只是暂时不在列表里的旧划线当成删除。
+private struct WereadHighlightRestoreDeletion: Codable, Hashable {
+    let ids: [String]
+    let text: String
+    let range: String
+}
+
 /// 笔记面板里的一条**服务端**笔记。只由 `serverNotes` / `ownReviews`
 /// 构造，不读也不写 UserDefaults；6S 存储硬约束下笔记只留云端。
 private struct WereadCloudNote: Identifiable, Hashable {
@@ -5264,6 +5293,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
     /// 官方译文默认隐藏，打开时只切 CSS class；译文文本始终留在 DOM 里。
     let translationVisible: Bool
     let highlights: [WereadHighlight]
+    /// 已本地移除、等待云端确认的删除签名；恢复时只拆这些旧 mark。
+    let deletions: [WereadHighlightRestoreDeletion]
     let onHighlight: (WereadHighlight) -> Void
     /// 划线即将改 DOM 前发出（滚动比例、章内字符偏移）：Swift 侧先落一次
     /// 进度，防排版异常丢位置。
@@ -5324,7 +5355,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
             webView.overrideUserInterfaceStyle = style
         }
         context.coordinator.load(html, in: webView, baseURL: baseURL, cookie: cookie)
-        context.coordinator.apply(highlights, in: webView)
+        context.coordinator.apply(highlights, deletions: deletions, in: webView)
         context.coordinator.applyNoteReply(noteReply, in: webView)
         context.coordinator.requestScroll(scrollRequest, in: webView)
         context.coordinator.applyFontSize(fontSize, in: webView)
@@ -5373,11 +5404,24 @@ private struct WereadChapterWebView: UIViewRepresentable {
             }
         }
 
-        func apply(_ highlights: [WereadHighlight], in webView: WKWebView) {
+        func apply(
+            _ highlights: [WereadHighlight],
+            deletions: [WereadHighlightRestoreDeletion],
+            in webView: WKWebView
+        ) {
             let encoder = JSONEncoder()
             guard
-                let data = try? encoder.encode(highlights),
-                let json = String(data: data, encoding: .utf8),
+                let highlightData = try? encoder.encode(highlights),
+                let highlightJSON = String(data: highlightData, encoding: .utf8),
+                let deletionData = try? encoder.encode(deletions),
+                let deletionJSON = String(data: deletionData, encoding: .utf8)
+            else {
+                return
+            }
+            // 删除签名和划线列表一起做变更比较：只删不增时列表可能不变，
+            // 只比较 highlights 会漏掉「旧 mark 还留在正文」的删除。
+            let json = highlightJSON + "\n" + deletionJSON
+            guard
                 json != lastHighlights,
                 loaded
             else {
@@ -5390,8 +5434,11 @@ private struct WereadChapterWebView: UIViewRepresentable {
             //    拼出来的脚本会语法错误，划线整批恢复不了。
             // 2. 以前 `completionHandler: nil`，失败了没有任何痕迹。
             // 这里转义 + 记录失败原因（只记条数和错误，不记划线正文）。
-            let literal = Self.javaScriptStringLiteral(json)
-            webView.evaluateJavaScript("window.__wrRestore(\(literal));") { _, error in
+            let literal = Self.javaScriptStringLiteral(highlightJSON)
+            let deletedLiteral = Self.javaScriptStringLiteral(deletionJSON)
+            webView.evaluateJavaScript(
+                "window.__wrRestore(\(literal), \(deletedLiteral));"
+            ) { _, error in
                 guard let error = error else { return }
                 Self.log.error(
                     "weread restore highlights failed (count=\(highlights.count, privacy: .public)): \(String(describing: error), privacy: .public)"
@@ -5550,7 +5597,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
             loaded = true
             lastHighlights = ""
             if let webView = webView {
-                apply(parent.highlights, in: webView)
+                apply(parent.highlights, deletions: parent.deletions, in: webView)
                 // 先按当前字号重排，再执行挂起的续读滚动，落点才是最终排版。
                 // 这时续读位置还没恢复，用 silent 只排版，不锚定也不上报，
                 // 否则会把刚恢复的滚动状态冲成章首。
@@ -6756,18 +6803,14 @@ enum WereadReaderHTML {
                 return String(value || '').replace(/\\s+/g, '');
             }
 
-            window.__wrRestore = function (list) {
+            window.__wrRestore = function (list, deleted) {
                 list = list || [];
+                deleted = deleted || [];
                 var root = document.getElementById('wr-content');
                 if (!root) return;
                 // 恢复/拆除划线同样会重排；这段时间的 scroll 是副作用，
                 // 不能覆盖用户真实阅读位置。
                 suppressScrollReports();
-                // 先把本轮列表里已不存在的 App 划线拆掉。删除划线后本地镜像
-                // 已移除，正文也要立即恢复成普通文字；服务端自己的划线
-                // （wr_highlight_char 等）不在这里处理。
-                // 同一条划线可能被拆成多个行内 mark（跨文本节点），按
-                // data-hl-id 分组：整组保留或整组拆掉，不能只拆其中一段。
                 function markTextOf(mark) {
                     return String(
                         mark.getAttribute('data-hl-text') || mark.textContent || ''
@@ -6822,6 +6865,56 @@ enum WereadReaderHTML {
                     return chapterTextCache;
                 }
 
+                // 明确删除的划线：列表里不再有它，但正文里可能还留着旧 mark。
+                // 这些才是真正该拆的组；只是「本轮列表暂时没带」的旧划线不能拆，
+                // 否则多选大段后已有想法会跟着整组消失。
+                var deletedIds = Object.create(null);
+                var deletedRanges = [];
+                deleted.forEach(function (entry) {
+                    var ids = entry && entry.ids ? entry.ids : [];
+                    for (var d = 0; d < ids.length; d++) {
+                        if (ids[d]) deletedIds[ids[d]] = true;
+                    }
+                    var entryText = String(entry && entry.text || '');
+                    var entryRange = String(entry && entry.range || '');
+                    if (entryText || entryRange) {
+                        deletedRanges.push({
+                            text: entryText,
+                            range: entryRange,
+                            hasIds: ids.length > 0
+                        });
+                    }
+                });
+
+                function explicitlyDeleted(group) {
+                    if (deletedIds[group.key]) return true;
+                    var groupText = normalizedSlice(group.text || '');
+                    var groupRange = groupSpan(group);
+                    for (var d = 0; d < deletedRanges.length; d++) {
+                        var entry = deletedRanges[d];
+                        // 有精确 ID 的删除只认 ID；同章同原文可能有多条划线，
+                        // 不能再按 range/text 兜底，否则会误删另一条旧划线/想法。
+                        if (entry.hasIds) continue;
+                        var entryText = normalizedSlice(entry.text);
+                        var entryRange = parseHighlightRange(entry.range);
+                        if (entryRange && groupRange
+                            && entryRange.start === groupRange.start
+                            && entryRange.end === groupRange.end
+                            && (!entryText || !groupText || entryText === groupText)) {
+                            return true;
+                        }
+                        if (!entryRange && entryText && entryText === groupText) {
+                            return true;
+                        }
+                    }
+                    return false;
+                }
+
+                // 先把本轮列表里已不存在的 App 划线拆掉。删除划线后本地镜像
+                // 已移除，正文也要立即恢复成普通文字；服务端自己的划线
+                // （wr_highlight_char 等）不在这里处理。
+                // 同一条划线可能被拆成多个行内 mark（跨文本节点），按
+                // data-hl-id 分组：整组保留或整组拆掉，不能只拆其中一段。
                 var keepIds = Object.create(null);
                 var textQuota = Object.create(null);
                 list.forEach(function (item) {
@@ -6852,6 +6945,48 @@ enum WereadReaderHTML {
                     group.marks.push(mark);
                 }
 
+                // 本轮要恢复/新增的区间先量出来：旧划线即使暂时不在列表里，
+                // 只要和新划线重叠也必须保留；多选大段新增纯划线时，选中范围
+                // 内的旧想法不能被整组拆掉。
+                var requestedSpans = [];
+                list.forEach(function (item) {
+                    var span = itemSpan(item);
+                    if (span) requestedSpans.push(span);
+                });
+
+                function overlapsRequested(span) {
+                    if (!span) return false;
+                    for (var r = 0; r < requestedSpans.length; r++) {
+                        if (spanOverlaps(span, requestedSpans[r])) return true;
+                    }
+                    return false;
+                }
+
+                function unwrapGroup(group) {
+                    for (var part = 0; part < group.marks.length; part++) {
+                        var staleMark = group.marks[part];
+                        var staleParent = staleMark.parentNode;
+                        if (!staleParent) continue;
+                        while (staleMark.firstChild) {
+                            staleParent.insertBefore(staleMark.firstChild, staleMark);
+                        }
+                        staleParent.removeChild(staleMark);
+                    }
+                    group.marks = [];
+                }
+
+                // 这条旧划线要按新一轮原文重新包 mark 时，整组拆掉并让列表里
+                // 对应的条目在本轮稍后重建；只拆含 note 组以外的大段纯划线，
+                // 绝不把别人的想法一起拆掉。
+                function forgetGroup(group) {
+                    if (!group || group.dropped) return;
+                    group.dropped = true;
+                    if (groupByKey[group.key] === group) delete groupByKey[group.key];
+                    var at = groups.indexOf(group);
+                    if (at >= 0) groups.splice(at, 1);
+                    unwrapGroup(group);
+                }
+
                 // id 已命中的组先占用对应文本的名额（一条划线只占一个名额，
                 // 哪怕它被拆成多个行内片段）。文本只按「本轮列表里该文本的
                 // 名额」保留，避免同文两条划线删掉一条后旧 mark 继续赖着。
@@ -6870,16 +7005,17 @@ enum WereadReaderHTML {
                         group.keep = true;
                         return;
                     }
-                    for (var part = 0; part < group.marks.length; part++) {
-                        var staleMark = group.marks[part];
-                        var staleParent = staleMark.parentNode;
-                        if (!staleParent) continue;
-                        while (staleMark.firstChild) {
-                            staleParent.insertBefore(staleMark.firstChild, staleMark);
-                        }
-                        staleParent.removeChild(staleMark);
+                    // 列表里没带、但和新划线重叠的旧组先保留。删除必须由
+                    // Swift 的显式删除签名确认，不能被「列表暂时没带」误删。
+                    if (!explicitlyDeleted(group) && overlapsRequested(groupSpan(group))) {
+                        group.keep = true;
+                        group.preserved = true;
+                        return;
                     }
+                    if (groupByKey[group.key] === group) delete groupByKey[group.key];
+                    unwrapGroup(group);
                 });
+                groups = groups.filter(function (group) { return group.keep; });
                 if (!list.length) return;
 
                 // 已保留组按文本建索引，供「id 变了但原文相同且唯一」时补想法。
@@ -6891,126 +7027,211 @@ enum WereadReaderHTML {
                 });
 
                 var desiredNotes = Object.create(null);
-                list.forEach(function (item) {
-                    var groupId = item.id || ('h' + Date.now());
+
+                function rememberNote(target, note) {
+                    if (!target) return;
+                    if (note) {
+                        desiredNotes[target.key] = desiredNotes[target.key]
+                            ? desiredNotes[target.key] + '；' + note
+                            : note;
+                    } else if (!desiredNotes[target.key]) {
+                        // 空 note 只用来清掉旧下划线；已有非空 note 优先，
+                        // 防止同一轮里纯划线条目后到把想法冲掉。
+                        desiredNotes[target.key] = '';
+                    }
+                }
+
+                // id 对不上时，想法条目才按 range / 唯一原文找已保留组；
+                // 纯划线不做这种猜测，避免贴到另一处同文划线上。
+                function findTarget(item) {
+                    var groupId = item.id || '';
+                    var target = groupId ? groupByKey[groupId] : null;
+                    if (target && (target.dropped || !target.keep)) target = null;
+                    if (target) return target;
                     var full = String(item.text || '');
                     var note = String(item.note || '');
-                    var rangeText = String(item.range || '');
-                    var target = groupId ? groupByKey[groupId] : null;
-                    if (target && !target.keep) target = null;
+                    if (!note) return null;
                     // 云端想法索引与本机镜像可能是不同 id：range 完全相等就是
                     // 同一段正文，直接把 note 补到已保留的组上。
-                    if (!target && note) {
-                        var known = parseHighlightRange(rangeText);
-                        if (known) {
-                            for (var g = 0; g < groups.length; g++) {
-                                var candidate = groups[g];
-                                if (!candidate.keep) continue;
-                                var candidateSpan = groupSpan(candidate);
-                                if (!candidateSpan) continue;
-                                if (candidateSpan.start === known.start
-                                    && candidateSpan.end === known.end) {
-                                    target = candidate;
-                                    break;
-                                }
+                    var known = parseHighlightRange(String(item.range || ''));
+                    if (known) {
+                        for (var g = 0; g < groups.length; g++) {
+                            var candidate = groups[g];
+                            if (candidate.dropped || !candidate.keep) continue;
+                            var candidateSpan = groupSpan(candidate);
+                            if (!candidateSpan) continue;
+                            if (candidateSpan.start === known.start
+                                && candidateSpan.end === known.end) {
+                                return candidate;
                             }
                         }
                     }
                     // range 对不上时，只有原文在正文里唯一对应一条已保留划线
                     // 才补 note；同文多条不猜，避免把想法挂到另一处。
-                    if (!target && note && full) {
+                    if (full) {
                         var sameText = keptByText[full] || [];
-                        if (sameText.length === 1) target = sameText[0];
+                        if (sameText.length === 1) return sameText[0];
                     }
+                    return null;
+                }
+
+                function spanFromRange(item) {
+                    var full = String(item.text || '');
+                    var span = parseHighlightRange(String(item.range || ''));
+                    if (!span) return null;
+                    var allText = chapterText();
+                    if (span.start < 0 || span.end > allText.length) return null;
+                    if (normalizedSlice(allText.slice(span.start, span.end))
+                        !== normalizedSlice(full)) return null;
+                    return span;
+                }
+
+                function uniqueTextSpan(full) {
+                    if (full.length < 4) return null;
+                    var allText = chapterText();
+                    var at = allText.indexOf(full);
+                    if (at >= 0 && allText.indexOf(full, at + full.length) < 0) {
+                        return { start: at, end: at + full.length };
+                    }
+                    // range 对不上（旧镜像/空白差异）时用前 40 字兜底；前缀
+                    // 必须在整章唯一，否则宁可不下划线，也不猜位置。
+                    var needle = full.slice(0, 40);
+                    if (needle.length < 4) return null;
+                    at = allText.indexOf(needle);
+                    if (at >= 0 && allText.indexOf(needle, at + needle.length) < 0) {
+                        return {
+                            start: at,
+                            end: Math.min(at + full.length, allText.length)
+                        };
+                    }
+                    return null;
+                }
+
+                function itemSpan(item) {
+                    return spanFromRange(item) || uniqueTextSpan(String(item.text || ''));
+                }
+
+                function spanOverlaps(a, b) {
+                    return !!a && !!b && a.end > b.start && a.start < b.end;
+                }
+
+                function wrapItem(item, span, note, blocked, groupId, indexOffset) {
+                    var full = String(item.text || '');
+                    var rangeText = String(item.range || '');
+                    var targetId = groupId || item.id
+                        || ('h' + Date.now() + '-' + groups.length);
+                    var open = uncoveredRanges(span.start, span.end, blocked || []);
+                    var wrapped = [];
+                    for (var i = 0; i < open.length; i++) {
+                        var part = wrapTextSegments(
+                            textNodeSegments(root, open[i].start, open[i].end),
+                            targetId,
+                            full,
+                            note,
+                            rangeText,
+                            (indexOffset || 0) + wrapped.length
+                        );
+                        for (var j = 0; j < part.length; j++) wrapped.push(part[j]);
+                    }
+                    return wrapped;
+                }
+
+                var noteItems = [];
+                var plainItems = [];
+                list.forEach(function (item) {
+                    if (String(item.note || '')) noteItems.push(item);
+                    else plainItems.push(item);
+                });
+
+                // 想法先占原文：纯划线可能在列表里排在这条想法前面（云端索引
+                // 常按新到旧返回），如果先包整段，textNodeSegments 会跳过
+                // mark 内文字，后到的想法就再也挂不上，看上去就是旧想法被
+                // 多选划线覆盖了。这里先还原想法，再让纯划线只包剩余原文。
+                var reservedSpans = [];
+                noteItems.forEach(function (item) {
+                    var note = String(item.note || '');
+                    var full = String(item.text || '');
+                    var target = findTarget(item);
                     if (target) {
-                        if (note) {
-                            desiredNotes[target.key] = desiredNotes[target.key]
-                                ? desiredNotes[target.key] + '；' + note
-                                : note;
-                        } else if (!desiredNotes[target.key]) {
-                            // 空 note 只用来清掉旧下划线；已有非空 note 优先，
-                            // 防止同一轮里纯划线条目后到把想法冲掉。
+                        rememberNote(target, note);
+                        var targetSpan = groupSpan(target);
+                        if (targetSpan) reservedSpans.push(targetSpan);
+                        return;
+                    }
+                    var span = itemSpan(item);
+                    if (!span) return;
+                    // 之前恢复时若只拿到纯划线列表，旧想法原文可能已经被
+                    // 一条大段纯划线包住；先拆这条纯划线，再把想法原样包回。
+                    var conflicts = [];
+                    groups.forEach(function (group) {
+                        if (group.dropped || groupHasNote(group)) return;
+                        if (spanOverlaps(groupSpan(group), span)) conflicts.push(group);
+                    });
+                    for (var c = 0; c < conflicts.length; c++) {
+                        forgetGroup(conflicts[c]);
+                    }
+                    var blocked = coveredHighlightSpans(root, span.start, span.end);
+                    var wrapped = wrapItem(item, span, note, blocked, item.id);
+                    if (!wrapped.length) return;
+                    var createdKey = highlightGroupKey(wrapped[0])
+                        || item.id
+                        || ('h' + Date.now());
+                    var createdGroup = {
+                        key: createdKey,
+                        text: full,
+                        marks: wrapped,
+                        span: span,
+                        keep: true
+                    };
+                    groups.push(createdGroup);
+                    groupByKey[createdKey] = createdGroup;
+                    desiredNotes[createdGroup.key] = note;
+                    reservedSpans.push(span);
+                });
+
+                // 纯划线后处理：已被想法占住的原文不再包进纯划线 mark，
+                // 只补想法之间/之外的空白段，旧 data-note 不丢、不重建。
+                reservedSpans.sort(function (a, b) { return a.start - b.start; });
+                plainItems.forEach(function (item) {
+                    var target = findTarget(item);
+                    if (target) {
+                        if (!Object.prototype.hasOwnProperty.call(desiredNotes, target.key)) {
                             desiredNotes[target.key] = '';
+                        }
+                        // 同 id 的划线已存在但可能只覆盖了部分原文：之前被
+                        // 另一条旧划线挡开，而那条旧划线本轮已显式删除。
+                        // 把剩下的空白补回同一组，避免删除后大段划线中间留洞。
+                        var itemRange = itemSpan(item);
+                        if (itemRange) {
+                            var covered = coveredHighlightSpans(
+                                root,
+                                itemRange.start,
+                                itemRange.end
+                            );
+                            if (uncoveredRanges(itemRange.start, itemRange.end, covered).length) {
+                                var extra = wrapItem(
+                                    item,
+                                    itemRange,
+                                    '',
+                                    covered,
+                                    target.key,
+                                    target.marks.length
+                                );
+                                for (var x = 0; x < extra.length; x++) {
+                                    target.marks.push(extra[x]);
+                                }
+                                if (extra.length) target.span = undefined;
+                            }
                         }
                         return;
                     }
-                    var wrapped = [];
-                    // 优先按 range 还原：range 是章内文本偏移，包 mark 只拆
-                    // 文本节点、不增减文字，偏移仍然准确；跨多个文本节点
-                    // 也能逐段行内包裹，不会把块节点塞进 mark。
-                    var span = parseHighlightRange(rangeText);
-                    if (span) {
-                        var allText = chapterText();
-                        if (normalizedSlice(allText.slice(span.start, span.end))
-                            === normalizedSlice(full)) {
-                            wrapped = wrapTextSegments(
-                                textNodeSegments(root, span.start, span.end),
-                                groupId,
-                                full,
-                                note,
-                                rangeText
-                            );
-                        }
-                    }
-                    if (wrapped.length) return;
-                    // range 对不上（旧镜像/空白差异）时，先在整章文本里找
-                    // 完整原文；必须只出现一次才补，重复出现不硬编。
-                    if (full.length >= 4) {
-                        var whole = chapterText();
-                        var at = whole.indexOf(full);
-                        if (at >= 0 && whole.indexOf(full, at + full.length) < 0) {
-                            wrapped = wrapTextSegments(
-                                textNodeSegments(root, at, at + full.length),
-                                groupId,
-                                full,
-                                note,
-                                rangeText
-                            );
-                        }
-                    }
-                    if (wrapped.length) return;
-                    // 最后退回单文本节点前缀兜底；至少 4 字，避免短词满章误划。
-                    if (full.length < 4) return;
-                    var needle = full.slice(0, 40);
-                    var walker = document.createTreeWalker(root, 4, null);
-                    var node = null;
-                    var matchNode = null;
-                    var matchAt = -1;
-                    var matches = 0;
-                    while ((node = walker.nextNode())) {
-                        if (!node.nodeValue) continue;
-                        if (node.parentElement && node.parentElement.closest('mark.wr-hl')) continue;
-                        var from = 0;
-                        while (true) {
-                            var found = node.nodeValue.indexOf(needle, from);
-                            if (found < 0) break;
-                            matches += 1;
-                            if (matches === 1) {
-                                matchNode = node;
-                                matchAt = found;
-                            } else {
-                                break;
-                            }
-                            from = found + needle.length;
-                        }
-                        if (matches > 1) break;
-                    }
-                    // 同一段原文在正文里出现多次时不猜位置，宁可不下划线。
-                    if (matches !== 1 || !matchNode) return;
-                    wrapped = wrapTextSegments(
-                        [{
-                            node: matchNode,
-                            start: matchAt,
-                            end: Math.min(
-                                matchAt + full.length,
-                                matchNode.nodeValue.length
-                            )
-                        }],
-                        groupId,
-                        full,
-                        note,
-                        rangeText
+                    var span = itemSpan(item);
+                    if (!span) return;
+                    var blocked = reservedSpans.concat(
+                        coveredHighlightSpans(root, span.start, span.end)
                     );
+                    blocked.sort(function (a, b) { return a.start - b.start; });
+                    wrapItem(item, span, '', blocked, item.id);
                 });
 
                 // 本轮列表里已经没有想法的旧组要清掉 data-note，黄底保留；
@@ -7019,6 +7240,10 @@ enum WereadReaderHTML {
                     if (!group.keep) return;
                     if (Object.prototype.hasOwnProperty.call(desiredNotes, group.key)) {
                         applyGroupNote(group, desiredNotes[group.key], '');
+                    } else if (group.preserved) {
+                        // 旧想法只是本轮列表暂时没带：保留原 data-note，
+                        // 不能因为多选新增划线就把它清空/覆盖。
+                        return;
                     } else if (groupHasNote(group)) {
                         applyGroupNote(group, '', '');
                     }
