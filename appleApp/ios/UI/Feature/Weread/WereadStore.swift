@@ -1237,6 +1237,37 @@ final class WereadStore: ObservableObject {
         )
     }
 
+    // MARK: - 阅读页字号记忆
+
+    /// 阅读页字号记忆：`bookId → pt`。只存一个数值，不存正文/排版，
+    /// 每本书几十字节；读写不参与渲染，也不触发任何 Published 更新。
+    private let readerFontSizesKey = "weread.readerFontSizes"
+
+    /// 取这本书上次记住的字号；从没调整过返回 nil，阅读页用默认字号。
+    func readerFontSize(for bookId: String) -> Double? {
+        guard
+            !bookId.isEmpty,
+            let sizes = defaults.dictionary(forKey: readerFontSizesKey),
+            let stored = sizes[bookId] as? NSNumber
+        else {
+            return nil
+        }
+        let size = stored.doubleValue
+        guard size.isFinite, size > 0 else { return nil }
+        return size
+    }
+
+    /// A−/A+ 调整后立即写回，退出重进同一本书沿用；只更新这个小字典。
+    func cacheReaderFontSize(_ size: Double, for bookId: String) {
+        guard !bookId.isEmpty, size.isFinite, size > 0 else { return }
+        var sizes = defaults.dictionary(forKey: readerFontSizesKey) ?? [:]
+        if let stored = sizes[bookId] as? NSNumber, stored.doubleValue == size {
+            return
+        }
+        sizes[bookId] = NSNumber(value: size)
+        defaults.set(sizes, forKey: readerFontSizesKey)
+    }
+
     /// 上报服务端。返回服务端结果，调用方据此决定是否还要补旧进度。
     ///
     /// `cacheLocal` 为 false 时只发网络、不写本机：调用方传的是异步任务里

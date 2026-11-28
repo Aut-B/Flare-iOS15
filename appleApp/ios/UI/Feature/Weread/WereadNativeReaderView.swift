@@ -17,7 +17,8 @@ struct WereadNativeTarget: Identifiable {
 /// 原生阅读页的正文字号范围。
 ///
 /// 只改生成页面的 CSS 变量让浏览器重排，不缩放整页、不引入横向滚动；
-/// 字号只存在 `@State` 内存里，切章保持，重开书回到默认，不落任何本地存储。
+/// 字号按 bookId 记在 UserDefaults 的小字典里，切章保持，重开同一本书沿用。
+/// 只存一个数值，不存正文。
 private enum WereadFontSize {
     static let minimum: CGFloat = 15
     static let maximum: CGFloat = 25
@@ -54,7 +55,8 @@ struct WereadNativeReaderView: View {
     @State private var pdfZoomScale: CGFloat = 1
     /// 沉浸阅读：点正文空白处切换，隐藏上下栏。
     @State private var immersive = false
-    /// 正文字号。切章时视图本身不重建，所以会保持；不写 UserDefaults。
+    /// 正文字号。切章时视图本身不重建，所以会保持；退出重进时由
+    /// `restoreRememberedFontSize` 从按 bookId 的字号记忆恢复。
     @State private var fontSize: CGFloat = WereadFontSize.initial
     @State private var showChapters = false
     @State private var showWeb = false
@@ -603,6 +605,7 @@ struct WereadNativeReaderView: View {
         }
         .statusBar(hidden: true)
         .task {
+            restoreRememberedFontSize()
             pendingUploads = WereadPendingUploadStore.load()
             await load()
             await flushPendingUploads()
@@ -1221,6 +1224,18 @@ struct WereadNativeReaderView: View {
         )
         guard next != fontSize else { return }
         fontSize = next
+        // 点了 A−/A+ 立即写回，退出重进这本书直接沿用。
+        store.cacheReaderFontSize(Double(next), for: target.book.id)
+    }
+
+    /// 进入这本书时套用上次记住的字号；从没调过的旧书仍用默认值。
+    /// 只读一个数值，不重建 WebView，也不碰已验收的字号不溢出排版逻辑。
+    private func restoreRememberedFontSize() {
+        guard let remembered = store.readerFontSize(for: target.book.id) else { return }
+        fontSize = min(
+            max(CGFloat(remembered), WereadFontSize.minimum),
+            WereadFontSize.maximum
+        )
     }
 
     private var loadingView: some View {
