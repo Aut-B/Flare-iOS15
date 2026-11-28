@@ -295,14 +295,26 @@ struct WereadNativeReaderView: View {
         }
         for review in reviews {
             guard !review.content.isEmpty else { continue }
-            let bookmark = serverNotes[review.chapterUid]?.first { item in
-                let text = normalizedText(item.markText)
-                let byRange = !review.range.isEmpty && item.range == review.range
-                let byText =
-                    !review.abstract.isEmpty
-                    && text == normalizedText(review.abstract)
-                return byRange || byText
-            }
+            let chapterBookmarks = serverNotes[review.chapterUid] ?? []
+            let reviewRange = normalizedRange(review.range)
+            let reviewText = normalizedText(review.abstract)
+            // 想法和划线必须按 range + 原文绑定；同章同原文可能位于另一处，
+            // 按 first(byText) 兜底会把另一条划线的 ID 绑到这条想法上，
+            // 后续「删除划线及想法」就会误删用户没点的那一条。
+            let bookmark: WereadBookmark? = {
+                if !reviewRange.isEmpty {
+                    return chapterBookmarks.first { item in
+                        guard normalizedRange(item.range) == reviewRange else { return false }
+                        return reviewText.isEmpty
+                            || normalizedText(item.markText) == reviewText
+                    }
+                }
+                guard !reviewText.isEmpty else { return nil }
+                let sameText = chapterBookmarks.filter {
+                    normalizedText($0.markText) == reviewText
+                }
+                return sameText.count == 1 ? sameText[0] : nil
+            }()
             let bookmarkId = bookmark.flatMap(serverBookmarkId)
             if let bookmarkId { coveredBookmarkIds.insert(bookmarkId) }
             usedReviewIds.insert(review.reviewId)
@@ -2113,20 +2125,26 @@ struct WereadNativeReaderView: View {
     }
 
     /// 把点中的划线对回笔记面板里的云端条目。
-    /// mark 的 id 是 JS 生成的（`h时间戳`）或服务端 item.id，不足以可靠定位，
-    /// 所以用「章 + 规范化原文」匹配，range 作次要参考。
+    /// mark 的 id 是 JS 生成的（`h时间戳`）或服务端 item.id，不足以可靠定位；
+    /// 有 range 时只认 range 精确命中，没有 range 时才按服务端 ID 或同文唯一
+    /// 回退。绝不把同章同原文、不同位置的另一条划线当成点击对象。
     private func cloudNote(for tapped: WereadNoteRequest) -> WereadCloudNote? {
         let text = normalizedText(tapped.text)
+        let tappedRange = normalizedRange(tapped.entry?.range ?? "")
         let candidates = cloudNoteEntries.filter { $0.chapterUid == tapped.chapterUid }
-        if let exact = candidates.first(where: {
-            normalizedText($0.text) == text && $0.range == (tapped.entry?.range ?? "")
+        let sameText = candidates.filter { !text.isEmpty && normalizedText($0.text) == text }
+        if !tappedRange.isEmpty {
+            return sameText.first { normalizedRange($0.range) == tappedRange }
+        }
+        // 没有 range 时，先按点击带回的服务端 ID 精确对；否则只接受
+        // 「本章同文唯一」的条目，同文多条宁可不匹配，交给新建 / 待同步。
+        let tappedId = tapped.entry?.id ?? ""
+        if !tappedId.isEmpty, let byID = candidates.first(where: {
+            $0.bookmarkId == tappedId || $0.reviewId == tappedId
         }) {
-            return exact
+            return byID
         }
-        if let byText = candidates.first(where: { normalizedText($0.text) == text }) {
-            return byText
-        }
-        return nil
+        return sameText.count == 1 ? sameText[0] : nil
     }
 
     /// 点正文划线 →「改想法」：能定位云端条目就编辑原想法；
@@ -2184,30 +2202,45 @@ struct WereadNativeReaderView: View {
         from tapped: WereadNoteRequest,
         cloudNote: WereadCloudNote?
     ) -> WereadPendingDeletion {
+        let tappedText = normalizedText(tapped.text)
         let tappedRange = normalizedRange(tapped.entry?.range ?? "")
-        // cloudNote(for:) 在 range 对不上时会按「同章同原文」兜底；那种条目
-        // 可能是另一条同文不同位置的划线，绝不能把它的服务端 ID 记进意图，
-        // 否则刷新后按 ID 精确删除会误删。
+        // cloudNote(for:) 现在只在 range 精确或同文唯一时返回；这里再校验
+        // 一次，确保同章同原文但不同位置的条目不会把服务端 ID 带进意图。
         let exactNote: WereadCloudNote? = {
             guard let cloudNote else { return nil }
-            guard normalizedText(cloudNote.text) == normalizedText(tapped.text) else {
+            guard normalizedText(cloudNote.text) == tappedText else {
                 return nil
             }
             let noteRange = normalizedRange(cloudNote.range)
-            if tappedRange.isEmpty, noteRange.isEmpty {
-                // 两边都没有 range 时，光凭同章同原文分不清同文的另一条划线。
-                // 只有点击 id 与服务端条目 id 精确对上，才允许带走服务端 ID。
-                let tappedId = tapped.entry?.id ?? ""
-                let serverIds = [cloudNote.id, cloudNote.bookmarkId, cloudNote.reviewId]
-                    .compactMap { $0 }
-                guard !tappedId.isEmpty, serverIds.contains(tappedId) else {
-                    return nil
-                }
-                return cloudNote
+            if !tappedRange.isEmpty {
+                return noteRange == tappedRange ? cloudNote : nil
             }
-            return noteRange == tappedRange ? cloudNote : nil
+            // 无 range 时 cloudNote 只可能是同文唯一 / ID 精确命中；可采信
+            // reviewId，bookmarkId 仍按下面的服务端索引重新定位。
+            return cloudNote
         }()
-        var bookmarkId = exactNote?.bookmarkId
+
+        // 不直接采信 cloudNoteEntries 绑定的 bookmarkId：同章同原文可能有
+        // 两条不同 range 的划线，必须用本次点击的 range + 原文重新对服务端
+        // bookmark，唯一命中才记 ID。无 range 时只按服务端 ID + 原文对。
+        let chapterBookmarks = serverNotes[tapped.chapterUid] ?? []
+        let resolvedBookmark: WereadBookmark? = {
+            if !tappedRange.isEmpty {
+                let matches = chapterBookmarks.filter { bookmark in
+                    normalizedRange(bookmark.range) == tappedRange
+                        && normalizedText(bookmark.markText) == tappedText
+                }
+                return matches.count == 1 ? matches[0] : nil
+            }
+            let candidateId = exactNote?.bookmarkId ?? ""
+            guard !candidateId.isEmpty else { return nil }
+            let matches = chapterBookmarks.filter { bookmark in
+                guard bookmark.id == candidateId else { return false }
+                return tappedText.isEmpty || normalizedText(bookmark.markText) == tappedText
+            }
+            return matches.count == 1 ? matches[0] : nil
+        }()
+        var bookmarkId = resolvedBookmark.flatMap(serverBookmarkId)
         let reviewId = exactNote?.reviewId
         // 有想法但 review 索引还没到时只删 bookmark 会留下孤儿想法，
         // 先不记 ID，等刷新后按章 + range/原文重新定位。
@@ -2668,11 +2701,16 @@ struct WereadNativeReaderView: View {
         }
         // 没有 range 时不能只凭同文去删云端：旧本机镜像可能刚好和另一条
         // 云端划线同文，但并不是同一条。只接受点击时带回来的服务端 id。
-        let id = !deletion.entryId.isEmpty
-            ? deletion.entryId
-            : (deletion.bookmarkId ?? "")
+        // bookmarkId 是服务端索引里确认过的划线 ID，优先于页面可能携带的
+        // 临时 entryId；否则会把「云端确实还在」误判成「按临时 ID 查不到」。
+        let id = !(deletion.bookmarkId ?? "").isEmpty
+            ? (deletion.bookmarkId ?? "")
+            : deletion.entryId
         guard !id.isEmpty else { return [] }
-        return bookmarks.filter { $0.id == id }
+        return bookmarks.filter {
+            guard $0.id == id else { return false }
+            return text.isEmpty || normalizedText($0.markText) == text
+        }
     }
 
     private func matchingReviews(
@@ -2695,11 +2733,15 @@ struct WereadNativeReaderView: View {
             }
         }
         // 无 range 时只接受能精确对上的服务端想法 id。
-        let id = !deletion.entryId.isEmpty
-            ? deletion.entryId
-            : (deletion.reviewId ?? "")
+        // reviewId 同理是服务端确认过的想法 ID，优先于页面临时 entryId。
+        let id = !(deletion.reviewId ?? "").isEmpty
+            ? (deletion.reviewId ?? "")
+            : deletion.entryId
         guard !id.isEmpty else { return [] }
-        return reviews.filter { $0.reviewId == id }
+        return reviews.filter { review in
+            guard review.reviewId == id else { return false }
+            return text.isEmpty || normalizedText(review.abstract) == text
+        }
     }
 
     private func pendingDeletionTarget(
@@ -2708,7 +2750,8 @@ struct WereadNativeReaderView: View {
         let bookmarks = serverNotes[deletion.chapterUid] ?? []
         var bookmark: WereadBookmark?
         if let bookmarkId = deletion.bookmarkId, !bookmarkId.isEmpty,
-           let exact = bookmarks.first(where: { $0.id == bookmarkId }) {
+           let exact = bookmarks.first(where: { $0.id == bookmarkId }),
+           bookmarkMatchesDeletion(exact, deletion) {
             bookmark = exact
         } else {
             // 服务端 ID 失效（如删除后重新上传换了 ID）时，退回严格 range 匹配；
@@ -2722,7 +2765,8 @@ struct WereadNativeReaderView: View {
 
         var review: WereadOwnReview?
         if let reviewId = deletion.reviewId, !reviewId.isEmpty,
-           let exact = ownReviews.first(where: { $0.reviewId == reviewId }) {
+           let exact = ownReviews.first(where: { $0.reviewId == reviewId }),
+           reviewMatchesDeletion(exact, deletion) {
             review = exact
         } else {
             let matches = matchingReviews(for: deletion, bookmark: bookmark)
@@ -2736,6 +2780,40 @@ struct WereadNativeReaderView: View {
             review: review,
             ambiguous: false
         )
+    }
+
+    /// 服务端 ID 只有在 range + 原文都对得上时才能用于删除；否则同章同原文
+    /// 的另一条条目可能被绑错 ID，直接删就会误删。
+    private func bookmarkMatchesDeletion(
+        _ bookmark: WereadBookmark,
+        _ deletion: WereadPendingDeletion
+    ) -> Bool {
+        let text = normalizedText(deletion.text)
+        if !text.isEmpty, normalizedText(bookmark.markText) != text {
+            return false
+        }
+        let range = normalizedRange(deletion.range)
+        if !range.isEmpty {
+            return normalizedRange(bookmark.range) == range
+        }
+        return true
+    }
+
+    /// 想法 ID 同样要校验章与 range；无 range 时 ID 精确即可。
+    private func reviewMatchesDeletion(
+        _ review: WereadOwnReview,
+        _ deletion: WereadPendingDeletion
+    ) -> Bool {
+        guard review.chapterUid == deletion.chapterUid else { return false }
+        let text = normalizedText(deletion.text)
+        if !text.isEmpty, normalizedText(review.abstract) != text {
+            return false
+        }
+        let range = normalizedRange(deletion.range)
+        if !range.isEmpty {
+            return normalizedRange(review.range) == range
+        }
+        return true
     }
 
     /// 只有「晚于意图创建时间」且本次成功刷到的双索引才能证明云端已无此条；
@@ -2766,21 +2844,58 @@ struct WereadNativeReaderView: View {
 
         let range = normalizedRange(deletion.range)
         if !range.isEmpty {
-            // 严格匹配下 range 查不到即可确认云端无此条；但同 range 若还有
-            // 别的条目（原文变了），说明定位不可靠，保留意图下次再核对。
+            // range 查不到时，若同 range 仍有别的条目（原文变了），或没有
+            // 服务端 ID、仅靠 range 定位且本章别处仍有同原文条目（range 格式
+            // 可能不一致），都不能确认目标已删；保留意图下次再核对。
+            // 有服务端 ID 时以 ID 从索引消失为准，同文另一条不算目标仍在。
+            let text = normalizedText(deletion.text)
+            let bookmarkId = deletion.bookmarkId ?? ""
+            let reviewId = deletion.reviewId ?? ""
+            let hasServerID = !bookmarkId.isEmpty || !reviewId.isEmpty
             let chapterBookmarks = serverNotes[deletion.chapterUid] ?? []
+            let chapterReviews = ownReviews.filter { $0.chapterUid == deletion.chapterUid }
+            // 只要原记录的服务端 ID 还在，就不能因 range/原文暂时对不上而
+            // 清掉意图；否则用户会看到「待同步」消失但云端划线仍存在。
+            if !bookmarkId.isEmpty,
+               chapterBookmarks.contains(where: { $0.id == bookmarkId }) {
+                return false
+            }
+            if !reviewId.isEmpty,
+               chapterReviews.contains(where: { $0.reviewId == reviewId }) {
+                return false
+            }
             if chapterBookmarks.contains(where: { normalizedRange($0.range) == range }) {
                 return false
             }
-            let chapterReviews = ownReviews.filter { $0.chapterUid == deletion.chapterUid }
             if chapterReviews.contains(where: { normalizedRange($0.range) == range }) {
+                return false
+            }
+            if !hasServerID, !text.isEmpty,
+               chapterBookmarks.contains(where: { normalizedText($0.markText) == text }) {
+                return false
+            }
+            if !hasServerID, !text.isEmpty,
+               chapterReviews.contains(where: { normalizedText($0.abstract) == text }) {
                 return false
             }
             return true
         }
-        // 有服务端 ID 且无 range：本次索引里对不上这个 ID，说明云端确实已删。
-        if !(deletion.bookmarkId ?? "").isEmpty
-            || !(deletion.reviewId ?? "").isEmpty {
+        // 有服务端 ID 且无 range：ID 已从本次索引消失才算云端确实删了。
+        // 若 ID 还在但原文对不上，不能当「已删」静默清队列，否则会留一条
+        // 用户以为已删除的划线。
+        let bookmarkId = deletion.bookmarkId ?? ""
+        let reviewId = deletion.reviewId ?? ""
+        if !bookmarkId.isEmpty,
+           (serverNotes[deletion.chapterUid] ?? []).contains(where: { $0.id == bookmarkId }) {
+            return false
+        }
+        if !reviewId.isEmpty,
+           ownReviews.contains(where: {
+               $0.chapterUid == deletion.chapterUid && $0.reviewId == reviewId
+           }) {
+            return false
+        }
+        if !bookmarkId.isEmpty || !reviewId.isEmpty {
             return true
         }
         // 既没有服务端 ID 也没有 range：只有本章完全不含这段原文，
