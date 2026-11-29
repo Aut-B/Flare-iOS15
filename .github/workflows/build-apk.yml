@@ -62,7 +62,7 @@ jobs:
 
       - name: Build release APK
         env:
-          BUILD_NUMBER: '1782'
+          BUILD_NUMBER: '2000'
           BUILD_VERSION: '1.7.8'
         run: |
           chmod +x gradlew
