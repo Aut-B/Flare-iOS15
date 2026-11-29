@@ -577,8 +577,22 @@ struct WereadNativeReaderView: View {
             }
             Button("取消", role: .cancel) { tappedHighlight = nil }
         } message: {
-            Text(tappedHighlight?.text ?? "")
-                .lineLimit(3)
+            if let tapped = tappedHighlight {
+                let note = tappedHighlightNote(tapped)
+                if note.isEmpty {
+                    Text(tapped.text)
+                        .lineLimit(3)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(note)
+                            .lineLimit(6)
+                        Text(tapped.text)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
+                    }
+                }
+            }
         }
         .overlay(alignment: .top) {
             VStack(spacing: 6) {
@@ -2362,6 +2376,18 @@ struct WereadNativeReaderView: View {
             return byID
         }
         return sameText.count == 1 ? sameText[0] : nil
+    }
+
+    /// 点中划线弹层的主文案：带想法时优先想法正文，否则维持原文。
+    /// 页面里的旧 mark 可能只带 `data-note`、没有 `data-hl-note`；
+    /// 先用点击数据，再用 `cloudNote(for:)` 的精确匹配补一次，绝不按
+    /// 同章同文异位兜底。
+    private func tappedHighlightNote(_ tapped: WereadNoteRequest) -> String {
+        let tappedNote = normalizedText(tapped.entry?.note ?? "")
+        if !tappedNote.isEmpty {
+            return tappedNote
+        }
+        return normalizedText(cloudNote(for: tapped)?.note ?? "")
     }
 
     /// 点正文划线 →「改想法」：能定位云端条目就编辑原想法；
