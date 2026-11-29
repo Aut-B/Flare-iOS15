@@ -92,8 +92,8 @@ final class WereadService: @unchecked Sendable {
     /// PDF 要在读正文前分流到网页版，不能等 chapter 接口返回空 HTML 再补救。
     private let pdfLock = NSLock()
     private var pdfBookIDs = Set<String>()
-    /// 官方格式信息。`otherType` / `showType` 决定当前到底是 PDF 还是
-    /// 电子书，不能只看 `type == 11`，否则双格式书会被误判。
+    /// 官方格式信息。当前格式以 `format` 明确值或 `type == 11` 为准，
+    /// `otherType` 只表示可切换的另一格式，不能反向覆盖当前格式。
     private var bookFormatCache: [String: WereadBookFormatInfo] = [:]
     /// 新增划线必填 `bookVersion`，按书缓存，避免每划一次都多拉一次详情。
     /// 取不到时不缓存，下次划线会重试。
@@ -3315,8 +3315,8 @@ final class WereadService: @unchecked Sendable {
 
     /// 从书架条目或 `/web/book/info` 的 `bookInfo` 解析官方格式。
     ///
-    /// `otherType` 可能是数组，也见过单个对象的写法；`showType` 为真时
-    /// `otherType[0].type` 就是当前格式，否则它是可切换的另一格式。
+    /// `otherType` 可能是数组，也见过单个对象的写法；它只表示可切换的
+    /// 另一格式，不能反向覆盖服务端已明确的当前格式。
     private func bookFormatInfo(from item: [String: Any]) -> WereadBookFormatInfo? {
         var info = item
         for key in ["bookInfo", "bookinfo"] {
@@ -3337,22 +3337,17 @@ final class WereadService: @unchecked Sendable {
         // `otherType[0].type` 既可能是 `"epub"`/`"pdf"` 字符串，也可能是
         // 数字 11（PDF）。只按 format 解析会让数字 11 变成 unknown。
         let otherKind = formatKind(format: first?["type"], type: first?["type"])
-        let showOther = boolValue(first?["showType"]) ?? false
-        // 官方 `actualTreatBookFormatAs`：`showType` 为真时当前格式取
-        // `otherType[0].type`，否则取 `format`；`type == 11` 只作为
-        // `format` 缺失时的 PDF 兜底。
-        let declaredKind = formatKind(format: info["format"], type: info["type"])
-        var current = declaredKind
-        if hasOtherType, showOther, otherKind != .unknown {
-            current = otherKind
-        }
-
-        // 当前格式必须能从 `format` / `type` / `showType` 确认。只有
-        // `otherType` 而当前格式不明的书，不能据此猜测它是 PDF 或电子书。
+        // 当前格式只认 `format` 的明确值（pdf/epub）或 `type == 11`。
+        // `otherType[0].showType` 只说明另一格式可展示，不能反过来覆盖：
+        // diag 样本 `format=pdf type=11 otherType={epub:1}` 曾被判成 epub，
+        // 结果切 PDF 发去 trans/pdfepub 回 404。
+        let current = formatKind(format: info["format"], type: info["type"])
+        // 当前格式不明时不猜，宁可保持原 PDF 标记兜底，也不发错方向的切换请求。
         guard current != .unknown else { return nil }
-        // 官方切换逻辑只发 `pdf` / `epub`，目标恒为当前格式的反面；
-        // 没有 `otherType` 的书服务端不提供在线切换入口。
-        let alternate: WereadBookFormatKind? = hasOtherType ? current.opposite : nil
+        // 没有 `otherType` 的书服务端不提供在线切换入口；有 `otherType` 时
+        // `alternate` 以它声明的 type 为准，拿不到具体格式就不猜。
+        let alternate: WereadBookFormatKind? =
+            hasOtherType && otherKind != .unknown ? otherKind : nil
         return WereadBookFormatInfo(
             current: current,
             alternate: alternate,
@@ -3385,26 +3380,21 @@ final class WereadService: @unchecked Sendable {
         return false
     }
 
-    /// 对齐 wereadx `M278.actualTreatBookFormatAs` / `isPDFBookType`：
-    /// `otherType[0].showType` 为真时以 `otherType[0].type` 为准，否则看
-    /// `format`；`type == 11` 单独表示 PDF 书。
+    /// 当前格式以 `format` 明确值或 `type == 11` 为准；`otherType[0]` 只是
+    /// 另一格式，`showType` 不得覆盖已明确的当前格式。
     private func isPDFBookInfo(_ info: [String: Any]) -> Bool {
+        let declared = formatKind(format: info["format"], type: info["type"])
+        if declared != .unknown {
+            return declared == .pdf
+        }
+        // 只有当前格式不明时，才用 `otherType[0].showType` 指向的格式兜底；
+        // 仍然拿不到明确格式就不猜。
         if let other = (info["otherType"] as? [[String: Any]])?.first,
            boolValue(other["showType"]) == true
         {
-            // `showType` 为真时服务端以 `otherType[0].type` 覆盖 `format`，
-            // 不能再拿原始 `type == 11` 兜底，否则可能把别的格式误判成 PDF。
-            if let type = other["type"] as? String, !type.isEmpty {
-                let lower = type.lowercased()
-                return lower == "pdf" || lower == "11"
-            }
-            // 少数接口把 `otherType.type` 直接给成数字 11。
-            return intValue(other["type"]) == 11
+            return formatKind(format: other["type"], type: other["type"]) == .pdf
         }
-        if let format = info["format"] as? String, format.lowercased() == "pdf" {
-            return true
-        }
-        return intValue(info["type"]) == 11
+        return false
     }
 
     private func boolValue(_ value: Any?) -> Bool? {

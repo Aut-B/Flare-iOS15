@@ -144,9 +144,9 @@ enum WereadBookFormatKind: String, Equatable {
 
 /// 一本书的官方格式信息。
 ///
-/// 判定对齐网页 `actualTreatBookFormatAs`：有 `otherType` 且
-/// `otherType[0].showType` 为真时，当前格式取 `otherType[0].type`；
-/// 否则取 `format`，`type == 11` 兜底为 PDF。
+/// 当前格式以 `format` 的明确值（pdf/epub）或 `type == 11` 为准；
+/// `otherType[0]` 只表示可切换的另一格式，`showType` 不得反向覆盖
+/// 已明确的当前格式。
 struct WereadBookFormatInfo: Equatable {
     let current: WereadBookFormatKind
     let alternate: WereadBookFormatKind?
