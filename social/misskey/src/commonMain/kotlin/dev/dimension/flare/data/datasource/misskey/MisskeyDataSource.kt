@@ -510,7 +510,9 @@ internal class MisskeyDataSource(
                         UiTimelineV2.Post.Visibility.Followers -> "followers"
                         UiTimelineV2.Post.Visibility.Specified -> "specified"
                         UiTimelineV2.Post.Visibility.Channel -> "public"
-                        UiTimelineV2.Post.Visibility.Friends, UiTimelineV2.Post.Visibility.SelfOnly -> error("Unsupported visibility")
+                        UiTimelineV2.Post.Visibility.Friends, UiTimelineV2.Post.Visibility.SelfOnly,
+                        UiTimelineV2.Post.Visibility.Private, UiTimelineV2.Post.Visibility.Mutual,
+                        -> error("Unsupported visibility")
                     },
                 renoteId = renoteId,
                 replyId = inReplyToID,

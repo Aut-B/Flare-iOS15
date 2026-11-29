@@ -444,6 +444,10 @@ public sealed class UiTimelineV2 {
             Channel,
             Friends,
             SelfOnly,
+            /** 仅自己可见（微博 visible=1） */
+            Private,
+            /** 互相关注可见（微博 visible=6，即「好友圈」） */
+            Mutual,
         }
     }
 

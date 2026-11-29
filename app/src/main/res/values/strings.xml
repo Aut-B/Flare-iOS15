@@ -1022,4 +1022,15 @@
     <string name="empty_languages">No matching languages</string>
     <string name="empty_search_history">Search for posts or users to get started.</string>
     <string name="empty_media">No media available</string>
+    <!-- iOS15 fork: 资源补齐（fork 新增功能只加了 iOS 资源，Android 端长期未编译导致缺失） -->
+    <string name="changelog_current">Current version: %1$s</string>
+    <string name="changelog_title">What's new</string>
+    <string name="changelog_message">Release notes</string>
+    <string name="status_visibility_private">Only me</string>
+    <string name="status_visibility_private_description">Only you can see this post</string>
+    <string name="status_visibility_mutual">Mutual</string>
+    <string name="status_visibility_mutual_description">Only people you follow back can see this post</string>
+    <string name="status_share_screenshot">Screenshot</string>
+    <string name="status_share_save_screenshot">Save screenshot</string>
+    <string name="settings_post_action_family_screenshot">Screenshot</string>
 </resources>
