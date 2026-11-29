@@ -14,8 +14,7 @@ import UIKit
 /// - 只依赖 Foundation / UIKit / AVFAudio，不碰 Kotlin，避免跨层编译风险。
 /// - 线程安全（NSLock），写入来自任意请求回调线程。
 /// - 内存环形缓冲，诊断日志不落本地；只有用户主动导出时才写文件，且必须脱敏、
-///   不带成功响应体（6S 存储硬约束）。笔记正文 / 划线 / 想法仅在用户主动
-///   「导出笔记」时写临时文件，分享后清理，不建长期本地库。
+///   不带成功响应体（6S 存储硬约束）；笔记正文 / 划线 / 想法一律不落盘。
 nonisolated final class FlareDiagnostics: @unchecked Sendable {
     static let shared = FlareDiagnostics()
 
@@ -615,8 +614,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         - cookie、xsec_token、csrf、sessionid、st 等凭据字段统一替换为 <redacted>。
         - 长 hex / base64 串（可能是 token 或对象 id）同样替换为 <redacted>。
         - 写入诊断 zip 的只有诊断文本；成功响应体一律不落盘，只保留方法/路径/状态码/字节数。
-        - 笔记、划线、想法正文不会进入本 zip，App 也不长期保存；如需留存，
-          请在诊断页的「导出笔记」里选一本书临时导出 Markdown。
+        - 笔记、划线、想法正文不会进入本 zip，App 也不长期保存，一律不落盘。
 
         覆盖与缺口
         ----------
@@ -655,199 +653,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    // MARK: - 导出笔记
-
-    nonisolated struct NotesExportResult: Sendable {
-        let url: URL
-        let bookmarkCount: Int
-        let thoughtCount: Int
-    }
-
-    /// 主线程把 `WereadBookmark` / `WereadChapter` 拍平成非隔离值再交给后台，
-    /// 避免 Swift 6 默认 MainActor 隔离下跨 actor 读取模型字段。
-    private nonisolated struct NoteExportItem: Sendable {
-        let chapterUid: Int
-        let chapterIndex: Int
-        let chapterTitle: String
-        let markText: String
-        let note: String
-        let segmentIndex: Int
-        let createTime: Double
-    }
-
-    /// 拉云端笔记并补齐章节信息；只读 Store，不改任何业务状态。
-    @MainActor
-    private static func loadNoteExportItems(bookId: String) async throws -> [NoteExportItem] {
-        let bookmarks = try await WereadStore.shared.bookmarks(for: bookId)
-        var chapters: [WereadChapter] = []
-        do {
-            chapters = try await WereadStore.shared.chapters(for: bookId)
-        } catch {
-            // 章节名只是排版辅助；PDF/付费书可能拿不到目录，退回 chapterUid 分组。
-            Self.shared.record(
-                .weread,
-                "STATE",
-                "导出笔记 book=\(bookId) 取章节名失败，按章节 uid 分组：\(error.localizedDescription)"
-            )
-        }
-
-        var chapterByUid: [Int: WereadChapter] = [:]
-        for chapter in chapters {
-            chapterByUid[chapter.uid] = chapter
-        }
-        return bookmarks.map { bookmark in
-            let chapter = chapterByUid[bookmark.chapterUid]
-            return NoteExportItem(
-                chapterUid: bookmark.chapterUid,
-                chapterIndex: chapter?.index ?? Int.max,
-                chapterTitle: chapter?.title ?? "",
-                markText: bookmark.markText,
-                note: bookmark.note,
-                segmentIndex: leadingNumber(bookmark.range),
-                createTime: bookmark.createTime
-            )
-        }
-    }
-
-    /// 把一本书的云端划线 + 想法导成临时 Markdown 文件。
-    ///
-    /// 复用 `WereadStore.bookmarks(for:)`：它先拉 `bookmarklist`，再用
-    /// `review/list` 把想法按 range / 原文挂到对应划线上，并走 P0 的会话续期。
-    /// 笔记正文只写进 temp 目录，分享后由系统或下次导出清理，不建长期本地库；
-    /// cookie 只用于请求头，不会进入导出内容。
-    func exportNotesFile(
-        bookId: String,
-        title: String,
-        author: String
-    ) async throws -> NotesExportResult {
-        let items = try await Self.loadNoteExportItems(bookId: bookId)
-        let thoughtCount = items.filter { !$0.note.isEmpty }.count
-
-        // 排版与临时文件写入都放到后台，主线程只负责返回 URL 触发分享。
-        let url = try await Task.detached(priority: .userInitiated) {
-            try self.writeNotesFile(title: title, author: author, items: items)
-        }.value
-
-        record(
-            .weread,
-            "RES",
-            "导出笔记 book=\(bookId) 条目=\(items.count) 含想法=\(thoughtCount)"
-        )
-        return NotesExportResult(
-            url: url,
-            bookmarkCount: items.count,
-            thoughtCount: thoughtCount
-        )
-    }
-
-    /// 后台把已拍平的笔记排版成 Markdown 并写到临时目录；失败抛错由 UI 提示。
-    private func writeNotesFile(
-        title: String,
-        author: String,
-        items: [NoteExportItem]
-    ) throws -> URL {
-        let text = Self.notesMarkdown(
-            title: title,
-            author: author,
-            items: items,
-            exportedAt: Date()
-        )
-        let directory = FileManager.default.temporaryDirectory
-        let name = "flare-notes-\(Self.fileSafeName(title))-\(Self.stamp()).md"
-        let url = directory.appendingPathComponent(name)
-        cleanOldExports(in: directory, keeping: name)
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: url, options: .atomic)
-        } catch {
-            record(.weread, "ERR", "导出笔记写文件失败：\(error.localizedDescription)")
-            throw ExportError.writeFailed(error.localizedDescription)
-        }
-        return url
-    }
-
-    /// 按「书名 / 章节 / 原文 / 想法」组织成可读 Markdown。
-    private static func notesMarkdown(
-        title: String,
-        author: String,
-        items: [NoteExportItem],
-        exportedAt: Date
-    ) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd HH:mm"
-
-        func sortKey(_ item: NoteExportItem) -> (Int, Int, Int, Double) {
-            (item.chapterIndex, item.chapterUid, item.segmentIndex, item.createTime)
-        }
-        let sorted = items.sorted { sortKey($0) < sortKey($1) }
-        let thoughts = items.filter { !$0.note.isEmpty }.count
-
-        var lines: [String] = [
-            "# 微信读书笔记 · 《\(title)》",
-            "",
-            "- 作者：\(author.isEmpty ? "未知" : author)",
-            "- 导出时间：\(formatter.string(from: exportedAt))",
-            "- 云端返回：\(items.count) 条（含想法 \(thoughts) 条）",
-            "- 说明：用户主动导出的临时副本，按「书名 / 章节 / 原文 / 想法」组织；"
-                + "不含 cookie、token；App 不建长期本地笔记库。",
-            "",
-        ]
-
-        guard !sorted.isEmpty else {
-            lines.append("> 云端这本书没有返回任何划线或想法。")
-            lines.append("> 若你确认官方 App 里能看到笔记，请把本文件和诊断 zip 一起反馈。")
-            return lines.joined(separator: "\n") + "\n"
-        }
-
-        var currentChapterUid: Int?
-        for item in sorted {
-            if currentChapterUid != item.chapterUid {
-                currentChapterUid = item.chapterUid
-                let heading: String
-                if !item.chapterTitle.isEmpty {
-                    heading = item.chapterTitle
-                } else {
-                    heading = "章节 \(item.chapterUid)"
-                }
-                lines.append("## \(heading)")
-            }
-
-            if !item.markText.isEmpty {
-                lines.append("")
-                lines.append("**原文**")
-                let quoted = item.markText
-                    .components(separatedBy: "\n")
-                    .map { "> \($0)" }
-                    .joined(separator: "\n")
-                lines.append(quoted)
-            }
-            if !item.note.isEmpty {
-                lines.append("")
-                lines.append("**想法**")
-                lines.append(item.note)
-            }
-            if item.createTime > 0 {
-                lines.append("")
-                lines.append("*\(formatter.string(from: Date(timeIntervalSince1970: item.createTime)))*")
-            }
-            lines.append("")
-        }
-        return lines.joined(separator: "\n")
-    }
-
-    private static func leadingNumber(_ text: String) -> Int {
-        let digits = text.prefix { $0.isNumber }
-        return Int(digits) ?? Int.max
-    }
-
-    private static func fileSafeName(_ raw: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/\\:?*\"<>|\r\n\t")
-        let cleaned = raw.components(separatedBy: invalid)
-            .joined(separator: "_")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return cleaned.isEmpty ? "untitled" : String(cleaned.prefix(48))
-    }
+    // MARK: - 临时导出清理
 
     private func cleanOldExports(in directory: URL, keeping: String? = nil) {
         guard let items = try? FileManager.default.contentsOfDirectory(
@@ -860,7 +666,6 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             guard
                 name.hasPrefix("flare-diag-")
                     || name.hasPrefix("flare-diagnostic-")
-                    || name.hasPrefix("flare-notes-")
             else { continue }
             if name == keeping { continue }
             try? FileManager.default.removeItem(at: item)

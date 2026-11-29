@@ -1,4 +1,3 @@
-import FlareAppleUI
 import SwiftUI
 import UIKit
 
@@ -6,14 +5,12 @@ import UIKit
 /// 用户复现问题后进来点「抓当前状态快照」和「导出诊断 zip」，
 /// 把整个 zip 分享给开发者即可，不用 Mac、不用抓系统日志、不用每个 bug 出一个专项包。
 struct DiagnosticsScreen: View {
-    @ObservedObject private var weread = WereadStore.shared
     @State private var reportText: String = ""
     @State private var sharedFile: SharedFile?
     @State private var copied = false
     /// 非 nil 时表示后台正在采集 / 导出，按钮禁用并显示进度，避免重复点导致排队。
     @State private var busyText: String?
     @State private var exportError: String?
-    @State private var selectedBookID: String = ""
 
     private struct SharedFile: Identifiable {
         let id = UUID()
@@ -23,7 +20,7 @@ struct DiagnosticsScreen: View {
     var body: some View {
         List {
             Section {
-                Text("先在 App 里复现一次（微读翻一章 / 小红书点开笔记看评论 / Instagram 刷新并点赞 / 微博连续转发两次 / 开画中画同时播视频），再回来导出。zip 含五个模块的状态、请求状态码、错误原文与设备/PiP 环境；cookie、token 已脱敏，成功响应体不落盘。诊断包不含笔记正文，笔记可在下方单独导出为临时 Markdown。")
+                Text("先在 App 里复现一次（微读翻一章 / 小红书点开笔记看评论 / Instagram 刷新并点赞 / 微博连续转发两次 / 开画中画同时播视频），再回来导出。zip 含五个模块的状态、请求状态码、错误原文与设备/PiP 环境；cookie、token 已脱敏，成功响应体不落盘。诊断包不含笔记正文，笔记正文不落盘。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -78,39 +75,6 @@ struct DiagnosticsScreen: View {
             }
 
             Section {
-                if weread.books.isEmpty {
-                    Text("书架为空：先到「微信读书」页登录并刷新书架，再回来导出笔记。")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Picker(
-                        "选择书",
-                        selection: Binding(
-                            get: { selectedBook?.id ?? "" },
-                            set: { selectedBookID = $0 }
-                        )
-                    ) {
-                        ForEach(weread.books) { book in
-                            Text(book.title.isEmpty ? book.id : book.title).tag(book.id)
-                        }
-                    }
-                    Button {
-                        Task { await exportSelectedNotes() }
-                    } label: {
-                        Label("导出所选书笔记（Markdown）", systemImage: "doc.richtext")
-                    }
-                    .disabled(busyText != nil || selectedBook == nil)
-                    if let book = selectedBook {
-                        Text("将拉取《\(book.title)》的云端划线 + 想法，按书名 / 章节 / 原文 / 想法导出。只写临时文件，分享后可清，不建本地笔记库。")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            } header: {
-                Text("导出笔记")
-            }
-
-            Section {
                 ScrollView {
                     Text(reportText.isEmpty ? (busyText == nil ? "本轮暂无记录" : "正在采集…") : reportText)
                         .font(.system(size: 11, design: .monospaced))
@@ -124,7 +88,6 @@ struct DiagnosticsScreen: View {
         }
         .navigationTitle("诊断报告")
         .task { await captureOnly() }
-        .onChange(of: weread.books.count) { _ in ensureSelectedBook() }
         .sheet(item: $sharedFile) { file in
             IGShareSheet(items: [file.url])
         }
@@ -141,21 +104,10 @@ struct DiagnosticsScreen: View {
         }
     }
 
-    private var selectedBook: WereadBook? {
-        weread.books.first { $0.id == selectedBookID } ?? weread.books.first
-    }
-
-    private func ensureSelectedBook() {
-        if !weread.books.contains(where: { $0.id == selectedBookID }) {
-            selectedBookID = weread.books.first?.id ?? ""
-        }
-    }
-
     private func captureOnly() async {
         guard busyText == nil else { return }
         busyText = "正在采集快照…"
         defer { busyText = nil }
-        ensureSelectedBook()
         reportText = await FlareDiagnostics.shared.captureSnapshot()
     }
 
@@ -206,22 +158,5 @@ struct DiagnosticsScreen: View {
         defer { busyText = nil }
         FlareDiagnostics.shared.clear()
         reportText = await FlareDiagnostics.shared.currentReport()
-    }
-
-    private func exportSelectedNotes() async {
-        guard busyText == nil, let book = selectedBook else { return }
-        busyText = "正在拉取《\(book.title)》的云端笔记…"
-        defer { busyText = nil }
-        do {
-            let result = try await FlareDiagnostics.shared.exportNotesFile(
-                bookId: book.id,
-                title: book.title,
-                author: book.author
-            )
-            sharedFile = SharedFile(url: result.url)
-            reportText = await FlareDiagnostics.shared.currentReport()
-        } catch {
-            exportError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-        }
     }
 }
