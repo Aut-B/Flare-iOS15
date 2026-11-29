@@ -7484,6 +7484,40 @@ enum WereadReaderHTML {
                     return wrapped;
                 }
 
+                // 已保留的组可能只覆盖整条划线的一部分：旧 mark 被另一条划线
+                // 挡开时就只包了露出的那段，或者先落纯划线、后来才补上想法。
+                // 想法原文完整不代表正文高亮完整，必须按 itemSpan 把缺口补回
+                // 同一组，否则末尾几个字会一直漏着。已有完整覆盖时直接返回，
+                // 不重复拆包。
+                function extendGroupToItem(group, item, note) {
+                    var itemRange = itemSpan(item);
+                    if (!itemRange) return null;
+                    var covered = coveredHighlightSpans(
+                        root,
+                        itemRange.start,
+                        itemRange.end
+                    );
+                    var open = uncoveredRanges(
+                        itemRange.start,
+                        itemRange.end,
+                        covered
+                    );
+                    if (!open.length) return itemRange;
+                    var extra = wrapItem(
+                        item,
+                        itemRange,
+                        note || '',
+                        covered,
+                        group.key,
+                        group.marks.length
+                    );
+                    for (var i = 0; i < extra.length; i++) {
+                        group.marks.push(extra[i]);
+                    }
+                    if (extra.length) group.span = undefined;
+                    return itemRange;
+                }
+
                 var noteItems = [];
                 var plainItems = [];
                 list.forEach(function (item) {
@@ -7502,8 +7536,10 @@ enum WereadReaderHTML {
                     var target = findTarget(item);
                     if (target) {
                         rememberNote(target, note);
+                        var targetRange = extendGroupToItem(target, item, note);
                         var targetSpan = groupSpan(target);
-                        if (targetSpan) reservedSpans.push(targetSpan);
+                        if (targetRange) reservedSpans.push(targetRange);
+                        else if (targetSpan) reservedSpans.push(targetSpan);
                         return;
                     }
                     var span = itemSpan(item);
@@ -7549,28 +7585,7 @@ enum WereadReaderHTML {
                         // 同 id 的划线已存在但可能只覆盖了部分原文：之前被
                         // 另一条旧划线挡开，而那条旧划线本轮已显式删除。
                         // 把剩下的空白补回同一组，避免删除后大段划线中间留洞。
-                        var itemRange = itemSpan(item);
-                        if (itemRange) {
-                            var covered = coveredHighlightSpans(
-                                root,
-                                itemRange.start,
-                                itemRange.end
-                            );
-                            if (uncoveredRanges(itemRange.start, itemRange.end, covered).length) {
-                                var extra = wrapItem(
-                                    item,
-                                    itemRange,
-                                    '',
-                                    covered,
-                                    target.key,
-                                    target.marks.length
-                                );
-                                for (var x = 0; x < extra.length; x++) {
-                                    target.marks.push(extra[x]);
-                                }
-                                if (extra.length) target.span = undefined;
-                            }
-                        }
+                        extendGroupToItem(target, item, '');
                         return;
                     }
                     var span = itemSpan(item);
