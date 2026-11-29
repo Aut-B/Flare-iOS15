@@ -63,10 +63,11 @@ jobs:
       - name: Build release APK
         env:
           # versionCode 逐版递增：100000 + CI run_number，保证每版比上一版大、可直接覆盖安装
-          BUILD_NUMBER: ${{ 100000 + github.run_number }}
+          RUN_NUMBER: ${{ github.run_number }}
           BUILD_VERSION: '1.7.8'
         run: |
-          echo "BUILD_NUMBER=${BUILD_NUMBER} (100000 + CI run_number, 逐版递增可覆盖安装)"
+          export BUILD_NUMBER=$((100000 + RUN_NUMBER))
+          echo "BUILD_NUMBER=${BUILD_NUMBER} (100000 + CI run_number ${RUN_NUMBER}, 逐版递增可覆盖安装)"
           chmod +x gradlew
           ./gradlew :app:assembleRelease -x lintVitalRelease --stacktrace
 
