@@ -70,6 +70,9 @@ struct WereadNativeReaderView: View {
     /// 服务端同步的划线/想法，按 chapterUid 分组。和内存划线分开存，
     /// 合并时以云端为准，不再把服务端笔记写回本机。
     @State private var serverNotes: [Int: [WereadBookmark]] = [:]
+    /// PDF 模式的目录只用于显示章节名，不写进 `chapters`：后者非空会
+    /// 启用旧划线迁移，而 PDF canvas 没有可上传的文本 range。
+    @State private var pdfChapterTitles: [Int: String] = [:]
     /// 云端划线是否至少成功拉取过一次（空数组也算）。旧本机数据迁移前
     /// 必须先拿到这份索引，否则无法判断哪些内容云端已有，容易重复上传。
     @State private var serverNotesLoaded = false
@@ -146,6 +149,9 @@ struct WereadNativeReaderView: View {
     @State private var ownReviewsError: String?
     /// 点了笔记面板里的条目后先收起面板，等 `onDismiss` 再弹编辑器。
     @State private var pendingEdit: WereadCloudNote?
+    /// PDF 笔记没有可定位的文本层，点条目后只按章节跳官方阅读器，
+    /// 不进入原生编辑器。和 `pendingEdit` 分开，避免误弹编辑浮层。
+    @State private var pendingPDFNoteJump: WereadCloudNote?
     /// 删除确认中的云端条目 / 正在删除的条目 id / 删除失败提示。
     @State private var pendingDelete: WereadCloudNote?
     @State private var deletingNoteID: String?
@@ -200,6 +206,11 @@ struct WereadNativeReaderView: View {
     @State private var formatMessage: String?
     /// 切换格式后官方要求跳转的阅读器地址（带 `jumpType=switchFormat`）。
     @State private var webURLOverride: String?
+    /// PDF 从笔记跳章后显示在画布顶部的说明；只存文案，不存笔记内容。
+    @State private var pdfJumpNotice: String?
+    /// 从 PDF 画布点「笔记」时，先关全屏 cover，等关闭完成后再开 sheet，
+    /// 避免两个 presentation 同时进行导致 sheet 不出现。
+    @State private var openNotesAfterPDFClose = false
     @FocusState private var noteDraftFocused: Bool
 
     /// 正文缓存最多留几章。一章 HTML 通常几十到几百 KB，留 3 章既能覆盖
@@ -312,7 +323,9 @@ struct WereadNativeReaderView: View {
             chapterByUid[uid]?.index ?? Int.max
         }
         func chapterTitle(for uid: Int) -> String {
-            let title = chapterByUid[uid]?.title ?? ""
+            let title = chapterByUid[uid]?.title
+                ?? pdfChapterTitles[uid]
+                ?? ""
             return title.isEmpty ? "章节 \(uid)" : title
         }
 
@@ -682,9 +695,34 @@ struct WereadNativeReaderView: View {
         }
         .sheet(isPresented: $showNotes, onDismiss: {
             noteSearchText = ""
+            // PDF 没有文本层：点条目只跳章节，不能进原生编辑器，
+            // 也不能把 range 偏移交给不存在的 #wr-content。
+            if let entry = pendingPDFNoteJump {
+                pendingPDFNoteJump = nil
+                // sheet 完全收起后再重新呈现 PDF 全屏 cover，避免两个
+                // presentation 抢同一个时机导致覆盖层不出现。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    Task { await jumpToNote(entry) }
+                }
+                return
+            }
             // 笔记面板里的条目在面板上层拿不到主视图的编辑浮层，先收面板再编辑；
             // 同时跳到该笔记在书里的位置，并记住原位置供返回。
-            guard let entry = pendingEdit else { return }
+            guard let entry = pendingEdit else {
+                // PDF 用户直接关闭面板（没点条目）时，画布全屏页在打开面板
+                // 前已经收起；必须重新呈现，否则底层会永久停在“正在打开”。
+                guard isPDF, !showWeb else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    guard isPDF, !showWeb,
+                          pendingPDFNoteJump == nil,
+                          pendingEdit == nil
+                    else {
+                        return
+                    }
+                    showWeb = true
+                }
+                return
+            }
             pendingEdit = nil
             beginEditing(entry)
             Task { await jumpToNote(entry) }
@@ -697,7 +735,18 @@ struct WereadNativeReaderView: View {
                     await flushPendingUploads()
                 }
         }
-        .fullScreenCover(isPresented: $showWeb) {
+        .fullScreenCover(
+            isPresented: $showWeb,
+            onDismiss: {
+                pdfJumpNotice = nil
+                guard openNotesAfterPDFClose else { return }
+                openNotesAfterPDFClose = false
+                // 等全屏 cover 完全收起，再由主视图呈现笔记 sheet。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    showNotes = true
+                }
+            }
+        ) {
             if isPDF {
                 // PDF 正文是官方网页阅读器画的 canvas，没有文本层；改字号只会
                 // 让网页重排。这里给整页套一个可缩放画布，双指/按钮都是
@@ -706,11 +755,17 @@ struct WereadNativeReaderView: View {
                     zoomScale: $pdfZoomScale,
                     canSwitchFormat: formatInfo?.canSwitch == true
                         && formatInfo?.current == .pdf,
-                    notice: officialPDFNotice,
+                    notice: pdfJumpNotice ?? officialPDFNotice,
+                    notesCount: cloudNoteEntries.count,
+                    notesLoading: notesLoading,
                     formatBusy: formatBusy,
                     formatMessage: $formatMessage,
                     onSwitchFormat: {
                         Task { await requestFormatSwitch(to: .epub) }
+                    },
+                    onOpenNotes: {
+                        openNotesAfterPDFClose = true
+                        showWeb = false
                     },
                     onClose: { showWeb = false }
                 ) {
@@ -1059,29 +1114,30 @@ struct WereadNativeReaderView: View {
 
     /// PDF 官方网页页的同步能力提示。
     ///
-    /// 这一页是官方 WKWebView，Flare 不注入脚本、也不抓取页面内容；
-    /// 只有服务端确认当前是电子书格式时才会改走原生阅读器。这里必须
-    /// 明说当前笔记不走 Flare 云同步，不能把网页版里看到的划线当成
-    /// 已经进了 Flare 笔记面板。
+    /// 这一页是官方 WKWebView，正文只画在 canvas 上，Flare 不注入文本层，
+    /// 也不能在 canvas 上渲染 Flare 高亮。云端笔记索引仍可从
+    /// `bookmarklist` / `review/list` 读取，在「笔记」入口里查看；但没有
+    /// 字符偏移，只能按 chapterUid 定位到章首。
     private var officialPDFNotice: String? {
         guard isPDF else { return nil }
         guard let info = formatInfo else {
-            return "格式未确认：Flare 不接管这个网页版 PDF 的划线/想法，也不会把它们当成已同步。"
+            return "PDF canvas 无文本层：Flare 不能在这里渲染或点选文字高亮；" +
+                "云端笔记可在「笔记」里查看，定位只能到章首。"
         }
         if info.current == .epub {
             return "已确认是电子书格式，但原生阅读器没有载入；请返回重试。"
         }
         if info.canSwitch {
-            return "当前仍是 PDF 格式：Flare 不接管网页版里的划线/想法；" +
-                "可点左上「切换为电子书」，切好后由原生阅读器同步云端笔记。"
+            return "当前是 PDF canvas：Flare 不能把网页划线映射到文字位置；" +
+                "云端笔记可在「笔记」查看，跳转只到章首。切为电子书后可按原文精确定位。"
         }
         if !formatConfirmedOnline {
-            return "当前按 PDF 打开，格式尚未确认：Flare 不抓取或接管网页版" +
-                "划线/想法，也不会把它们当成已同步；若官方 App 里有电子书" +
-                "格式，切换后重进可用原生阅读器同步。"
+            return "当前按 PDF 打开，格式尚未确认：canvas 没有文字层，" +
+                "Flare 不能渲染文字高亮；云端笔记可在「笔记」查看，定位只到章首。" +
+                "若官方 App 里有电子书版，切换后可按原文精确定位。"
         }
-        return "纯 PDF 无文本层：这本书官方没有可切换的电子书版。" +
-            "Flare 只打开官方网页版，不抓取或接管页面里的划线/想法，不会假装已同步。"
+        return "纯 PDF 无文本层：官方没有可切换的电子书版。" +
+            "Flare 不在 canvas 上伪造文字高亮；云端笔记可在「笔记」查看，定位只到章首。"
     }
 
     private var topBar: some View {
@@ -1508,6 +1564,23 @@ struct WereadNativeReaderView: View {
         NavigationView {
             VStack(spacing: 0) {
                 pendingUploadsSheetBanner
+                if isPDF {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                        Text(
+                            "PDF 由官方 canvas 渲染，没有文字层：这里可查看和删除云端笔记；" +
+                                "点一条只会定位到所在章的章首，不能精确到原文或页码。"
+                        )
+                        .font(.caption2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(.secondarySystemBackground))
+                    .overlay(alignment: .bottom) { Divider() }
+                }
                 if let ownReviewsError, !cloudNoteEntries.isEmpty {
                     HStack(spacing: 8) {
                         Image(systemName: "exclamationmark.icloud")
@@ -1588,7 +1661,11 @@ struct WereadNativeReaderView: View {
                                 Button {
                                     // 面板还开着时主视图的编辑浮层会被盖住，先收起面板。
                                     guard deletingNoteID == nil else { return }
-                                    pendingEdit = item
+                                    if isPDF {
+                                        pendingPDFNoteJump = item
+                                    } else {
+                                        pendingEdit = item
+                                    }
                                     showNotes = false
                                 } label: {
                                     noteRow(item)
@@ -1631,8 +1708,16 @@ struct WereadNativeReaderView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(
                                     noteSearchText.isEmpty
-                                        ? "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条编辑或补想法，左滑 / 长按删除。"
-                                        : "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条编辑或补想法。"
+                                        ? (
+                                            isPDF
+                                                ? "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条定位到所在章节，左滑 / 长按删除。"
+                                                : "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条编辑或补想法，左滑 / 长按删除。"
+                                        )
+                                        : (
+                                            isPDF
+                                                ? "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条定位到所在章节。"
+                                                : "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条编辑或补想法。"
+                                        )
                                 )
                                 if !ownReviewsLoaded, !store.cookie.isEmpty {
                                     Text("想法索引未同步，编辑/删除可能暂不可用；点左上角刷新或稍后重试。")
@@ -1747,7 +1832,7 @@ struct WereadNativeReaderView: View {
                             .multilineTextAlignment(.leading)
                     }
                 } else {
-                    Text("点一下写想法")
+                    Text(isPDF ? "点一下定位到章节" : "点一下写想法")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -1756,6 +1841,10 @@ struct WereadNativeReaderView: View {
             if deletingNoteID == item.id {
                 ProgressView()
                     .scaleEffect(0.7)
+            } else if isPDF {
+                Image(systemName: "arrow.up.forward")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
             } else {
                 Image(systemName: "square.and.pencil")
                     .font(.caption)
@@ -3276,6 +3365,11 @@ struct WereadNativeReaderView: View {
         chapterUid: Int,
         offset: Int
     ) async {
+        // 旧格式遗留的笔记跳转/面板恢复意图不能跨格式生效，否则切回 PDF
+        // 后可能被迟到的 onDismiss 再次收起阅读页。
+        pendingPDFNoteJump = nil
+        openNotesAfterPDFClose = false
+        pdfJumpNotice = nil
         if newFormat == .pdf {
             webURLOverride = WereadService.shared.readerURLString(
                 bookId: bookId,
@@ -3352,14 +3446,60 @@ struct WereadNativeReaderView: View {
         serverNotesLoaded = false
         ownReviews = []
         ownReviewsLoaded = false
+        notesLoading = true
+        notesError = nil
+        ownReviewsError = nil
+        pdfJumpNotice = nil
+        pdfChapterTitles = [:]
         isPDF = true
         loading = false
         errorMessage = nil
         webURLOverride = WereadService.shared.readerURLString(bookId: bookId)
         showWeb = true
+        let bookmarkToken = notesToken
+        Task {
+            await loadOfficialPDFNotes(bookId: bookId, token: bookmarkToken)
+        }
         WereadService.screenDiag(
             "进官方阅读页 book=\(bookId) 格式=\(formatInfo?.current.rawValue ?? "nil")"
         )
+    }
+
+    /// PDF 不进入原生章节阅读器，但云端笔记索引仍要拉。
+    ///
+    /// `bookmarklist` 和 `review/list` 与正文分片无关，PDF 也能正常返回。
+    /// 这里只把结果装进内存供笔记面板显示；`chapters` 为空时旧划线迁移
+    /// 会在 `migrateLegacyHighlightsIfNeeded` 里直接跳过，不会误上传。
+    @MainActor
+    private func loadOfficialPDFNotes(bookId: String, token: Int) async {
+        guard token == notesToken else { return }
+        await loadPDFChapterTitles(bookId: bookId, token: token)
+        guard token == notesToken else { return }
+        await loadBookmarks(bookId: bookId, token: token)
+        guard token == notesToken else { return }
+        // loadBookmarks 结束时会先把 notesLoading 置 false；想法索引还没回来，
+        // 继续显示同步状态，避免面板短暂误报「没有笔记」。
+        notesLoading = true
+        await loadOwnReviews()
+        guard token == notesToken else { return }
+        notesLoading = false
+    }
+
+    /// PDF 只缓存目录标题用于列表显示，不填 `chapters`。
+    ///
+    /// `chapters` 非空会启用旧本机划线迁移（`migrateLegacyHighlightsIfNeeded`
+    /// 的 guard），而 PDF canvas 没有可上传的文本 range，不能为了标题破坏
+    /// 这个边界。目录接口失败不影响笔记本身，列表退化为「章节 <uid>」。
+    @MainActor
+    private func loadPDFChapterTitles(bookId: String, token: Int) async {
+        guard !store.cookie.isEmpty else { return }
+        guard let list = try? await store.chapters(for: bookId) else { return }
+        guard token == notesToken, isPDF else { return }
+        var titles: [Int: String] = [:]
+        for chapter in list where !chapter.title.isEmpty {
+            titles[chapter.uid] = chapter.title
+        }
+        pdfChapterTitles = titles
     }
 
     /// 首开时先等会话恢复完成，再判格式。
@@ -3813,14 +3953,53 @@ struct WereadNativeReaderView: View {
     /// 先把「当前章 + 章内偏移」压进返回栈，切章时不能丢；到目标章后按
     /// note.range 的起点（章内字符偏移）滚到那段。目标就是当前章时只滚动、
     /// 不重新加载。
+    ///
+    /// PDF 例外：官方阅读页是 canvas，`__wrRestore` / `__wrRestoreProgress`
+    /// 都靠 `#wr-content` 文本节点和字符偏移定位，无法把云端 range 映射到
+    /// 画布；只读探针（`probeCanvasDOMIfNeeded`）把 wr-content / __wrRestore /
+    /// mark.wr-hl 的实际 DOM 证据写进 diag，作为「官方没有可直接复用的
+    /// Flare 高亮接口」的运行时判据。因此这里只按 chapterUid 重新打开官方
+    /// 阅读器落到章首，并明确提示不能精确到原文字符。
     @MainActor
     private func jumpToNote(_ item: WereadCloudNote) async {
+        showNotes = false
+        // PDF canvas 没有文本节点，`range` 的字符偏移无法映射到画布位置，
+        // 也不能伪造 DOM 文本层。这里只按 chapterUid 重新打开官方阅读器，
+        // 落到该章章首，并明确告诉用户不能精确到原文。
+        if isPDF {
+            guard item.chapterUid > 0 else {
+                pdfJumpNotice =
+                    "这条笔记没有章节编号，无法定位；可以在笔记列表里查看原文。"
+                showWeb = true
+                return
+            }
+            guard let url = WereadService.shared.readerURLString(
+                bookId: target.book.id,
+                chapterUid: item.chapterUid
+            ) else {
+                pdfJumpNotice =
+                    "没能生成这本书的官方阅读器地址，笔记暂时无法定位。"
+                showWeb = true
+                return
+            }
+            let loadedTitle = pdfChapterTitles[item.chapterUid] ?? ""
+            let title = !loadedTitle.isEmpty
+                ? loadedTitle
+                : (item.chapterTitle.isEmpty
+                    ? "章节 \(item.chapterUid)"
+                    : item.chapterTitle)
+            webURLOverride = url
+            pdfZoomScale = 1
+            pdfJumpNotice = "PDF 无文本层：已定位到「\(title)」章首，" +
+                "无法精确到该段文字或页码。"
+            showWeb = true
+            return
+        }
         // 存返回位置：即便当前章还没就绪也用已知 offset，别存 0 之外的值冒充。
         let fromUid = current?.uid ?? 0
         if fromUid > 0 {
             noteReturnStack.append(WereadReadingPosition(chapterUid: fromUid, offset: scrollOffset))
         }
-        showNotes = false
         let targetOffset = Self.rangeStart(item.range)
         guard let targetIndex = chapters.firstIndex(where: { $0.uid == item.chapterUid }) else {
             // 目录里找不到这章（书换了版本）时不乱跳，提示用户。
@@ -6037,7 +6216,8 @@ enum WereadReaderHTML {
             --wr-bg: #ffffff;
             --wr-fg: #1c1c1e;
             --wr-hl-bg: #ffe58a;
-            /* 有想法的划线在黄底外再加一条细下划线；纯划线只保留黄底。 */
+            /* 纯划线只有黄底；有想法的划线换更深的底色并加下划线。 */
+            --wr-note-bg: #ffd45e;
             --wr-note-line: #d98a00;
             /* 正文字号只改这个变量，由浏览器重排；不缩放整页。 */
             --wr-font-size: \(Int(WereadFontSize.initial))px;
@@ -6047,6 +6227,7 @@ enum WereadReaderHTML {
             --wr-bg: #000000;
             --wr-fg: #e5e5e7;
             --wr-hl-bg: #6b5a00;
+            --wr-note-bg: #806b0c;
             --wr-note-line: #ffc45c;
         }
         html {
@@ -6164,7 +6345,20 @@ enum WereadReaderHTML {
             box-decoration-break: clone;
             -webkit-box-decoration-break: clone;
         }
+        /* 两种样式必须能从 DOM 属性直接区分：
+           - 简单高亮：data-hl-note 缺失或为空，只保留基础黄底；
+           - 带笔记划线：data-hl-note 非空，换底色并加下划线。
+           `data-note` 选择器保留作旧 DOM 的兼容兜底。 */
+        mark.wr-hl:not([data-hl-note]),
+        mark.wr-hl[data-hl-note=""],
+        mark.wr-hl:not([data-note]),
+        mark.wr-hl[data-note=""] {
+            background: var(--wr-hl-bg);
+            border-bottom: 0;
+        }
+        mark.wr-hl[data-hl-note]:not([data-hl-note=""]),
         mark.wr-hl[data-note]:not([data-note=""]) {
+            background: var(--wr-note-bg);
             border-bottom: 2px solid var(--wr-note-line);
         }
         #wr-tools {
@@ -7842,9 +8036,12 @@ private struct WereadPDFCanvasReader<Content: View>: View {
     @Binding var zoomScale: CGFloat
     let canSwitchFormat: Bool
     let notice: String?
+    let notesCount: Int
+    let notesLoading: Bool
     let formatBusy: Bool
     @Binding var formatMessage: String?
     let onSwitchFormat: () -> Void
+    let onOpenNotes: () -> Void
     let onClose: () -> Void
     private let content: Content
 
@@ -7852,18 +8049,24 @@ private struct WereadPDFCanvasReader<Content: View>: View {
         zoomScale: Binding<CGFloat>,
         canSwitchFormat: Bool,
         notice: String?,
+        notesCount: Int,
+        notesLoading: Bool,
         formatBusy: Bool,
         formatMessage: Binding<String?>,
         onSwitchFormat: @escaping () -> Void,
+        onOpenNotes: @escaping () -> Void,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
         self._zoomScale = zoomScale
         self.canSwitchFormat = canSwitchFormat
         self.notice = notice
+        self.notesCount = notesCount
+        self.notesLoading = notesLoading
         self.formatBusy = formatBusy
         self._formatMessage = formatMessage
         self.onSwitchFormat = onSwitchFormat
+        self.onOpenNotes = onOpenNotes
         self.onClose = onClose
         self.content = content()
     }
@@ -7900,6 +8103,32 @@ private struct WereadPDFCanvasReader<Content: View>: View {
                         .disabled(formatBusy)
                         .accessibilityLabel("切换为电子书")
                     }
+                    Button(action: onOpenNotes) {
+                        HStack(spacing: 5) {
+                            if notesLoading {
+                                ProgressView()
+                                    .tint(.white)
+                                    .scaleEffect(0.7)
+                            }
+                            Image(systemName: "note.text")
+                                .font(.system(size: 11, weight: .semibold))
+                            Text(
+                                notesLoading
+                                    ? "同步笔记…"
+                                    : "笔记 \(notesCount)"
+                            )
+                            .font(.system(size: 12, weight: .semibold))
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 12)
+                        .frame(height: 32)
+                        .background(Color.black.opacity(0.32))
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(
+                        notesLoading ? "正在同步笔记" : "查看云端笔记，共 \(notesCount) 条"
+                    )
                     Spacer()
                     Button(action: onClose) {
                         Image(systemName: "xmark")
@@ -8069,6 +8298,9 @@ private final class WereadPDFCanvasController<Content: View>: UIViewController, 
     private var lastLayoutSize: CGSize = .zero
     private var requestedScale: CGFloat = WereadPDFZoomLimits.minScale
     private var userZooming = false
+    private var probedCanvasDOM = false
+    private var probingCanvasDOM = false
+    private var canvasProbeAttempts = 0
     var onZoomChanged: ((CGFloat) -> Void)?
 
     init(content: Content) {
@@ -8228,6 +8460,7 @@ private final class WereadPDFCanvasController<Content: View>: UIViewController, 
     private func configureNestedScrollViewIfNeeded() {
         if let nestedScrollView {
             nestedScrollView.pinchGestureRecognizer?.isEnabled = false
+            probeCanvasDOMIfNeeded()
             return
         }
         guard let nested = Self.findWebScrollView(in: hosting.view) else { return }
@@ -8235,6 +8468,64 @@ private final class WereadPDFCanvasController<Content: View>: UIViewController, 
         // 外层统一接管双指缩放，关掉网页自带的 pinch，避免两套 zoom 打架。
         nested.pinchGestureRecognizer?.isEnabled = false
         updateInteractionMode()
+        probeCanvasDOMIfNeeded()
+    }
+
+    /// 只在首页跑一次只读探针，确认官方 canvas 阅读器有没有可复用的
+    /// 文本层/高亮接口；不注入节点、不改页面 DOM。
+    private func probeCanvasDOMIfNeeded() {
+        guard !probedCanvasDOM, !probingCanvasDOM,
+              let web = Self.findWebView(in: hosting.view)
+        else {
+            return
+        }
+        probingCanvasDOM = true
+        canvasProbeAttempts += 1
+        let script = """
+        (() => {
+          const count = (selector) => document.querySelectorAll(selector).length;
+          const content = document.getElementById('wr-content');
+          const wrKeys = Object.keys(window)
+            .filter((key) => key.startsWith('__wr'))
+            .slice(0, 24);
+          return JSON.stringify({
+            readyState: document.readyState,
+            canvas: count('canvas'),
+            wrContent: content ? 1 : 0,
+            wrTextLen: content ? (content.textContent || '').length : 0,
+            restore: typeof window.__wrRestore,
+            restoreProgress: typeof window.__wrRestoreProgress,
+            hlMarks: count('mark.wr-hl'),
+            noteMarks: count('[data-note], [data-hl-note]'),
+            wrKeys: wrKeys
+          });
+        })()
+        """
+        web.evaluateJavaScript(script) { [weak self] result, error in
+            guard let self else { return }
+            self.probingCanvasDOM = false
+            if let error {
+                self.probedCanvasDOM = true
+                WereadService.screenDiag(
+                    "PDF canvas 探针失败: \(error.localizedDescription)"
+                )
+                return
+            }
+            let json = result as? String ?? "nil"
+            // 页面还在加载时 canvas 可能尚未挂出，最多补探三次再下结论。
+            if (json.contains("\"readyState\":\"loading\"")
+                || json.contains("\"canvas\":0")),
+               self.canvasProbeAttempts < 3 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    self.probeCanvasDOMIfNeeded()
+                }
+                return
+            }
+            self.probedCanvasDOM = true
+            WereadService.screenDiag(
+                "PDF canvas 探针 \(json)"
+            )
+        }
     }
 
     /// 尺寸变化（旋转 / 分屏）时重设画布大小。
@@ -8269,9 +8560,13 @@ private final class WereadPDFCanvasController<Content: View>: UIViewController, 
     }
 
     private static func findWebScrollView(in view: UIView) -> UIScrollView? {
-        if let web = view as? WKWebView { return web.scrollView }
+        findWebView(in: view)?.scrollView
+    }
+
+    private static func findWebView(in view: UIView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
         for sub in view.subviews {
-            if let found = findWebScrollView(in: sub) {
+            if let found = findWebView(in: sub) {
                 return found
             }
         }
