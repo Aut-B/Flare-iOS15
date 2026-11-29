@@ -2863,9 +2863,18 @@ final class WereadService: @unchecked Sendable {
     /// 拿不到就返回 nil，界面按原有 PDF 标记兜底，绝不本地猜测可转换。
     /// 调用方必须传入已恢复的会话 cookie：空 cookie 会直接返回 nil，
     /// 首开时要用 `WereadStore.recoverSessionOnEntry` 等恢复完成再调。
-    func bookFormat(bookId: String, cookie: String) async -> WereadBookFormatInfo? {
+    ///
+    /// `forceRefresh` 用于 PDF 判定：书架/上次打开留下的 `format=pdf` 可能
+    /// 已经过时（用户可能在官方 App 里切成了电子书）。传 true 时跳过缓存，
+    /// 以 `/web/book/info` 的当前格式为准；请求失败仍返回 nil，由调用方
+    /// 回退旧缓存，不据此猜格式。
+    func bookFormat(
+        bookId: String,
+        cookie: String,
+        forceRefresh: Bool = false
+    ) async -> WereadBookFormatInfo? {
         guard !bookId.isEmpty else { return nil }
-        if let cached = cachedBookFormat(for: bookId) {
+        if !forceRefresh, let cached = cachedBookFormat(for: bookId) {
             // 诊断：缓存命中也记一条格式判定依据，便于坐实书是 PDF 还是 EPUB。
             Self.screenDiag(
                 "book/info book=\(bookId) 格式来自缓存 " +
@@ -2883,6 +2892,11 @@ final class WereadService: @unchecked Sendable {
 
         var request = URLRequest(url: url)
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        // 强制确认挡在打开阅读器之前，不能让离线时的默认 20s 超时把
+        // 「进入阅读」卡死；超时后按旧缓存/PDF 标记兜底。
+        if forceRefresh {
+            request.timeoutInterval = 8
+        }
         do {
             let data = try await send(request)
             let json = try parseObject(data)

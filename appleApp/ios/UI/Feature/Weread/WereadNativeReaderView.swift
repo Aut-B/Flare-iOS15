@@ -142,6 +142,8 @@ struct WereadNativeReaderView: View {
     @State private var ownReviews: [WereadOwnReview] = []
     /// `ownReviews` 是否至少成功拉过一次（空数组也是有效结果）。
     @State private var ownReviewsLoaded = false
+    /// `review/list` 失败时单独提示，不能把「拉取失败」显示成「没有笔记」。
+    @State private var ownReviewsError: String?
     /// 点了笔记面板里的条目后先收起面板，等 `onDismiss` 再弹编辑器。
     @State private var pendingEdit: WereadCloudNote?
     /// 删除确认中的云端条目 / 正在删除的条目 id / 删除失败提示。
@@ -191,6 +193,9 @@ struct WereadNativeReaderView: View {
     /// 官方动态格式信息与切换状态。只有服务端提供 `otherType` 的书才会
     /// 出现入口；纯 PDF 不在本机造文本层。
     @State private var formatInfo: WereadBookFormatInfo?
+    /// 本次打开是否已由 `/web/book/info` 确认过格式。纯 PDF 的提示只能
+    /// 在服务端确认后给出，不能拿残缺的书架缓存冒充结论。
+    @State private var formatConfirmedOnline = false
     @State private var formatBusy = false
     @State private var formatMessage: String?
     /// 切换格式后官方要求跳转的阅读器地址（带 `jumpType=switchFormat`）。
@@ -701,6 +706,7 @@ struct WereadNativeReaderView: View {
                     zoomScale: $pdfZoomScale,
                     canSwitchFormat: formatInfo?.canSwitch == true
                         && formatInfo?.current == .pdf,
+                    notice: officialPDFNotice,
                     formatBusy: formatBusy,
                     formatMessage: $formatMessage,
                     onSwitchFormat: {
@@ -1048,6 +1054,32 @@ struct WereadNativeReaderView: View {
                 translationNodeCount = count
             }
         )
+    }
+
+    /// PDF 官方网页页的同步能力提示。
+    ///
+    /// 这一页是官方 WKWebView，Flare 不注入脚本、也不抓取页面内容；
+    /// 只有服务端确认当前是电子书格式时才会改走原生阅读器。这里必须
+    /// 明说当前笔记不走 Flare 云同步，不能把网页版里看到的划线当成
+    /// 已经进了 Flare 笔记面板。
+    private var officialPDFNotice: String? {
+        guard isPDF else { return nil }
+        guard let info = formatInfo else {
+            return "格式未确认：Flare 不接管这个网页版 PDF 的划线/想法，也不会把它们当成已同步。"
+        }
+        if info.current == .epub {
+            return "已确认是电子书格式，但原生阅读器没有载入；请返回重试。"
+        }
+        if info.canSwitch {
+            return "当前仍是 PDF 格式：Flare 不接管网页版里的划线/想法；" +
+                "可点左上「切换为电子书」，切好后由原生阅读器同步云端笔记。"
+        }
+        if !formatConfirmedOnline {
+            return "当前按 PDF 打开，格式尚未确认：Flare 不抓取或接管网页版" +
+                "划线/想法，也不会把它们当成已同步；若官方 App 里有电子书" +
+                "格式，切换后重进可用原生阅读器同步。"
+        }
+        return "纯 PDF 无文本层：Flare 只打开官方网页版，不抓取或接管页面里的划线/想法，不会假装已同步。"
     }
 
     private var topBar: some View {
@@ -1474,6 +1506,22 @@ struct WereadNativeReaderView: View {
         NavigationView {
             VStack(spacing: 0) {
                 pendingUploadsSheetBanner
+                if let ownReviewsError, !cloudNoteEntries.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.icloud")
+                        Text(ownReviewsError)
+                            .font(.caption2)
+                        Spacer(minLength: 0)
+                        Button("重试") {
+                            Task { await refreshNotes() }
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(store.cookie.isEmpty)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Color(.secondarySystemBackground))
+                }
                 Group {
                 if notesLoading, cloudNoteEntries.isEmpty {
                     VStack(spacing: 12) {
@@ -1483,14 +1531,16 @@ struct WereadNativeReaderView: View {
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if let notesError, cloudNoteEntries.isEmpty {
+                } else if let message = notesError ?? ownReviewsError,
+                          cloudNoteEntries.isEmpty
+                {
                     VStack(spacing: 12) {
                         Image(systemName: "exclamationmark.circle")
                             .font(.system(size: 30))
                             .foregroundStyle(.secondary)
                         Text("笔记加载失败")
                             .font(.footnote)
-                        Text(notesError)
+                        Text(message)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -1987,14 +2037,22 @@ struct WereadNativeReaderView: View {
         guard !store.cookie.isEmpty else {
             ownReviews = []
             ownReviewsLoaded = true
+            ownReviewsError = nil
             return
         }
         let reviews = await WereadService.shared.ownReviews(
             bookId: target.book.id,
             cookie: store.cookie
         )
-        ownReviews = reviews ?? []
-        ownReviewsLoaded = reviews != nil
+        guard let reviews else {
+            ownReviews = []
+            ownReviewsLoaded = false
+            ownReviewsError = "想法列表（review/list）加载失败，请检查登录或网络后重试"
+            return
+        }
+        ownReviews = reviews
+        ownReviewsLoaded = true
+        ownReviewsError = nil
     }
 
     /// 笔记面板里的保存：有 reviewId 就改那条想法；没有就按原有
@@ -3266,26 +3324,42 @@ struct WereadNativeReaderView: View {
         await prepareSessionForFormat()
         let pdfMarker = service.isPDFBook(id: bookId)
         var format = service.bookFormatIfCached(bookId: bookId)
-        if format == nil || format?.current == .pdf || pdfMarker {
-            // 未确定格式的书首开也阻塞等一次 `/web/book/info`：书架条目
-            // 可能被裁剪掉 `format`/`otherType`，真实格式只有详情接口知道。
-            // 已确认 EPUB 的书直接走缓存，不会多一次往返。
-            format = await service.bookFormat(
+        formatConfirmedOnline = false
+        // PDF 标记可能来自旧书架缓存：用户可能已在官方 App 里切成电子书，
+        // 本机却还记着 pdf。详情接口才是当前格式的准绳，所以 PDF 标记、
+        // 格式未知的书都强制重新确认一次；已确认 EPUB 的书仍走缓存。
+        let shouldConfirmFormat = format?.current != .epub
+        if shouldConfirmFormat {
+            // 书架条目可能被裁剪掉 `format`/`otherType`，真实格式只有详情
+            // 接口知道。强制刷新还能拿到用户在官方 App 里刚切过的格式。
+            if let refreshed = await service.bookFormat(
                 bookId: bookId,
-                cookie: store.cookie
-            ) ?? format
+                cookie: store.cookie,
+                forceRefresh: true
+            ) {
+                format = refreshed
+                formatConfirmedOnline = true
+            }
         }
         formatInfo = format
         let isPDFNow =
             format?.current == .pdf
             || (format?.current != .epub && pdfMarker)
         if isPDFNow {
-            // PDF 直接用微读官方阅读页打开：那个页面原生支持高亮 / 写想法 /
-            // 服务端笔记（用户真机已确认能正常读）。
+            // 服务端仍确认是 PDF（或格式没确认）才用官方网页页；
+            // 一旦确认 current == .epub，必须走原生章节阅读器，复用它
+            // 现成的 onHighlight → uploadHighlight → review/add 同步链。
             enterOfficialReaderPage(bookId: bookId)
             return
         }
+        if pdfMarker, format?.current == .epub {
+            WereadService.screenDiag(
+                "book/info book=\(bookId) 旧 PDF 标记改判 EPUB，走原生阅读器"
+            )
+        }
         isPDF = false
+        webURLOverride = nil
+        showWeb = false
         WereadService.resetScreenDiag()
         loadToken += 1
         let token = loadToken
@@ -7687,6 +7761,7 @@ private enum WereadPDFZoomLimits {
 private struct WereadPDFCanvasReader<Content: View>: View {
     @Binding var zoomScale: CGFloat
     let canSwitchFormat: Bool
+    let notice: String?
     let formatBusy: Bool
     @Binding var formatMessage: String?
     let onSwitchFormat: () -> Void
@@ -7696,6 +7771,7 @@ private struct WereadPDFCanvasReader<Content: View>: View {
     init(
         zoomScale: Binding<CGFloat>,
         canSwitchFormat: Bool,
+        notice: String?,
         formatBusy: Bool,
         formatMessage: Binding<String?>,
         onSwitchFormat: @escaping () -> Void,
@@ -7704,6 +7780,7 @@ private struct WereadPDFCanvasReader<Content: View>: View {
     ) {
         self._zoomScale = zoomScale
         self.canSwitchFormat = canSwitchFormat
+        self.notice = notice
         self.formatBusy = formatBusy
         self._formatMessage = formatMessage
         self.onSwitchFormat = onSwitchFormat
@@ -7755,8 +7832,27 @@ private struct WereadPDFCanvasReader<Content: View>: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("关闭 PDF")
                 }
+                if let notice {
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "icloud.slash")
+                            .font(.system(size: 11))
+                        Text(notice)
+                            .font(.system(size: 11))
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.black.opacity(0.45))
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .frame(maxWidth: 340, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityLabel("PDF 同步提示")
+                }
                 Spacer()
             }
+            .padding(.leading, 10)
             .padding(.trailing, 10)
             .padding(.top, 6)
 
