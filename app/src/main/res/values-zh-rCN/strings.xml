@@ -958,9 +958,6 @@
     <string name="empty_search_history">搜索帖子或用户，开始探索。</string>
     <string name="empty_media">暂无可显示的媒体</string>
     <!-- iOS15 fork: 资源补齐 -->
-    <string name="changelog_current">当前版本：%1$s</string>
-    <string name="changelog_title">更新日志</string>
-    <string name="changelog_message">版本说明</string>
     <string name="status_visibility_private">仅自己可见</string>
     <string name="status_visibility_private_description">只有自己可以看到这条微博</string>
     <string name="status_visibility_mutual">互相关注</string>
