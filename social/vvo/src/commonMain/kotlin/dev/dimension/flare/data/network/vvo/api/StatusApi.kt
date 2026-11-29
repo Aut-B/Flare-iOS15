@@ -11,6 +11,7 @@ import dev.dimension.flare.data.network.vvo.model.Comment
 import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.StatusExtend
 import dev.dimension.flare.data.network.vvo.model.VVOResponse
+import dev.dimension.flare.model.vvoHost
 import kotlinx.serialization.json.JsonElement
 
 // m.weibo.cn 网页端 ajax 请求的标准头。此前转发只带 Cookie/Referer/X-Xsrf-Token，
@@ -60,6 +61,10 @@ internal interface StatusApi {
         @Header("User-Agent") userAgent: String = VVO_MOBILE_UA,
         @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
         @Header("MWeibo-Pwa") mweiboPwa: String = "1",
+        @Header("Origin") origin: String = "https://$vvoHost",
+        // 微博网页端把 XSRF-TOKEN=st 也放进 cookie（与 x-xsrf-token header 并存）。
+        // Ktor 对同名 Cookie header 用 "; " 合并，不会覆盖全局 plugin 加的会话 cookie。
+        @Header("Cookie") extraCookie: String? = null,
     ): VVOResponse<Status>
 
     @POST("api/comments/create")

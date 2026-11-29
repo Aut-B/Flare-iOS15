@@ -510,6 +510,9 @@ internal class VVODataSource(
                     st = st,
                     visible = visible,
                     picId = mediaId,
+                    // 微博网页端转发把 XSRF-TOKEN=st 也写进 cookie（与 x-xsrf-token
+                    // header 并存），缺它会被服务端判「操作频繁」。
+                    extraCookie = "XSRF-TOKEN=$st",
                 )
             } else {
                 service.updateStatus(

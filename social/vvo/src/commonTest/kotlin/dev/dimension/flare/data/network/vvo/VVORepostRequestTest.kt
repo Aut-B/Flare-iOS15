@@ -31,8 +31,9 @@ import kotlin.test.assertNull
  *
  * 2026-11-29 更新：此前断言 UA / X-Requested-With / MWeibo-Pwa 必须为 null，
  * 导致转发请求与官方网页端 ajax 形态不符（服务端疑似据此判异常→「操作频繁」）。
- * 现按 m.weibo.cn 公开的标准 ajax 形态补齐这三个头（公开固定值、非伪造字段）。
- * `Origin` 仍不发（无证据）。`_s` 签名与 `from` 依赖真机抓包，未硬编。
+ * 现按 m.weibo.cn 公开的标准 ajax 形态补齐这三个头 + `Origin`，并追加
+ * 全局 `_T_WM` 防刷 cookie（按小时算）与转发请求的 `XSRF-TOKEN=st` cookie。
+ * `_s` 签名与 `from` 无公开算法/真机报文，仍未硬编。
  * 注意：本测试只校验请求形态，不代表真机已消除「操作频繁」，需用户连转验证。
  */
 class VVORepostRequestTest {
@@ -77,7 +78,10 @@ class VVORepostRequestTest {
 
             val captured = requireNotNull(headers)
             assertEquals("st-value", captured["X-Xsrf-Token"])
-            assertEquals("MLOGIN=1; SUB=test-sub", captured[HttpHeaders.Cookie])
+            // 全局 VVOHeaderPlugin 在会话 cookie 后追加按小时变化的 _T_WM 防刷 cookie。
+            val cookie = requireNotNull(captured[HttpHeaders.Cookie])
+            kotlin.test.assertTrue(cookie.contains("MLOGIN=1; SUB=test-sub"), cookie)
+            kotlin.test.assertTrue(cookie.contains("_T_WM="), cookie)
             assertEquals("https://m.weibo.cn/", captured["Referer"])
             assertEquals(
                 "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
@@ -85,7 +89,7 @@ class VVORepostRequestTest {
             )
             assertEquals("XMLHttpRequest", captured["X-Requested-With"])
             assertEquals("1", captured["MWeibo-Pwa"])
-            assertNull(captured["Origin"])
+            assertEquals("https://m.weibo.cn", captured["Origin"])
         }
 
     @Test
@@ -102,6 +106,24 @@ class VVORepostRequestTest {
             )
 
             assertEquals("100,200", requireNotNull(form)["picId"])
+        }
+
+    @Test
+    fun repostMergesXsrfTokenIntoCookie() =
+        runTest {
+            var headers: Headers? = null
+            val service = repostService { headers = it.headers }
+
+            service.repostStatus(
+                id = "original-status-id",
+                content = "hello",
+                st = "st-value",
+                extraCookie = "XSRF-TOKEN=st-value",
+            )
+
+            val cookie = requireNotNull(requireNotNull(headers)[HttpHeaders.Cookie])
+            kotlin.test.assertTrue(cookie.contains("XSRF-TOKEN=st-value"), cookie)
+            kotlin.test.assertTrue(cookie.contains("_T_WM="), cookie)
         }
 
     @Test
