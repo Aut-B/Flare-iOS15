@@ -993,6 +993,24 @@ public fun StatusVisibilityComponent(
                 tint = tint,
             )
         }
+
+        UiTimelineV2.Post.Visibility.Private -> {
+            FAIcon(
+                imageVector = FontAwesomeIcons.Solid.Lock,
+                contentDescription = stringResource(Res.string.visibility_self),
+                modifier = modifier,
+                tint = tint,
+            )
+        }
+
+        UiTimelineV2.Post.Visibility.Mutual -> {
+            FAIcon(
+                imageVector = FontAwesomeIcons.Solid.Heart,
+                contentDescription = stringResource(Res.string.visibility_friends),
+                modifier = modifier,
+                tint = tint,
+            )
+        }
     }
 }
 
