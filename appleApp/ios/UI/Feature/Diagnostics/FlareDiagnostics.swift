@@ -13,14 +13,13 @@ import UIKit
 /// 设计约束：
 /// - 只依赖 Foundation / UIKit / AVFAudio，不碰 Kotlin，避免跨层编译风险。
 /// - 线程安全（NSLock），写入来自任意请求回调线程。
-/// - 内存环形缓冲 + 节流落盘；落盘内容必须脱敏，且不带成功响应体
-///   （6S 存储硬约束：笔记正文、划线、想法一律不落本地）。
+/// - 内存环形缓冲，诊断日志不落本地；只有用户主动导出时才写文件，且必须脱敏、
+///   不带成功响应体（6S 存储硬约束）。笔记正文 / 划线 / 想法仅在用户主动
+///   「导出笔记」时写临时文件，分享后清理，不建长期本地库。
 nonisolated final class FlareDiagnostics: @unchecked Sendable {
     static let shared = FlareDiagnostics()
 
-    private init() {
-        loadPersisted()
-    }
+    private init() {}
 
     // MARK: - 模块
 
@@ -66,12 +65,9 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
     private let lock = NSLock()
     private var events: [Event] = []
     private let maxEvents = 600
-    private var lastPersistAt = Date.distantPast
-    private var flushScheduled = false
     private var environment = EnvironmentSnapshot()
-    private static let persistInterval: TimeInterval = 1.2
 
-    private nonisolated struct EnvironmentSnapshot {
+    private nonisolated struct EnvironmentSnapshot: Sendable {
         var capturedAt: Date?
         var deviceModel = "未采集"
         var systemVersion = "?"
@@ -108,36 +104,106 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             events.removeFirst(events.count - maxEvents)
         }
         lock.unlock()
-        schedulePersist()
+        // 不自动落盘：6S 存储硬约束，诊断数据只在用户主动导出时写文件。
     }
 
-    /// 用户点「清空」时调用；同时清内存与磁盘快照。
+    /// 用户点「清空」时调用；只清内存，不碰业务数据。
     func clear() {
         lock.lock()
         events.removeAll()
         lock.unlock()
-        try? FileManager.default.removeItem(at: snapshotURL)
     }
 
-    // MARK: - 状态快照（主线程）
+    // MARK: - 状态快照（主线程只读轻量字段，重活在后台）
 
-    /// 抓一次各模块当前状态。只读 Store / Service 的已发布字段，不改任何业务状态；
-    /// 电量监控开关会临时打开再恢复。
+    /// 主线程只读取 UIKit 必须主线程的标量和 Store 的轻量字段；
+    /// 磁盘容量、音频会话、内存统计、报告拼接全部在后台队列完成。
+    private nonisolated struct SnapshotInput: Sendable {
+        var capturedAt = Date()
+        var deviceModel = "未采集"
+        var systemVersion = "?"
+        var appVersion = "?"
+        var appBuild = "?"
+        var appState = "未采集"
+        var battery = "未采集"
+
+        var wereadLoggedIn = false
+        var wereadNicknamePresent = false
+        var wereadBookCount = 0
+        var wereadProgressedCount = 0
+        var wereadReaderLinkCount = 0
+        var wereadRecoveryText = "idle"
+        var wereadLoading = false
+        var wereadError: String?
+        var wereadCookieLength = 0
+
+        var xhsLoggedIn = false
+        var xhsNoteCount = 0
+        var xhsLoading = false
+        var xhsLoadingMore = false
+        var xhsHasMore = false
+        var xhsLoadMoreFailed = false
+        var xhsFollowing = false
+        var xhsCookieLength = 0
+        var xhsUserAgentLength = 0
+        var xhsError: String?
+
+        var instagramLoggedIn = false
+        var instagramUserNamePresent = false
+        var instagramFeedCount = 0
+        var instagramLoading = false
+        var instagramLoadingMore = false
+        var instagramLikeOverrideCount = 0
+        var instagramCookieLength = 0
+        var instagramCsrfPresent = false
+        var instagramUserIdPresent = false
+        var instagramNeedsQuarantine = false
+        var instagramSuppressAdoption = false
+        var instagramEpoch = 0
+        var instagramError: String?
+    }
+
+    /// 抓一次当前状态并返回报告文本。主线程只做必要的 UIKit / Store 字段读取，
+    /// 磁盘遍历、音频会话查询、内存统计与报告拼接都在后台完成，避免 6S 卡死。
+    @discardableResult
+    func captureSnapshot() async -> String {
+        let input = await MainActor.run { Self.readMainActorSnapshot() }
+        return await Task.detached(priority: .utility) {
+            self.apply(input)
+            return self.report()
+        }.value
+    }
+
+    private func apply(_ input: SnapshotInput) {
+        let env = Self.collectEnvironment(from: input)
+        lock.lock()
+        environment = env
+        lock.unlock()
+
+        recordEnvironment(env)
+        recordWereadState(input)
+        recordXhsState(input)
+        recordInstagramState(input)
+        recordWeiboState()
+    }
+
+    /// 只在主线程调用：电量/前台状态必须走 UIKit；Store 字段只做值拷贝。
     @MainActor
-    func captureSnapshot() {
+    private static func readMainActorSnapshot() -> SnapshotInput {
+        var input = SnapshotInput()
+        input.capturedAt = Date()
+
         let device = UIDevice.current
-        var env = EnvironmentSnapshot()
-        env.capturedAt = Date()
-        env.deviceModel = UIDevice.modelName
-        env.systemVersion = device.systemVersion
-        env.appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-        env.appBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        input.deviceModel = UIDevice.modelName
+        input.systemVersion = device.systemVersion
+        input.appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        input.appBuild = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
 
         switch UIApplication.shared.applicationState {
-        case .active: env.appState = "active(前台)"
-        case .inactive: env.appState = "inactive(切换中)"
-        case .background: env.appState = "background(后台)"
-        @unknown default: env.appState = "unknown"
+        case .active: input.appState = "active(前台)"
+        case .inactive: input.appState = "inactive(切换中)"
+        case .background: input.appState = "background(后台)"
+        @unknown default: input.appState = "unknown"
         }
 
         let batteryWasEnabled = device.isBatteryMonitoringEnabled
@@ -152,7 +218,63 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         @unknown default: charging = "未知"
         }
         device.isBatteryMonitoringEnabled = batteryWasEnabled
-        env.battery = level < 0 ? "未知" : String(format: "%.0f%% · %@", level * 100, charging)
+        input.battery = level < 0 ? "未知" : String(format: "%.0f%% · %@", level * 100, charging)
+
+        let weread = WereadStore.shared
+        let books = weread.books
+        input.wereadLoggedIn = weread.isLoggedIn
+        input.wereadNicknamePresent = !weread.nickname.isEmpty
+        input.wereadBookCount = books.count
+        input.wereadProgressedCount = books.reduce(into: 0) { count, book in
+            if book.progress > 0 { count += 1 }
+        }
+        input.wereadReaderLinkCount = weread.readerLinks.count
+        input.wereadRecoveryText = Self.recoveryText(weread.entryRecoveryState)
+        input.wereadLoading = weread.isLoading
+        input.wereadError = weread.errorMessage
+        input.wereadCookieLength = weread.cookie.count
+
+        let xhs = XhsStore.shared
+        input.xhsLoggedIn = xhs.isLoggedIn
+        input.xhsNoteCount = xhs.notes.count
+        input.xhsLoading = xhs.isLoading
+        input.xhsLoadingMore = xhs.isLoadingMore
+        input.xhsHasMore = xhs.hasMore
+        input.xhsLoadMoreFailed = xhs.loadMoreFailed
+        input.xhsFollowing = xhs.following
+        input.xhsCookieLength = xhs.cookie.count
+        input.xhsUserAgentLength = XhsSigner.desktopUserAgent.count
+        input.xhsError = xhs.errorMessage
+
+        let instagram = InstagramStore.shared
+        let service = InstagramService.shared
+        input.instagramLoggedIn = instagram.isLoggedIn
+        input.instagramUserNamePresent = !instagram.userName.isEmpty
+        input.instagramFeedCount = instagram.feed.count
+        input.instagramLoading = instagram.isLoading
+        input.instagramLoadingMore = instagram.isLoadingMore
+        input.instagramLikeOverrideCount = instagram.likeOverrides.count
+        input.instagramCookieLength = service.cookie.count
+        input.instagramCsrfPresent = !service.csrfToken.isEmpty
+        input.instagramUserIdPresent = !service.userId.isEmpty
+        input.instagramNeedsQuarantine = InstagramStateIsolator.needsQuarantine
+        input.instagramSuppressAdoption = InstagramStateIsolator.suppressAdoptionThisLaunch
+        input.instagramEpoch = InstagramStateIsolator.quarantineEpoch
+        input.instagramError = instagram.errorMessage
+
+        return input
+    }
+
+    /// 后台采集：磁盘容量、音频会话、内存占用都是可能阻塞的调用，禁止回主线程。
+    private static func collectEnvironment(from input: SnapshotInput) -> EnvironmentSnapshot {
+        var env = EnvironmentSnapshot()
+        env.capturedAt = input.capturedAt
+        env.deviceModel = input.deviceModel
+        env.systemVersion = input.systemVersion
+        env.appVersion = input.appVersion
+        env.appBuild = input.appBuild
+        env.appState = input.appState
+        env.battery = input.battery
 
         switch ProcessInfo.processInfo.thermalState {
         case .nominal: env.thermal = "nominal"
@@ -173,39 +295,29 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         env.audioOptions = Self.describe(options: audio.categoryOptions)
         env.audioOutput = audio.currentRoute.outputs.first?.portType.rawValue ?? "无"
         env.otherAudio = audio.isOtherAudioPlaying ? "是" : "否"
+        return env
+    }
 
-        lock.lock()
-        environment = env
-        lock.unlock()
-
+    private func recordEnvironment(_ env: EnvironmentSnapshot) {
         record(.pip, "STATE", "环境 · \(env.deviceModel) · iOS \(env.systemVersion) · App \(env.appVersion)(\(env.appBuild))")
         record(.pip, "STATE", "应用 · \(env.appState) · 运行 \(env.uptime) · 热状态 \(env.thermal) · 电量 \(env.battery)")
         record(.pip, "STATE", "内存 · 物理 \(env.physicalMB)MB · 占用 \(env.footprintMB)MB · 磁盘剩余 \(env.diskFreeMB)MB/\(env.diskTotalMB)MB")
         record(.pip, "STATE", "音频 · category=\(env.audioCategory) · options=\(env.audioOptions) · 输出=\(env.audioOutput) · 其他音频=\(env.otherAudio)")
         record(.pip, "STATE", "画中画 · App 未使用原生 AVPictureInPictureController；并存状态按音频会话/前后台/内存判断")
-
-        captureWereadState()
-        captureXhsState()
-        captureInstagramState()
-        captureWeiboState()
     }
 
-    @MainActor
-    private func captureWereadState() {
-        let store = WereadStore.shared
-        let books = store.books
-        let progressed = books.filter { $0.progress > 0 }.count
+    private func recordWereadState(_ input: SnapshotInput) {
         record(
             .weread, "STATE",
-            "书架 · 登录=\(Self.onOff(store.isLoggedIn)) · 昵称=\(store.nickname.isEmpty ? "空" : "有") · 书 \(books.count) 本 · 进度>0 \(progressed) 本 · 阅读器链接 \(store.readerLinks.count) 条"
+            "书架 · 登录=\(Self.onOff(input.wereadLoggedIn)) · 昵称=\(input.wereadNicknamePresent ? "有" : "空") · 书 \(input.wereadBookCount) 本 · 进度>0 \(input.wereadProgressedCount) 本 · 阅读器链接 \(input.wereadReaderLinkCount) 条"
         )
         record(
             .weread, "STATE",
-            "恢复态 · \(Self.recoveryText(store.entryRecoveryState)) · 加载中=\(Self.onOff(store.isLoading)) · 错误=\(store.errorMessage ?? "无")"
+            "恢复态 · \(input.wereadRecoveryText) · 加载中=\(Self.onOff(input.wereadLoading)) · 错误=\(input.wereadError ?? "无")"
         )
         record(
             .weread, "STATE",
-            "凭据 · cookie=\(store.cookie.isEmpty ? "无" : "\(store.cookie.count)字符")"
+            "凭据 · cookie=\(input.wereadCookieLength == 0 ? "无" : "\(input.wereadCookieLength)字符")"
         )
 
         let rows = snapshotEvents().filter { $0.module == Module.weread.rawValue }
@@ -218,36 +330,30 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         )
     }
 
-    @MainActor
-    private func captureXhsState() {
-        let store = XhsStore.shared
+    private func recordXhsState(_ input: SnapshotInput) {
         record(
             .xhs, "STATE",
-            "首页 · 登录=\(Self.onOff(store.isLoggedIn)) · 笔记 \(store.notes.count) 条 · 加载中=\(Self.onOff(store.isLoading)) · 更多中=\(Self.onOff(store.isLoadingMore)) · hasMore=\(Self.onOff(store.hasMore)) · 加载更多失败=\(Self.onOff(store.loadMoreFailed)) · 关注流=\(Self.onOff(store.following))"
+            "首页 · 登录=\(Self.onOff(input.xhsLoggedIn)) · 笔记 \(input.xhsNoteCount) 条 · 加载中=\(Self.onOff(input.xhsLoading)) · 更多中=\(Self.onOff(input.xhsLoadingMore)) · hasMore=\(Self.onOff(input.xhsHasMore)) · 加载更多失败=\(Self.onOff(input.xhsLoadMoreFailed)) · 关注流=\(Self.onOff(input.xhsFollowing))"
         )
         record(
             .xhs, "STATE",
-            "凭据 · cookie=\(store.cookie.isEmpty ? "无" : "\(store.cookie.count)字符") · UA=\(XhsSigner.desktopUserAgent.isEmpty ? "空" : "\(XhsSigner.desktopUserAgent.count)字符") · 错误=\(store.errorMessage ?? "无")"
+            "凭据 · cookie=\(input.xhsCookieLength == 0 ? "无" : "\(input.xhsCookieLength)字符") · UA=\(input.xhsUserAgentLength == 0 ? "空" : "\(input.xhsUserAgentLength)字符") · 错误=\(input.xhsError ?? "无")"
         )
     }
 
-    @MainActor
-    private func captureInstagramState() {
-        let store = InstagramStore.shared
-        let service = InstagramService.shared
+    private func recordInstagramState(_ input: SnapshotInput) {
         record(
             .instagram, "STATE",
-            "时间线 · 登录=\(Self.onOff(store.isLoggedIn)) · 用户=\(store.userName.isEmpty ? "空" : "有") · feed \(store.feed.count) 条 · 加载中=\(Self.onOff(store.isLoading)) · 更多中=\(Self.onOff(store.isLoadingMore)) · 点赞覆盖 \(store.likeOverrides.count)"
+            "时间线 · 登录=\(Self.onOff(input.instagramLoggedIn)) · 用户=\(input.instagramUserNamePresent ? "有" : "空") · feed \(input.instagramFeedCount) 条 · 加载中=\(Self.onOff(input.instagramLoading)) · 更多中=\(Self.onOff(input.instagramLoadingMore)) · 点赞覆盖 \(input.instagramLikeOverrideCount)"
         )
         record(
             .instagram, "STATE",
-            "会话 · cookie=\(service.cookie.isEmpty ? "无" : "\(service.cookie.count)字符") · csrf=\(service.csrfToken.isEmpty ? "无" : "有") · userId=\(service.userId.isEmpty ? "无" : "有") · 需要隔离=\(Self.onOff(InstagramStateIsolator.needsQuarantine)) · 本次抑制收养=\(Self.onOff(InstagramStateIsolator.suppressAdoptionThisLaunch)) · epoch=\(InstagramStateIsolator.quarantineEpoch)"
+            "会话 · cookie=\(input.instagramCookieLength == 0 ? "无" : "\(input.instagramCookieLength)字符") · csrf=\(input.instagramCsrfPresent ? "有" : "无") · userId=\(input.instagramUserIdPresent ? "有" : "无") · 需要隔离=\(Self.onOff(input.instagramNeedsQuarantine)) · 本次抑制收养=\(Self.onOff(input.instagramSuppressAdoption)) · epoch=\(input.instagramEpoch)"
         )
-        record(.instagram, "STATE", "失败态 · \(store.errorMessage ?? "无")")
+        record(.instagram, "STATE", "失败态 · \(input.instagramError ?? "无")")
     }
 
-    @MainActor
-    private func captureWeiboState() {
+    private func recordWeiboState() {
         let rows = snapshotEvents().filter { $0.module == Module.weibo.rawValue }
         let successes = rows.filter { $0.level == "RES" }.count
         let failures = rows.filter { $0.level == "ERR" }.count
@@ -264,8 +370,21 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         buildReport(diskSafe: false)
     }
 
+    /// 清空后重算报告；拼接放后台，避免卡住诊断页。
+    func currentReport() async -> String {
+        await Task.detached(priority: .utility) {
+            self.report()
+        }.value
+    }
+
     /// 写入磁盘 / zip 用。成功响应体不落盘，避免带出笔记正文。
-    func exportText() -> String {
+    func exportText() async -> String {
+        await Task.detached(priority: .userInitiated) {
+            self.buildExportText()
+        }.value
+    }
+
+    private func buildExportText() -> String {
         buildReport(diskSafe: true)
     }
 
@@ -402,23 +521,55 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
 
     // MARK: - 导出
 
-    /// 报告文件 URL（纯文本，作为 zip 失败时的兜底）。
-    func exportFileURL() -> URL {
+    nonisolated enum ExportError: LocalizedError, Sendable {
+        case writeFailed(String)
+
+        var errorDescription: String? {
+            switch self {
+            case .writeFailed(let reason):
+                return "写临时文件失败：\(reason)"
+            }
+        }
+    }
+
+    /// 报告文件 URL（纯文本，作为 zip 失败时的兜底）；写盘在后台完成。
+    /// 写盘失败会抛错，避免把不存在的 URL 交给分享面板。
+    func exportFileURL() async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try self.exportFileURLSync()
+        }.value
+    }
+
+    private func exportFileURLSync() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
-        cleanOldExports(in: directory)
-        let url = directory.appendingPathComponent("flare-diag-\(Self.stamp()).txt")
-        try? exportText().write(to: url, atomically: true, encoding: .utf8)
+        let name = "flare-diag-\(Self.stamp()).txt"
+        let url = directory.appendingPathComponent(name)
+        cleanOldExports(in: directory, keeping: name)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(buildExportText().utf8).write(to: url, options: .atomic)
+        } catch {
+            record(.pip, "ERR", "诊断文本导出失败：\(error.localizedDescription)")
+            throw ExportError.writeFailed(error.localizedDescription)
+        }
         return url
     }
 
-    /// 通用诊断 zip。返回 nil 表示写入失败，调用方可退回纯文本。
-    func exportZip() -> URL? {
+    /// 通用诊断 zip。生成与写盘在后台，失败抛错，调用方可退回纯文本。
+    func exportZip() async throws -> URL {
+        try await Task.detached(priority: .userInitiated) {
+            try self.exportZipSync()
+        }.value
+    }
+
+    private func exportZipSync() throws -> URL {
         let directory = FileManager.default.temporaryDirectory
-        cleanOldExports(in: directory)
-        let url = directory.appendingPathComponent("flare-diag-\(Self.stamp()).zip")
+        let name = "flare-diag-\(Self.stamp()).zip"
+        let url = directory.appendingPathComponent(name)
+        cleanOldExports(in: directory, keeping: name)
         let entries: [(name: String, data: Data)] = [
             ("README.txt", Data(readmeText().utf8)),
-            ("report.txt", Data(exportText().utf8)),
+            ("report.txt", Data(buildExportText().utf8)),
             ("device.txt", Data(deviceText().utf8)),
             ("weread.txt", Data(moduleText(.weread).utf8)),
             ("xhs.txt", Data(moduleText(.xhs).utf8)),
@@ -427,7 +578,13 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             ("pip-system.txt", Data(moduleText(.pip).utf8)),
         ]
         let archive = Self.zip(entries: entries, date: Date())
-        guard (try? archive.write(to: url, options: .atomic)) != nil else { return nil }
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try archive.write(to: url, options: .atomic)
+        } catch {
+            record(.pip, "ERR", "诊断 zip 导出失败：\(error.localizedDescription)")
+            throw ExportError.writeFailed(error.localizedDescription)
+        }
         return url
     }
 
@@ -457,8 +614,9 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         ----------
         - cookie、xsec_token、csrf、sessionid、st 等凭据字段统一替换为 <redacted>。
         - 长 hex / base64 串（可能是 token 或对象 id）同样替换为 <redacted>。
-        - 写入磁盘的只有诊断文本；成功响应体一律不落盘，只保留方法/路径/状态码/字节数。
-        - 笔记、划线、想法正文不会进入本 zip，App 也不在本地保存这些内容。
+        - 写入诊断 zip 的只有诊断文本；成功响应体一律不落盘，只保留方法/路径/状态码/字节数。
+        - 笔记、划线、想法正文不会进入本 zip，App 也不长期保存；如需留存，
+          请在诊断页的「导出笔记」里选一本书临时导出 Markdown。
 
         覆盖与缺口
         ----------
@@ -497,7 +655,201 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    private func cleanOldExports(in directory: URL) {
+    // MARK: - 导出笔记
+
+    nonisolated struct NotesExportResult: Sendable {
+        let url: URL
+        let bookmarkCount: Int
+        let thoughtCount: Int
+    }
+
+    /// 主线程把 `WereadBookmark` / `WereadChapter` 拍平成非隔离值再交给后台，
+    /// 避免 Swift 6 默认 MainActor 隔离下跨 actor 读取模型字段。
+    private nonisolated struct NoteExportItem: Sendable {
+        let chapterUid: Int
+        let chapterIndex: Int
+        let chapterTitle: String
+        let markText: String
+        let note: String
+        let segmentIndex: Int
+        let createTime: Double
+    }
+
+    /// 拉云端笔记并补齐章节信息；只读 Store，不改任何业务状态。
+    @MainActor
+    private static func loadNoteExportItems(bookId: String) async throws -> [NoteExportItem] {
+        let bookmarks = try await WereadStore.shared.bookmarks(for: bookId)
+        var chapters: [WereadChapter] = []
+        do {
+            chapters = try await WereadStore.shared.chapters(for: bookId)
+        } catch {
+            // 章节名只是排版辅助；PDF/付费书可能拿不到目录，退回 chapterUid 分组。
+            Self.shared.record(
+                .weread,
+                "STATE",
+                "导出笔记 book=\(bookId) 取章节名失败，按章节 uid 分组：\(error.localizedDescription)"
+            )
+        }
+
+        var chapterByUid: [Int: WereadChapter] = [:]
+        for chapter in chapters {
+            chapterByUid[chapter.uid] = chapter
+        }
+        return bookmarks.map { bookmark in
+            let chapter = chapterByUid[bookmark.chapterUid]
+            return NoteExportItem(
+                chapterUid: bookmark.chapterUid,
+                chapterIndex: chapter?.index ?? Int.max,
+                chapterTitle: chapter?.title ?? "",
+                markText: bookmark.markText,
+                note: bookmark.note,
+                segmentIndex: leadingNumber(bookmark.range),
+                createTime: bookmark.createTime
+            )
+        }
+    }
+
+    /// 把一本书的云端划线 + 想法导成临时 Markdown 文件。
+    ///
+    /// 复用 `WereadStore.bookmarks(for:)`：它先拉 `bookmarklist`，再用
+    /// `review/list` 把想法按 range / 原文挂到对应划线上，并走 P0 的会话续期。
+    /// 笔记正文只写进 temp 目录，分享后由系统或下次导出清理，不建长期本地库；
+    /// cookie 只用于请求头，不会进入导出内容。
+    func exportNotesFile(
+        bookId: String,
+        title: String,
+        author: String
+    ) async throws -> NotesExportResult {
+        let items = try await Self.loadNoteExportItems(bookId: bookId)
+        let thoughtCount = items.filter { !$0.note.isEmpty }.count
+
+        // 排版与临时文件写入都放到后台，主线程只负责返回 URL 触发分享。
+        let url = try await Task.detached(priority: .userInitiated) {
+            try self.writeNotesFile(title: title, author: author, items: items)
+        }.value
+
+        record(
+            .weread,
+            "RES",
+            "导出笔记 book=\(bookId) 条目=\(items.count) 含想法=\(thoughtCount)"
+        )
+        return NotesExportResult(
+            url: url,
+            bookmarkCount: items.count,
+            thoughtCount: thoughtCount
+        )
+    }
+
+    /// 后台把已拍平的笔记排版成 Markdown 并写到临时目录；失败抛错由 UI 提示。
+    private func writeNotesFile(
+        title: String,
+        author: String,
+        items: [NoteExportItem]
+    ) throws -> URL {
+        let text = Self.notesMarkdown(
+            title: title,
+            author: author,
+            items: items,
+            exportedAt: Date()
+        )
+        let directory = FileManager.default.temporaryDirectory
+        let name = "flare-notes-\(Self.fileSafeName(title))-\(Self.stamp()).md"
+        let url = directory.appendingPathComponent(name)
+        cleanOldExports(in: directory, keeping: name)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url, options: .atomic)
+        } catch {
+            record(.weread, "ERR", "导出笔记写文件失败：\(error.localizedDescription)")
+            throw ExportError.writeFailed(error.localizedDescription)
+        }
+        return url
+    }
+
+    /// 按「书名 / 章节 / 原文 / 想法」组织成可读 Markdown。
+    private static func notesMarkdown(
+        title: String,
+        author: String,
+        items: [NoteExportItem],
+        exportedAt: Date
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+
+        func sortKey(_ item: NoteExportItem) -> (Int, Int, Int, Double) {
+            (item.chapterIndex, item.chapterUid, item.segmentIndex, item.createTime)
+        }
+        let sorted = items.sorted { sortKey($0) < sortKey($1) }
+        let thoughts = items.filter { !$0.note.isEmpty }.count
+
+        var lines: [String] = [
+            "# 微信读书笔记 · 《\(title)》",
+            "",
+            "- 作者：\(author.isEmpty ? "未知" : author)",
+            "- 导出时间：\(formatter.string(from: exportedAt))",
+            "- 云端返回：\(items.count) 条（含想法 \(thoughts) 条）",
+            "- 说明：用户主动导出的临时副本，按「书名 / 章节 / 原文 / 想法」组织；"
+                + "不含 cookie、token；App 不建长期本地笔记库。",
+            "",
+        ]
+
+        guard !sorted.isEmpty else {
+            lines.append("> 云端这本书没有返回任何划线或想法。")
+            lines.append("> 若你确认官方 App 里能看到笔记，请把本文件和诊断 zip 一起反馈。")
+            return lines.joined(separator: "\n") + "\n"
+        }
+
+        var currentChapterUid: Int?
+        for item in sorted {
+            if currentChapterUid != item.chapterUid {
+                currentChapterUid = item.chapterUid
+                let heading: String
+                if !item.chapterTitle.isEmpty {
+                    heading = item.chapterTitle
+                } else {
+                    heading = "章节 \(item.chapterUid)"
+                }
+                lines.append("## \(heading)")
+            }
+
+            if !item.markText.isEmpty {
+                lines.append("")
+                lines.append("**原文**")
+                let quoted = item.markText
+                    .components(separatedBy: "\n")
+                    .map { "> \($0)" }
+                    .joined(separator: "\n")
+                lines.append(quoted)
+            }
+            if !item.note.isEmpty {
+                lines.append("")
+                lines.append("**想法**")
+                lines.append(item.note)
+            }
+            if item.createTime > 0 {
+                lines.append("")
+                lines.append("*\(formatter.string(from: Date(timeIntervalSince1970: item.createTime)))*")
+            }
+            lines.append("")
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    private static func leadingNumber(_ text: String) -> Int {
+        let digits = text.prefix { $0.isNumber }
+        return Int(digits) ?? Int.max
+    }
+
+    private static func fileSafeName(_ raw: String) -> String {
+        let invalid = CharacterSet(charactersIn: "/\\:?*\"<>|\r\n\t")
+        let cleaned = raw.components(separatedBy: invalid)
+            .joined(separator: "_")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return cleaned.isEmpty ? "untitled" : String(cleaned.prefix(48))
+    }
+
+    private func cleanOldExports(in directory: URL, keeping: String? = nil) {
         guard let items = try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: nil,
@@ -505,73 +857,13 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         ) else { return }
         for item in items {
             let name = item.lastPathComponent
-            guard name.hasPrefix("flare-diag-") || name.hasPrefix("flare-diagnostic-") else { continue }
+            guard
+                name.hasPrefix("flare-diag-")
+                    || name.hasPrefix("flare-diagnostic-")
+                    || name.hasPrefix("flare-notes-")
+            else { continue }
+            if name == keeping { continue }
             try? FileManager.default.removeItem(at: item)
-        }
-    }
-
-    // MARK: - 落盘
-
-    private var snapshotURL: URL {
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-            ?? URL(fileURLWithPath: NSHomeDirectory() + "/Documents")
-        return docs.appendingPathComponent("flare-diagnostic-snapshot.json")
-    }
-
-    private func schedulePersist() {
-        lock.lock()
-        let now = Date()
-        if now.timeIntervalSince(lastPersistAt) >= Self.persistInterval {
-            lastPersistAt = now
-            let snapshot = events
-            lock.unlock()
-            writePersisted(snapshot)
-            return
-        }
-        if flushScheduled {
-            lock.unlock()
-            return
-        }
-        flushScheduled = true
-        lock.unlock()
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + Self.persistInterval) { [weak self] in
-            self?.flushPersist()
-        }
-    }
-
-    private func flushPersist() {
-        lock.lock()
-        flushScheduled = false
-        lastPersistAt = Date()
-        let snapshot = events
-        lock.unlock()
-        writePersisted(snapshot)
-    }
-
-    private func writePersisted(_ snapshot: [Event]) {
-        let safe = snapshot.map { event in
-            Event(
-                ts: event.ts,
-                module: event.module,
-                level: event.level,
-                detail: Redaction.diskSafe(level: event.level, detail: event.detail)
-            )
-        }
-        guard let data = try? JSONEncoder().encode(safe) else { return }
-        try? data.write(to: snapshotURL, options: .atomic)
-    }
-
-    private func loadPersisted() {
-        guard let data = try? Data(contentsOf: snapshotURL),
-              let stored = try? JSONDecoder().decode([Event].self, from: data)
-        else { return }
-        events = stored.suffix(maxEvents).map { event in
-            Event(
-                ts: event.ts,
-                module: event.module,
-                level: event.level,
-                detail: Redaction.diskSafe(level: event.level, detail: event.detail)
-            )
         }
     }
 
@@ -698,7 +990,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
     private static func stamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        formatter.dateFormat = "yyyyMMdd-HHmmss-SSS"
         return formatter.string(from: Date())
     }
 
