@@ -30,6 +30,9 @@ final class WereadStore: ObservableObject {
     /// 书架加载失败（网络/续期暂时失败），和登录失效的 errorMessage 分开：
     /// 这个只触发「加载失败 + 重试」，绝不弹「重新登录」，也避免空书架无提示白屏。
     @Published private(set) var shelfLoadError: String?
+    /// 最近一次 `shelf/sync` 成功但书单为空（真空书架）。用来把「确实没有书」
+    /// 和「网络失败拉不到书」分开，别把空账号误报成加载失败。
+    @Published private(set) var shelfSyncedEmpty = false
     /// 进页自动恢复的状态；视图用它决定是否遮挡书架，避免恢复期间先闪
     /// 一帧「登录微信读书」。
     @Published private(set) var entryRecoveryState: WereadEntryRecoveryState = .idle
@@ -58,6 +61,9 @@ final class WereadStore: ObservableObject {
     /// 缓存校验逻辑变了就换这个值：老版本把「白屏地址」也写进过缓存，
     /// 升级后自动丢一次，省得用户每本书点进去都是白的。
     private static let linksEpoch = "build77"
+    /// 书架拉取失败但对登录态无定论时的统一文案：只提示加载失败，
+    /// 不冒充登录失效；已登录用户保留登录态。
+    private static let shelfLoadFailureMessage = "书架暂时加载失败，登录信息已保留。点「重试」再试一次。"
 
     private var harvester: WebPageHarvester?
     private var harvesting = false
@@ -143,8 +149,19 @@ final class WereadStore: ObservableObject {
         }
     }
 
+    /// 未登录且进页恢复暂时失败：遮罩显示「网络不可用 + 重试」。
+    /// 已登录但拉书架失败不在这里（不能把已登录用户当未登录），
+    /// 由书架用 `shelfFailureMessage` 显示失败态。
     var entryRecoveryUnreachable: Bool {
         !isLoggedIn && entryRecoveryState == .unreachable
+    }
+
+    /// 已登录但进页拉书架失败时给书架的明确提示。有限重试耗尽后遮罩会
+    /// 退场，这里保证书架不会只剩空白或一直转圈，而是显示失败文案 + 重试。
+    var shelfFailureMessage: String? {
+        if let shelfLoadError { return shelfLoadError }
+        guard isLoggedIn, books.isEmpty, entryRecoveryState == .unreachable else { return nil }
+        return Self.shelfLoadFailureMessage
     }
 
     private func setEntryRecoveryState(_ state: WereadEntryRecoveryState) {
@@ -653,6 +670,7 @@ final class WereadStore: ObservableObject {
             self.isLoggedIn = false
             self.nickname = ""
             self.books = []
+            self.shelfSyncedEmpty = false
             self.readerLinks = [:]
             self.bookLinks = [:]
             self.errorMessage = nil
@@ -685,6 +703,7 @@ final class WereadStore: ObservableObject {
             self.isLoggedIn = false
             self.nickname = ""
             self.books = []
+            self.shelfSyncedEmpty = false
             self.readerLinks = [:]
             self.bookLinks = [:]
             self.errorMessage = WereadError.notLoggedIn.errorDescription
@@ -740,6 +759,7 @@ final class WereadStore: ObservableObject {
         DispatchQueue.main.async {
             self.isLoading = true
             self.shelfLoadError = nil // 重新加载时先清旧失败态，让 loading 接管
+            self.shelfSyncedEmpty = false // 每次拉取都先按「未知」处理
         }
         // 书架还是空的时候优先抢首屏：只拉第一页把书铺出来，剩余分页等
         // 书架已经可见后再补。已有书单的主动刷新照旧拉全量，且只在完整
@@ -778,7 +798,7 @@ final class WereadStore: ObservableObject {
                 DispatchQueue.main.async {
                     self.errorMessage = nil
                     if self.books.isEmpty {
-                        self.shelfLoadError = "书架暂时加载失败，点「重试书架」再试一次。"
+                        self.shelfLoadError = Self.shelfLoadFailureMessage
                     }
                     if !self.isLoggedIn {
                         self.entryRecoveryState = .unreachable
@@ -790,7 +810,7 @@ final class WereadStore: ObservableObject {
             DispatchQueue.main.async {
                 self.errorMessage = nil
                 if self.books.isEmpty {
-                    self.shelfLoadError = "书架暂时加载失败，点「重试书架」再试一次。"
+                    self.shelfLoadError = Self.shelfLoadFailureMessage
                 }
             }
         }
@@ -832,6 +852,7 @@ final class WereadStore: ObservableObject {
             guard stillCurrent else { return }
             self.isLoggedIn = true
             self.books = list
+            self.shelfSyncedEmpty = list.isEmpty
             self.errorMessage = nil
             self.entryRecoveryState = .restored
         }
@@ -848,7 +869,7 @@ final class WereadStore: ObservableObject {
             return
         }
         // 缓存 cookie 恢复出的 isLoggedIn 不代表书架已恢复：只有「已登录且
-        // 已有书」才算真正进过书架，否则仍然有限重试拉一次。
+        // 书架已同步」（有书或确认空）才算真正进过书架，否则仍然有限重试拉一次。
         guard !isLoggedIn || books.isEmpty else { return }
         guard beginEntryProbe(force: force) else {
             NSLog("[weread-entry] probe skipped (cooldown/inflight) state=%@ books=%d", String(describing: entryRecoveryState), books.count)
@@ -865,16 +886,22 @@ final class WereadStore: ObservableObject {
             }
             await refreshShelf()
             NSLog("[weread-entry] attempt=%d loggedIn=%d books=%d state=%@", attempt + 1, isLoggedIn ? 1 : 0, books.count, String(describing: entryRecoveryState))
-            if isLoggedIn, !books.isEmpty { break } // 成功进书架（有书）就停，不无限打接口
+            // 成功进书架（有书）就停；真空书架也算同步成功，别为了「没书」
+            // 反复打接口。transient 失败会保留 isLoggedIn，所以必须看同步结果。
+            if isLoggedIn, !books.isEmpty || shelfSyncedEmpty { break }
             // 明确判失效 / 用户主动退出：停，交给书架显示重新登录。
             if defaults.bool(forKey: userLoggedOutKey) { break }
             if entryRecoveryState == .needsLogin { break }
         }
         // 书架仍为空：留一个可见的失败态，绝不白屏无提示。
         // 未登录时据此显示重试占位；已登录时结束遮罩，让书架自己的
-        // 「加载失败 + 重试书架」接管，同时保留登录态。
+        // 「失败文案 + 重试」接管，同时保留登录态。
         if books.isEmpty {
             if !isLoggedIn, entryRecoveryState == .needsLogin {
+                return
+            }
+            // 同步确实成功、只是账号没有书：保持空态，不误报成拉取失败。
+            if isLoggedIn, shelfSyncedEmpty, entryRecoveryState == .restored {
                 return
             }
             NSLog("[weread-entry] all attempts failed loggedIn=%d -> unreachable", isLoggedIn ? 1 : 0)

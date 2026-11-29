@@ -98,7 +98,7 @@ struct WereadShelfView: View {
                 ProgressView()
                     .frame(maxWidth: .infinity)
                     .padding(.top, 80)
-            } else if let message = store.shelfLoadError, store.books.isEmpty {
+            } else if let message = store.shelfFailureMessage, store.books.isEmpty {
                 // 暂时失败（网络/超时）：保留登录态，只给重试，不弹「重新登录」，
                 // 也绝不白屏 —— 这是用户「第二次进去什么都没有」的那条路径。
                 VStack(spacing: 14) {
@@ -109,8 +109,25 @@ struct WereadShelfView: View {
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
-                    Button("重试书架") {
-                        Task { await store.refreshShelf() }
+                    Button("重试") {
+                        // force 复用进页的有界重试（最多 3 次、0.6s 退避），
+                        // 不新增另一条无限重试路径。
+                        Task { await store.recoverSessionOnEntry(force: true) }
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(32)
+            } else if store.books.isEmpty, store.shelfSyncedEmpty {
+                // 同步成功但账号确实没有书：给空态，不冒充网络失败。
+                VStack(spacing: 14) {
+                    Image(systemName: "books.vertical")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.secondary)
+                    Text("书架里还没有书。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("重试") {
+                        Task { await store.recoverSessionOnEntry(force: true) }
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -136,8 +153,8 @@ struct WereadShelfView: View {
                     Text("正在加载书架…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("重试书架") {
-                        Task { await store.refreshShelf() }
+                    Button("重试") {
+                        Task { await store.recoverSessionOnEntry(force: true) }
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -288,6 +305,14 @@ struct WereadShelfView: View {
                 .foregroundStyle(.secondary)
             Text("登录微信读书")
                 .font(.headline)
+            if store.entryRecoveryState == .needsLogin, let message = store.errorMessage {
+                // 服务端明确判失效时露出失效原因，和弱网/拉取失败文案区分。
+                Text(message)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 32)
+            }
             Text("扫码登录后可以看自己的书架，读到哪里会同步回账号。网页打不开的话，也可以在登录页里选「粘贴 Cookie」。")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
