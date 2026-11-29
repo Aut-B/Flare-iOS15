@@ -362,9 +362,6 @@ internal val UiStrings.res: StringResource
             UiStrings.WeiboFriendsCircle -> Res.string.weibo_friends_circle_title
             UiStrings.WeiboPrivateFollowing -> Res.string.weibo_private_following_title
 
-            UiStrings.WeiboFriendsCircle -> Res.string.weibo_friends_circle_title
-            UiStrings.WeiboPrivateFollowing -> Res.string.weibo_private_following_title
-
             UiStrings.Media -> Res.string.media_title
 
             UiStrings.Channel -> Res.string.channel_title
