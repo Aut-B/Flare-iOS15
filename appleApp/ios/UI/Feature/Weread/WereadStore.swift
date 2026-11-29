@@ -107,7 +107,10 @@ final class WereadStore: ObservableObject {
         currentCookie = restoredCookie
         let loggedIn = !userLoggedOut && Self.looksLoggedIn(restoredCookie)
         isLoggedIn = loggedIn
-        entryRecoveryState = loggedIn ? .restored : (userLoggedOut ? .needsLogin : .recovering)
+        // 书架书单不落盘，启动时必然为空。缓存 cookie 只说明「可能还登录着」，
+        // 真正恢复完成要等 shelf/sync 成功；这里先按恢复中处理，首次进微读
+        // 才会遮罩并主动走有限重试，而不是直接当成 .restored 早退。
+        entryRecoveryState = userLoggedOut ? .needsLogin : .recovering
         nickname = defaults.string(forKey: nameKey) ?? ""
         readerLinks = defaults.dictionary(forKey: linksKey) as? [String: String] ?? [:]
         bookLinks = defaults.dictionary(forKey: linksByIdKey) as? [String: String] ?? [:]
@@ -123,10 +126,15 @@ final class WereadStore: ObservableObject {
         }
     }
 
-    /// 恢复中或暂时失败时遮住书架，防止首帧闪出登录提示；明确判失效后
-    /// 交给书架自己显示「重新登录」。
+    /// 恢复中（或未登录时的暂时失败）遮住书架，防止首帧闪出登录提示/空书架；
+    /// 明确判失效后交给书架自己显示「重新登录」。
     var shouldMaskShelfForEntryRecovery: Bool {
-        guard !isLoggedIn else { return false }
+        if isLoggedIn {
+            // 已登录但书架还没加载出任何书：仍在进页恢复中才遮罩，避免先闪
+            // 一帧空书架或白屏。有限重试结束后切到 .unreachable，交给书架
+            // 自己的「加载失败 + 重试」态，不把已登录用户踢回登录页。
+            return books.isEmpty && entryRecoveryState == .recovering
+        }
         switch entryRecoveryState {
         case .recovering, .unreachable, .idle:
             return true
@@ -830,7 +838,8 @@ final class WereadStore: ObservableObject {
         return true
     }
 
-    /// 进入微读页时自动恢复登录态。未登录时先探活并有限重试，不让用户手切 tab。
+    /// 进入微读页时自动恢复登录态。未登录、或缓存显示已登录但书架仍未加载时
+    /// 先探活并有限重试，不让用户手切 tab。
     /// 失败态 / 书架空 / force（切 tab 或点重试）都绕过 30s 长冷却；成功后频繁进出才吃冷却。
     @MainActor
     func recoverSessionOnEntry(force: Bool = false) async {
@@ -838,7 +847,9 @@ final class WereadStore: ObservableObject {
             setEntryRecoveryState(.needsLogin)
             return
         }
-        guard !isLoggedIn else { return }
+        // 缓存 cookie 恢复出的 isLoggedIn 不代表书架已恢复：只有「已登录且
+        // 已有书」才算真正进过书架，否则仍然有限重试拉一次。
+        guard !isLoggedIn || books.isEmpty else { return }
         guard beginEntryProbe(force: force) else {
             NSLog("[weread-entry] probe skipped (cooldown/inflight) state=%@ books=%d", String(describing: entryRecoveryState), books.count)
             return
@@ -854,14 +865,19 @@ final class WereadStore: ObservableObject {
             }
             await refreshShelf()
             NSLog("[weread-entry] attempt=%d loggedIn=%d books=%d state=%@", attempt + 1, isLoggedIn ? 1 : 0, books.count, String(describing: entryRecoveryState))
-            if isLoggedIn { break } // 成功进书架就停，不无限打接口
+            if isLoggedIn, !books.isEmpty { break } // 成功进书架（有书）就停，不无限打接口
             // 明确判失效 / 用户主动退出：停，交给书架显示重新登录。
             if defaults.bool(forKey: userLoggedOutKey) { break }
             if entryRecoveryState == .needsLogin { break }
         }
-        // 仍未登录且书架为空：留一个可见的失败态，绝不白屏无提示。
-        if !isLoggedIn, books.isEmpty, entryRecoveryState != .needsLogin {
-            NSLog("[weread-entry] all attempts failed -> unreachable")
+        // 书架仍为空：留一个可见的失败态，绝不白屏无提示。
+        // 未登录时据此显示重试占位；已登录时结束遮罩，让书架自己的
+        // 「加载失败 + 重试书架」接管，同时保留登录态。
+        if books.isEmpty {
+            if !isLoggedIn, entryRecoveryState == .needsLogin {
+                return
+            }
+            NSLog("[weread-entry] all attempts failed loggedIn=%d -> unreachable", isLoggedIn ? 1 : 0)
             setEntryRecoveryState(.unreachable)
         }
     }
