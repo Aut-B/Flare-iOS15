@@ -6,6 +6,7 @@ import ImageIO
 import Photos
 import os
 import FlareAppleCore
+import FlareAppleUI
 import KotlinSharedUI
 
 /// 原生书架点书后直接打开的目标。
@@ -741,7 +742,10 @@ struct WereadNativeReaderView: View {
         .sheet(isPresented: $showShareSheet) {
             WereadReaderShareSheet(
                 bookTitle: target.book.title,
-                initialText: shareDraft
+                initialText: shareDraft,
+                // 只翻发帖 sheet 的开关，绝不 dismiss 阅读页或清 nativeTarget，
+                // 否则 WKWebView 会重建、正文和进度一起丢。
+                onClose: { showShareSheet = false }
             )
         }
         .sheet(isPresented: $showNotes, onDismiss: {
@@ -1352,7 +1356,7 @@ struct WereadNativeReaderView: View {
     }
 
     /// 「主页」按钮：把当前章的最近选句（没有就退到最近一条划线）
-    /// 预填进轻量发帖面板。书名由面板自己带，发送链路留给 G2。
+    /// 预填进轻量发帖面板。书名由面板自己带，发送走 Flare 现有发帖链路。
     private func presentShareSheet() {
         let selected = normalizedText(shareSelection.text)
         if !selected.isEmpty, shareSelection.chapterUid == current?.uid {
@@ -8713,29 +8717,36 @@ private final class WereadShareSelection {
     var chapterUid = 0
 }
 
+/// 一次待发送的草稿。id 用来把回调限定在本次请求上，超时兜底和真实
+/// 回调不会互相覆盖。
+private struct WereadShareRequest {
+    let id = UUID()
+    let accountKey: MicroBlogKey
+    let text: String
+}
+
 /// 阅读页「主页」按钮弹出的轻量面板：选账号、看书名、改妙句、发送/取消。
-/// 只是 sheet，阅读页和 WKWebView 都不销毁；真实发送在 G2 通过 `onSend` 接。
+/// 只是 sheet，阅读页和 WKWebView 都不销毁；发送交给 Flare 现有的
+/// ComposePresenter，面板关闭即释放，不在阅读期间常驻发帖 presenter。
 private struct WereadReaderShareSheet: View {
     let bookTitle: String
-    /// G1 传 nil：发送按钮保持禁用并说明接入批次，不伪造成功。
-    let onSend: ((MicroBlogKey, String) -> Void)?
+    /// 由阅读页传进来，只关闭当前 sheet；面板自己不持有 presentation 的
+    /// dismiss，保证收尾路径不会误伤下层阅读页。
+    let onClose: () -> Void
 
-    @Environment(\.dismiss) private var dismiss
     /// 草稿只存在面板内：输入时只重算面板，不会带着阅读页和
     /// WKWebView 一起重算，键盘输入不会碰正文进度。
     @State private var draftText: String
     // 面板关掉就释放，不在阅读期间常驻账号 presenter。
     @StateObject private var accounts = KotlinPresenter(presenter: AccountsPresenter())
     @State private var selectedAccountKey: MicroBlogKey? = nil
+    @State private var pendingSend: WereadShareRequest? = nil
+    @State private var sendError: String? = nil
 
-    init(
-        bookTitle: String,
-        initialText: String,
-        onSend: ((MicroBlogKey, String) -> Void)? = nil
-    ) {
+    init(bookTitle: String, initialText: String, onClose: @escaping () -> Void) {
         self.bookTitle = bookTitle
+        self.onClose = onClose
         self._draftText = State(initialValue: initialText)
-        self.onSend = onSend
     }
 
     var body: some View {
@@ -8744,9 +8755,10 @@ private struct WereadReaderShareSheet: View {
                 Text("发到 Flare")
                     .font(.headline)
                 Spacer()
-                Button("取消") { dismiss() }
+                Button("取消") { onClose() }
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)
+                    .disabled(isSending)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -8759,28 +8771,32 @@ private struct WereadReaderShareSheet: View {
                     Divider()
                     quoteSection
                 }
+                // 发送期间锁住草稿输入和滚动：请求里已经带走了按下发送
+                // 那一刻的文案，界面不能再改出和实际发送不一致的内容。
+                .disabled(isSending)
                 .padding(16)
             }
 
             Divider()
 
             VStack(spacing: 8) {
-                if onSend == nil {
-                    Text("发送链路将在 G2 接入；本批只提供入口和预填草稿。")
+                if let sendError = sendError {
+                    Text(sendError)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.red)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Button {
-                    guard
-                        let key = selectedAccountKey,
-                        let onSend
-                    else { return }
-                    let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !text.isEmpty else { return }
-                    onSend(key, text)
-                } label: {
-                    Text("发送")
+                if isSending {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在发送…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button(action: startSend) {
+                    Text(isSending ? "发送中…" : "发送")
                         .font(.body.weight(.semibold))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -8793,15 +8809,57 @@ private struct WereadReaderShareSheet: View {
             }
             .padding(16)
         }
+        .background(senderHost)
         .backportOnChange(of: accounts.state.accounts, initial: true) { _, _ in
             ensureSelectedAccount()
         }
+        // 发送中禁止下滑关闭：面板一旦消失，这次回调就没人接，用户会
+        // 误以为已经发出去了。等回调或超时兜底回来再恢复。
+        .interactiveDismissDisabled(isSending)
+    }
+
+    private var isSending: Bool {
+        pendingSend != nil
     }
 
     private var canSend: Bool {
-        onSend != nil
+        !isSending
             && selectedAccountKey != nil
             && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// 发送执行器只在这一条请求存在时创建，请求结束就随面板一起释放。
+    @ViewBuilder
+    private var senderHost: some View {
+        if let request = pendingSend {
+            WereadShareSender(accountKey: request.accountKey, text: request.text) { success in
+                handleDispatched(request.id, success: success)
+            }
+            .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func startSend() {
+        guard let key = selectedAccountKey else { return }
+        let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        sendError = nil
+        pendingSend = WereadShareRequest(accountKey: key, text: text)
+    }
+
+    /// `success == true` 表示草稿已经交给 Flare 的发送队列（ComposePresenter
+    /// 的 onDispatched 语义），最终网络结果由既有的 InAppNotification 提示。
+    /// 这里只关掉面板本身；阅读页的 dismiss/nativeTarget 一律不碰。
+    private func handleDispatched(_ requestID: UUID, success: Bool) {
+        guard pendingSend?.id == requestID else { return }
+        pendingSend = nil
+        if success {
+            onClose()
+        } else {
+            sendError = "发送没有完成：请确认该账号可以发帖、内容符合平台限制后重试。"
+        }
     }
 
     private var accountItems: [AccountsStateAccountItem] {
@@ -8932,6 +8990,135 @@ private struct WereadReaderShareSheet: View {
                         .allowsHitTesting(false)
                 }
             }
+        }
+    }
+}
+
+/// 面板里的发送执行器：只负责把一条草稿交给 Flare 现成的 ComposePresenter。
+/// 按请求创建、请求结束即释放，不把发帖 presenter 常驻到阅读页。
+private struct WereadShareSender: View {
+    let accountKey: MicroBlogKey
+    let text: String
+    let onDispatched: (Bool) -> Void
+
+    @StateObject private var presenter: KotlinPresenter<ComposeState>
+    @StateObject private var content: ComposeContentViewModel
+    @State private var didStart = false
+    @State private var didFinish = false
+
+    private enum AccountSelection {
+        case matched
+        case mismatched
+        case pending
+    }
+
+    init(
+        accountKey: MicroBlogKey,
+        text: String,
+        onDispatched: @escaping (Bool) -> Void
+    ) {
+        self.accountKey = accountKey
+        self.text = text
+        self.onDispatched = onDispatched
+        _presenter = StateObject(
+            wrappedValue: KotlinPresenter<ComposeState>(
+                presenter: ComposePresenter(
+                    accountType: AccountType.Specific(accountKey: accountKey),
+                    status: nil,
+                    draftGroupId: nil,
+                    suppressInitialText: true
+                )
+            )
+        )
+        // 正文只用于 makeComposeData；能不能发由 presenter 的 canSend 决定。
+        _content = StateObject(wrappedValue: ComposeContentViewModel(text: text))
+    }
+
+    var body: some View {
+        Color.clear
+            .onAppear {
+                // ComposePresenter 初始化时不带正文，这里补上，让它自己的
+                // 文本校验从不可发送进入可发送。
+                presenter.state.setText(value: text)
+            }
+            .backportOnChange(of: sendGate, initial: true) { _, gate in
+                switch gate {
+                case 1:
+                    performSend()
+                case 2:
+                    finish(false)
+                default:
+                    break
+                }
+            }
+            .task {
+                // 账号不可发帖时 canSend 可能永远不为 true。到点收尾，
+                // 不能让面板一直转圈、也不能把用户困在不能下滑的 sheet 里。
+                try? await Task.sleep(nanoseconds: 12_000_000_000)
+                guard !Task.isCancelled else { return }
+                // 一旦 send 已经交给 ComposePresenter，就不能再按超时报失败：
+                // 草稿可能已进发送队列，误报会让用户重试造成重复发帖。
+                // 交给 onDispatched 的失败回调（账号不可发/准备失败）收尾。
+                guard !didStart else { return }
+                finish(false)
+            }
+    }
+
+    /// 0 还不能发；1 已确认选中的就是用户点的那一个；2 账号资料已就绪
+    /// 但不是它；3 仍在等账号/资料就绪。用 Int 让 backportOnChange 只在
+    /// 判断真的变化时触发，账号资料逐条加载不会反复推进。
+    private var sendGate: Int {
+        guard presenter.state.canSend else { return 0 }
+        switch checkSelectedAccount() {
+        case .matched: return 1
+        case .mismatched: return 2
+        case .pending: return 3
+        }
+    }
+
+    /// ComposePresenter 在指定账号不可发帖时可能回退到第一个可发帖账号，
+    /// 发之前必须确认它选中的就是用户点的那一个，绝不发错账号。
+    private func checkSelectedAccount() -> AccountSelection {
+        guard case .success(let success) = onEnum(of: presenter.state.selectedUsers) else {
+            return .pending
+        }
+        let users = (success.data as? NSArray)?.cast(UiState<UiProfile>.self) ?? []
+        guard !users.isEmpty else { return .pending }
+        var allLoaded = true
+        for userState in users {
+            guard case .success(let userSuccess) = onEnum(of: userState) else {
+                allLoaded = false
+                continue
+            }
+            let key = userSuccess.data.key
+            if key.id == accountKey.id && key.host == accountKey.host {
+                return .matched
+            }
+        }
+        return allLoaded ? .mismatched : .pending
+    }
+
+    private func performSend() {
+        guard !didStart, !didFinish else { return }
+        didStart = true
+        let data = content.makeComposeData(
+            visibility: presenter.state.visibility,
+            medias: [],
+            sensitive: false,
+            composeStatus: nil
+        )
+        presenter.state.send(data: data) { dispatched in
+            finish(dispatched.boolValue)
+        }
+    }
+
+    private func finish(_ success: Bool) {
+        guard !didFinish else { return }
+        didFinish = true
+        // 从视图更新里同步改父级 state 会触发 SwiftUI 的
+        // "modifying state during update"；挪到下一轮 runloop 再回调。
+        DispatchQueue.main.async {
+            onDispatched(success)
         }
     }
 }
