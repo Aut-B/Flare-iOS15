@@ -27,8 +27,13 @@ import kotlin.test.assertNull
  * 微博转发请求对齐回归（W01 证据 A/B 级）。
  *
  * 公开转发只发 `{id, content, st, mid}`，`mid` 必须等于原微博 id；
- * 无附件时不发 `picId`；`User-Agent` / `X-Requested-With` / `MWeibo-Pwa` / `Origin`
- * 没有官方证据，不允许在本客户端伪造。UA 等 D 级项留待真机抓包后再改。
+ * 无附件时不发 `picId`。
+ *
+ * 2026-11-29 更新：此前断言 UA / X-Requested-With / MWeibo-Pwa 必须为 null，
+ * 导致转发请求与官方网页端 ajax 形态不符（服务端疑似据此判异常→「操作频繁」）。
+ * 现按 m.weibo.cn 公开的标准 ajax 形态补齐这三个头（公开固定值、非伪造字段）。
+ * `Origin` 仍不发（无证据）。`_s` 签名与 `from` 依赖真机抓包，未硬编。
+ * 注意：本测试只校验请求形态，不代表真机已消除「操作频繁」，需用户连转验证。
  */
 class VVORepostRequestTest {
     @Test
@@ -74,9 +79,12 @@ class VVORepostRequestTest {
             assertEquals("st-value", captured["X-Xsrf-Token"])
             assertEquals("MLOGIN=1; SUB=test-sub", captured[HttpHeaders.Cookie])
             assertEquals("https://m.weibo.cn/", captured["Referer"])
-            assertNull(captured[HttpHeaders.UserAgent])
-            assertNull(captured["X-Requested-With"])
-            assertNull(captured["MWeibo-Pwa"])
+            assertEquals(
+                "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1",
+                captured[HttpHeaders.UserAgent],
+            )
+            assertEquals("XMLHttpRequest", captured["X-Requested-With"])
+            assertEquals("1", captured["MWeibo-Pwa"])
             assertNull(captured["Origin"])
         }
 
