@@ -3334,7 +3334,9 @@ final class WereadService: @unchecked Sendable {
         }
         let first = otherTypes.first
         let hasOtherType = !otherTypes.isEmpty
-        let otherKind = formatKind(format: first?["type"], type: nil)
+        // `otherType[0].type` 既可能是 `"epub"`/`"pdf"` 字符串，也可能是
+        // 数字 11（PDF）。只按 format 解析会让数字 11 变成 unknown。
+        let otherKind = formatKind(format: first?["type"], type: first?["type"])
         let showOther = boolValue(first?["showType"]) ?? false
         // 官方 `actualTreatBookFormatAs`：`showType` 为真时当前格式取
         // `otherType[0].type`，否则取 `format`；`type == 11` 只作为

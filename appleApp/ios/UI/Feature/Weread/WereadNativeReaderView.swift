@@ -781,8 +781,9 @@ struct WereadNativeReaderView: View {
         .alert(
             "切换格式",
             isPresented: Binding(
-                // PDF 画布自己也会弹同一个 alert，避免两处同时呈现。
-                get: { formatMessage != nil && !isPDF },
+                // PDF 画布自己也会弹同一个 alert；只有画布不在屏幕上时
+                // 才由外层兜底，避免两处同时呈现，也别因为 isPDF 吞掉提示。
+                get: { formatMessage != nil && !(isPDF && showWeb) },
                 set: { if !$0 { formatMessage = nil } }
             )
         ) {
@@ -1079,7 +1080,8 @@ struct WereadNativeReaderView: View {
                 "划线/想法，也不会把它们当成已同步；若官方 App 里有电子书" +
                 "格式，切换后重进可用原生阅读器同步。"
         }
-        return "纯 PDF 无文本层：Flare 只打开官方网页版，不抓取或接管页面里的划线/想法，不会假装已同步。"
+        return "纯 PDF 无文本层：这本书官方没有可切换的电子书版。" +
+            "Flare 只打开官方网页版，不抓取或接管页面里的划线/想法，不会假装已同步。"
     }
 
     private var topBar: some View {
@@ -3177,25 +3179,34 @@ struct WereadNativeReaderView: View {
 
     /// 通过官方 `/web/trans/pdfepub` 在 PDF / 电子书之间切换。
     ///
-    /// 入口只在 `formatInfo.canSwitch` 时出现；纯 PDF 没有 `otherType`，
-    /// 不显示按钮，也不在本机 OCR 或伪造文本层。PDF 转电子书可能还受
-    /// 会员/付费权益限制，失败时按官方错误如实提示。
+    /// 点下去后先重新拉 `/web/book/info` 核对服务端当前格式、`otherType`
+    /// 和阅读权益；只有确认另一格式确实存在且就是目标格式才发切换请求。
+    /// 纯 PDF 没有 `otherType`，只给明确提示，不 POST、不展示官方 404
+    /// 原文，也不在本机 OCR 或伪造文本层。
     @MainActor
     private func requestFormatSwitch(to newFormat: WereadBookFormatKind) async {
-        guard let info = formatInfo else {
-            formatMessage = "还没拿到官方格式信息，暂时无法切换。请稍后重试。"
-            return
-        }
-        guard info.canSwitch, info.current != newFormat else {
-            formatMessage = "官方没有提供可切换的另一种格式。纯 PDF 无法在本机生成文本版。"
-            return
-        }
+        guard newFormat == .pdf || newFormat == .epub else { return }
         guard !formatBusy else { return }
         formatBusy = true
         formatMessage = nil
         defer { formatBusy = false }
 
         let bookId = target.book.id
+        let service = WereadService.shared
+        // 过期 cookie 会让详情接口拿不到格式；先走和首开相同的会话恢复，
+        // 再以详情接口为准，避免拿旧缓存直接点出 404。
+        await prepareSessionForFormat()
+        guard let verified = await service.bookFormat(
+            bookId: bookId,
+            cookie: store.cookie,
+            forceRefresh: true
+        ) else {
+            formatMessage = "还没拿到官方格式信息，暂时无法切换。请稍后重试。"
+            return
+        }
+        formatInfo = verified
+        formatConfirmedOnline = true
+
         var chapterUid = current?.uid ?? 0
         var offset = max(scrollOffset, 0)
         if !isPDF, offset <= 0, scrollFraction > 0.001, let chapter = current {
@@ -3208,11 +3219,29 @@ struct WereadNativeReaderView: View {
                 offset = progress.chapterOffset
             }
         }
+
+        if verified.current == newFormat {
+            // 服务端已经是目标格式（例如刚在官方 App 切过），本地状态
+            // 过期。不需要再 POST，直接按目标格式重新载入并保持进度。
+            await applyFormatSwitch(
+                to: newFormat,
+                bookId: bookId,
+                chapterUid: chapterUid,
+                offset: offset
+            )
+            return
+        }
+        guard verified.canSwitch, verified.alternate == newFormat else {
+            formatMessage = formatSwitchUnavailableMessage(
+                for: verified,
+                target: newFormat
+            )
+            return
+        }
         // 官方只要求回包的 `chapterUid >= 0`，请求侧没有进度时也照样
         // 发 `uid = 0`，由服务端决定切到哪一章；不要在本机提前判死。
 
         do {
-            let service = WereadService.shared
             let result = try await service.switchBookFormat(
                 bookId: bookId,
                 to: newFormat,
@@ -3220,39 +3249,90 @@ struct WereadNativeReaderView: View {
                 offset: offset,
                 cookie: store.cookie
             )
-            formatInfo = info.switching(to: newFormat)
-            if newFormat == .pdf {
-                webURLOverride = service.readerURLString(
-                    bookId: bookId,
-                    chapterUid: result.chapterUid,
-                    jumpType: "switchFormat",
-                    offset: result.chapterOffset
-                )
-                pdfZoomScale = 1
-                isPDF = true
-                showWeb = true
-            } else {
-                webURLOverride = nil
-                showWeb = false
-                isPDF = false
-                pdfZoomScale = 1
-                await load(force: true, restore: result)
-            }
+            formatInfo = verified.switching(to: newFormat)
+            await applyFormatSwitch(
+                to: newFormat,
+                bookId: bookId,
+                chapterUid: result.chapterUid,
+                offset: result.chapterOffset
+            )
         } catch {
-            // 官方 /web/trans/pdfepub 对不支持在线切换的书直接回 404。这是
-            // "官方没给这本提供可切换格式"的正常结果，不是 App 故障：别把原始
-            // HTTP 404 甩给用户，按官方能力给一句干净提示。
-            let detail: String
-            if case WereadError.http(let code) = error, code == 404 {
-                detail = "这本书官方暂不支持在线切换"
-            } else {
-                detail = error.localizedDescription
-            }
-            formatMessage =
-                "切换失败：\(detail)\n" +
-                "只有官方已提供另一种格式且有阅读权益的书才能切换；" +
-                "纯 PDF 不会在本机生成文本层。"
+            // 官方 `/web/trans/pdfepub` 对不支持在线切换的书直接回 404。
+            // 这是「官方没给这本提供可切换格式」的正常结果，不是 App 故障；
+            // 原始错误只进诊断，界面按官方能力给干净提示。
+            WereadService.screenDiag(
+                "trans/pdfepub book=\(bookId) 切换失败: \(error.localizedDescription)"
+            )
+            formatMessage = formatSwitchFailureMessage(error, target: newFormat)
         }
+    }
+
+    /// 按切换结果跳到目标阅读器。PDF 用官方阅读器 URL 带章节/偏移，
+    /// 电子书恢复原生阅读器并沿用同一进度。
+    @MainActor
+    private func applyFormatSwitch(
+        to newFormat: WereadBookFormatKind,
+        bookId: String,
+        chapterUid: Int,
+        offset: Int
+    ) async {
+        if newFormat == .pdf {
+            webURLOverride = WereadService.shared.readerURLString(
+                bookId: bookId,
+                chapterUid: chapterUid,
+                jumpType: "switchFormat",
+                offset: offset
+            )
+            pdfZoomScale = 1
+            isPDF = true
+            showWeb = true
+        } else {
+            webURLOverride = nil
+            showWeb = false
+            isPDF = false
+            pdfZoomScale = 1
+            await load(
+                force: true,
+                restore: WereadFormatSwitchResult(
+                    chapterUid: chapterUid,
+                    chapterOffset: offset
+                )
+            )
+        }
+    }
+
+    private func formatSwitchUnavailableMessage(
+        for info: WereadBookFormatInfo,
+        target: WereadBookFormatKind
+    ) -> String {
+        if info.current == .pdf, target == .epub {
+            return "这本书官方没有可切换的电子书版。纯 PDF 无法在本机生成文本版。"
+        }
+        if info.current == .epub, target == .pdf {
+            return "这本书官方没有提供可切换的 PDF 版。"
+        }
+        return "这本书官方没有提供可切换的其他格式。"
+    }
+
+    private func formatSwitchFailureMessage(
+        _ error: Error,
+        target: WereadBookFormatKind
+    ) -> String {
+        let targetName = target == .pdf ? "PDF" : "电子书"
+        if let wereadError = error as? WereadError {
+            switch wereadError {
+            case .http(let code) where code == 404:
+                return target == .epub
+                    ? "这本书官方暂不支持在线切换为电子书。"
+                    : "这本书官方暂不支持在线切换为 PDF。"
+            case .notLoggedIn:
+                return "登录状态已过期，请重新登录后再切换格式。"
+            default:
+                break
+            }
+        }
+        return "暂时无法切换到\(targetName)。请确认网络和阅读权益后重试；" +
+            "纯 PDF 不会在本机生成文本层。"
     }
 
     /// 切到官方网页阅读页，并清掉原生章节状态。
