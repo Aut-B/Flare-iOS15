@@ -6,6 +6,7 @@ import ImageIO
 import Photos
 import os
 import FlareAppleCore
+import KotlinSharedUI
 
 /// 原生书架点书后直接打开的目标。
 struct WereadNativeTarget: Identifiable {
@@ -60,6 +61,13 @@ struct WereadNativeReaderView: View {
     @State private var fontSize: CGFloat = WereadFontSize.initial
     @State private var showChapters = false
     @State private var showWeb = false
+    /// 「主页」按钮弹出的轻量发帖面板。面板只是 sheet，不 dismiss 阅读页，
+    /// 也不重建 WebView，所以原书位置和翻章状态都保留。
+    @State private var showShareSheet = false
+    @State private var shareDraft = ""
+    /// 最近一次正文选句只做缓存，不参与视图刷新：拖选择手柄时每 300ms
+    /// 就可能更新一次，用 @State String 会让整个阅读页反复重算。
+    @State private var shareSelection = WereadShareSelection()
     @State private var cache: [Int: String] = [:]
     /// 章节正文缓存的「最近使用顺序」，队尾最新。配合 `cacheCapacity` 做淘汰。
     /// 以前 cache 只增不减，读一本几百章的书会把整本 HTML 都攒在内存里，
@@ -539,6 +547,29 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
             }
         }
+        // 「主页」是随手发妙句的快捷入口。只留 48pt 命中区，不加底色、
+        // 描边或阴影；和「下」按钮并排放在正文底部预留的翻页栏里，
+        // 不额外盖一层容器挡文字或选区。
+        .overlay(alignment: .bottomTrailing) {
+            if !isPDF, !chapters.isEmpty {
+                Button(action: presentShareSheet) {
+                    VStack(spacing: 1) {
+                        Image(systemName: "house")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text("主页")
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(pageTurnInk.opacity(0.5))
+                    .frame(width: 48, height: 48)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 72)
+                .padding(.bottom, 12)
+                .accessibilityLabel("主页发帖")
+                .accessibilityHint("打开轻量发帖面板，把当前书名和妙句发到 Flare")
+            }
+        }
         .overlay {
             if let request = noteRequest {
                 noteEditor(request)
@@ -706,6 +737,12 @@ struct WereadNativeReaderView: View {
         }
         .sheet(isPresented: $showChapters) {
             chapterList
+        }
+        .sheet(isPresented: $showShareSheet) {
+            WereadReaderShareSheet(
+                bookTitle: target.book.title,
+                initialText: shareDraft
+            )
         }
         .sheet(isPresented: $showNotes, onDismiss: {
             noteSearchText = ""
@@ -1095,6 +1132,13 @@ struct WereadNativeReaderView: View {
                     immersive.toggle()
                 }
             },
+            onSelection: { text in
+                // 只缓存最近一次选句，供「主页」面板预填；不改工具条、
+                // 不加状态刷新，避免拖选时整个阅读页重算。
+                guard token == self.loadToken, !text.isEmpty else { return }
+                shareSelection.text = text
+                shareSelection.chapterUid = chapterUid
+            },
             noteReply: reply,
             onNoteRequest: { text in
                 // 浮层已经开着时忽略重复请求，避免 JS 的待处理选区被覆盖。
@@ -1305,6 +1349,20 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
+    }
+
+    /// 「主页」按钮：把当前章的最近选句（没有就退到最近一条划线）
+    /// 预填进轻量发帖面板。书名由面板自己带，发送链路留给 G2。
+    private func presentShareSheet() {
+        let selected = normalizedText(shareSelection.text)
+        if !selected.isEmpty, shareSelection.chapterUid == current?.uid {
+            shareDraft = selected
+        } else if let latest = currentHighlights.last?.text {
+            shareDraft = latest
+        } else {
+            shareDraft = ""
+        }
+        showShareSheet = true
     }
 
     /// 左下 / 右下的单字翻章按钮：48pt 触控区，44pt 可见圆钮。
@@ -5669,6 +5727,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let onAnnotationLink: (String, String) -> Void
     /// 点正文空白处：切换沉浸阅读（隐藏/显示上下栏）。
     let onToggleFullscreen: () -> Void
+    /// 正文选区变化后的选句文本，只用于「主页」发帖面板预填。
+    let onSelection: (String) -> Void
     let noteReply: WereadNoteReply?
     let onNoteRequest: (String) -> Void
     let onNoteReplyApplied: () -> Void
@@ -6101,6 +6161,14 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 let hasSelection = (body["hasSelection"] as? Bool) ?? visible
                 (message.webView as? WereadChapterWKWebView)?
                     .updateSelectionTools(visible: visible, hasSelection: hasSelection)
+            case "selectionText":
+                // 独立的选句上报通道，和 selectionTools 的节流/菜单逻辑分开，
+                // 不改动已验收的划线工具条行为。
+                let text = (body["text"] as? String) ?? ""
+                guard !text.isEmpty else { return }
+                DispatchQueue.main.async {
+                    self.parent.onSelection(text)
+                }
             case "scroll":
                 let value = (body["value"] as? NSNumber)?.doubleValue ?? 0
                 let offset = (body["offset"] as? NSNumber)?.intValue ?? 0
@@ -6447,6 +6515,25 @@ enum WereadReaderHTML {
                         type: 'selectionTools',
                         visible: !!visible,
                         hasSelection: !!hasSelection
+                    });
+                } catch (e) {}
+            }
+
+            // 「主页」发帖面板只预填最近选句。独立节流 + 去重，避免拖选择
+            // 手柄时反复过桥；2000 字上限防止整章选中时把大字符串带进内存。
+            var lastSelectionTextPost = 0;
+            var lastReportedSelectionText = '';
+            function reportSelectionText(text) {
+                var value = String(text || '').trim();
+                if (!value || value === lastReportedSelectionText) return;
+                var now = Date.now();
+                if (now - lastSelectionTextPost < 300) return;
+                lastSelectionTextPost = now;
+                lastReportedSelectionText = value;
+                try {
+                    window.webkit.messageHandlers.weread.postMessage({
+                        type: 'selectionText',
+                        text: value.slice(0, 2000)
                     });
                 } catch (e) {}
             }
@@ -6839,6 +6926,8 @@ enum WereadReaderHTML {
                     }
                     if (!placeTools(current.range)) { hideTools(); return; }
                     savedRange = current.range.cloneRange();
+                    // 只更新「主页」面板的预填缓存，不影响工具条/系统菜单。
+                    reportSelectionText(current.text);
                     // 工具条已经显示。iOS 15 的编辑菜单偶尔由 WKContentView
                     // 直接询问，canPerformAction 兜不住；通知 Swift 再收一次，
                     // 避免菜单压住按钮。节流，拖选择手柄时不刷消息。
@@ -8612,5 +8701,237 @@ private final class WereadPDFCanvasController<Content: View>: UIViewController, 
             }
         }
         return nil
+    }
+}
+
+// MARK: - 主页发帖面板
+
+/// 最近一次正文选句的缓存。放在 @State 里只改引用内容，不触发视图刷新；
+/// 选句更新很频繁，不能让它把整个阅读页和 WebView 的 updateUIView 拖着重算。
+private final class WereadShareSelection {
+    var text = ""
+    var chapterUid = 0
+}
+
+/// 阅读页「主页」按钮弹出的轻量面板：选账号、看书名、改妙句、发送/取消。
+/// 只是 sheet，阅读页和 WKWebView 都不销毁；真实发送在 G2 通过 `onSend` 接。
+private struct WereadReaderShareSheet: View {
+    let bookTitle: String
+    /// G1 传 nil：发送按钮保持禁用并说明接入批次，不伪造成功。
+    let onSend: ((MicroBlogKey, String) -> Void)?
+
+    @Environment(\.dismiss) private var dismiss
+    /// 草稿只存在面板内：输入时只重算面板，不会带着阅读页和
+    /// WKWebView 一起重算，键盘输入不会碰正文进度。
+    @State private var draftText: String
+    // 面板关掉就释放，不在阅读期间常驻账号 presenter。
+    @StateObject private var accounts = KotlinPresenter(presenter: AccountsPresenter())
+    @State private var selectedAccountKey: MicroBlogKey? = nil
+
+    init(
+        bookTitle: String,
+        initialText: String,
+        onSend: ((MicroBlogKey, String) -> Void)? = nil
+    ) {
+        self.bookTitle = bookTitle
+        self._draftText = State(initialValue: initialText)
+        self.onSend = onSend
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("发到 Flare")
+                    .font(.headline)
+                Spacer()
+                Button("取消") { dismiss() }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    accountSection
+                    Divider()
+                    quoteSection
+                }
+                .padding(16)
+            }
+
+            Divider()
+
+            VStack(spacing: 8) {
+                if onSend == nil {
+                    Text("发送链路将在 G2 接入；本批只提供入口和预填草稿。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button {
+                    guard
+                        let key = selectedAccountKey,
+                        let onSend
+                    else { return }
+                    let text = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !text.isEmpty else { return }
+                    onSend(key, text)
+                } label: {
+                    Text("发送")
+                        .font(.body.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Color.accentColor.opacity(canSend ? 1 : 0.35))
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSend)
+            }
+            .padding(16)
+        }
+        .backportOnChange(of: accounts.state.accounts, initial: true) { _, _ in
+            ensureSelectedAccount()
+        }
+    }
+
+    private var canSend: Bool {
+        onSend != nil
+            && selectedAccountKey != nil
+            && !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var accountItems: [AccountsStateAccountItem] {
+        if case .success(let success) = onEnum(of: accounts.state.accounts) {
+            return success.data.cast(AccountsStateAccountItem.self)
+        }
+        return []
+    }
+
+    private func ensureSelectedAccount() {
+        guard selectedAccountKey == nil else { return }
+        if case .success(let active) = onEnum(of: accounts.state.activeAccount) {
+            selectedAccountKey = active.data.accountKey
+            return
+        }
+        selectedAccountKey = accountItems.first?.account.accountKey
+    }
+
+    @ViewBuilder
+    private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("选择账号")
+                .font(.subheadline.weight(.semibold))
+            if case .success = onEnum(of: accounts.state.accounts) {
+                if accountItems.isEmpty {
+                    Text("还没有登录 Flare 账号，请先到设置里登录。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(accountItems, id: \.account.accountKey) { item in
+                        accountRow(item)
+                    }
+                }
+            } else if case .error = onEnum(of: accounts.state.accounts) {
+                Text("账号列表加载失败，请确认 Flare 已登录。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("正在读取账号…")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func accountRow(_ item: AccountsStateAccountItem) -> some View {
+        let isSelected = selectedAccountKey == item.account.accountKey
+        return Button {
+            selectedAccountKey = item.account.accountKey
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(accountTitle(item))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text(accountSubtitle(item))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.1) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func accountTitle(_ item: AccountsStateAccountItem) -> String {
+        if case .success(let profile) = onEnum(of: item.profile) {
+            let name = profile.data.name.innerText
+            if !name.isEmpty { return name }
+            let handle = profile.data.handle.display
+            if !handle.isEmpty { return handle }
+        }
+        return item.account.platformDisplayNameText.text
+    }
+
+    private func accountSubtitle(_ item: AccountsStateAccountItem) -> String {
+        if case .success(let profile) = onEnum(of: item.profile) {
+            let handle = profile.data.handle.display
+            if !handle.isEmpty { return handle }
+            return profile.data.key.id
+        }
+        return item.account.accountKey.id
+    }
+
+    @ViewBuilder
+    private var quoteSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("书名")
+                .font(.subheadline.weight(.semibold))
+            Text("《\(bookTitle)》")
+                .font(.body)
+                .lineLimit(2)
+
+            Text("妙句")
+                .font(.subheadline.weight(.semibold))
+                .padding(.top, 2)
+
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $draftText)
+                    .font(.body)
+                    // 面板整体在 ScrollView 里；TextEditor 必须给定高度，
+                    // 否则 iOS 15 下没有确定尺寸，可能被压成一条缝。
+                    .frame(height: 150)
+                    .padding(4)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(Color.secondary.opacity(0.25), lineWidth: 1)
+                    )
+                if draftText.isEmpty {
+                    Text("选一句正文，或在这里写下想发的内容…")
+                        .font(.footnote)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 12)
+                        .allowsHitTesting(false)
+                }
+            }
+        }
     }
 }
