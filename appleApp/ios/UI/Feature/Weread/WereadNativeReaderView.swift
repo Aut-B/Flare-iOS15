@@ -728,12 +728,13 @@ struct WereadNativeReaderView: View {
         // 不只当前这本。失败只保留队列，不弹阻塞输入框的错误。
         .task(id: pendingUploads.count) {
             guard !pendingUploads.isEmpty, !store.cookie.isEmpty else { return }
-            var delay: UInt64 = 15_000_000_000
+            // 固定 15s 短重试，不再倍增到 120s：用户在线时待传项要尽快传完，
+            // 倍增退避会让人觉得「联网后也不上传」。守 6S：15s 一次请求很轻。
+            let delay: UInt64 = 15_000_000_000
             while !Task.isCancelled, !pendingUploads.isEmpty {
                 try? await Task.sleep(nanoseconds: delay)
                 guard !Task.isCancelled, !pendingUploads.isEmpty else { return }
                 await flushPendingUploads()
-                delay = min(delay * 2, 120_000_000_000)
             }
         }
         .sheet(isPresented: $showChapters) {
@@ -854,7 +855,13 @@ struct WereadNativeReaderView: View {
                 // 只算前台时间：回前台重新起锚点，不补后台停留的秒数。
                 startReadingTimer()
                 pendingUploads = WereadPendingUploadStore.load()
-                if !pendingHighlightDeletions.isEmpty || !pendingUploads.isEmpty {
+                // 切前台是「网络恢复」的主要时机：直接 flush 待传队列，
+                // 不只刷索引。之前只 refreshNotes，索引拉取失败时 flush
+                // 根本不跑，待传项就一直挂着「联网后自动上传」不动。
+                if !pendingUploads.isEmpty {
+                    Task { await flushPendingUploads() }
+                }
+                if !pendingHighlightDeletions.isEmpty {
                     Task { await refreshNotes() }
                 }
             } else {
