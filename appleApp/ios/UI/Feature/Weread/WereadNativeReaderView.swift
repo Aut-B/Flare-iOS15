@@ -3650,15 +3650,26 @@ struct WereadNativeReaderView: View {
             }
         }
         formatInfo = format
+        // 有 epub 版就优先走原生渲染：服务端把书判成 PDF 时，官方 /web/reader
+        // 页在 6S 上 canvas 探针为 0（白屏、正文根本没渲染），而书的 otherType
+        // 声明了 epub（diag: format=pdf type=11 otherType={epub:1}）。build148
+        // 正是走原生 epub 才能读。纯 PDF（无 epub alternate）才用官方网页页。
+        let hasReadableEpubAlternate = format?.alternate == .epub
         let isPDFNow =
-            format?.current == .pdf
-            || (format?.current != .epub && pdfMarker)
+            (format?.current == .pdf
+            || (format?.current != .epub && pdfMarker))
+            && !hasReadableEpubAlternate
         if isPDFNow {
-            // 服务端仍确认是 PDF（或格式没确认）才用官方网页页；
-            // 一旦确认 current == .epub，必须走原生章节阅读器，复用它
-            // 现成的 onHighlight → uploadHighlight → review/add 同步链。
+            // 服务端确认是 PDF、且没有可切换的 epub 版，才用官方网页页；
+            // 有 epub 版就走下面原生章节阅读器，复用现成的
+            // onHighlight → uploadHighlight → review/add 同步链。
             enterOfficialReaderPage(bookId: bookId)
             return
+        }
+        if hasReadableEpubAlternate, format?.current == .pdf {
+            WereadService.screenDiag(
+                "book/info book=\(bookId) 服务端判 PDF 但有 epub 版，走原生 epub 渲染避开官方页白屏"
+            )
         }
         if pdfMarker, format?.current == .epub {
             WereadService.screenDiag(
