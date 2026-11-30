@@ -548,14 +548,7 @@ private val VVOHeaderPlugin =
             chocolateProvider?.let { provider ->
                 val chocolate = provider()
                 if (!chocolate.isNullOrBlank()) {
-                    // _T_WM 是 m.weibo.cn 网页端所有请求都带的防刷 cookie，值按小时变化
-                    // （int(now/3600)*100001）。服务端用它做会话/频率判定；转发写操作
-                    // 缺它会被判「操作频繁」。本地计算，不涉及签名/抓包，非硬编字段值。
-                    val tWm = (Clock.System.now().epochSeconds / 3600) * 100001
-                    request.headers.append(
-                        "Cookie",
-                        "$chocolate; _T_WM=$tWm",
-                    )
+                    request.headers.append("Cookie", chocolate)
                 }
             }
             request.headers.append("Referer", "https://$vvoHost/")
