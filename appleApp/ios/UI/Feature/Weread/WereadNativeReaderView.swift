@@ -8027,6 +8027,17 @@ enum WereadReaderHTML {
             // 也不产生横向滚动。改前先记住视口顶部那一行的字符偏移，
             // 改完按同一锚点恢复，避免每点一次就跳回章首。
             // silent = true 用于章节加载完成时先按当前字号排版：
+            // 服务端正文可能带内联 font-size(px)，会盖掉 --wr-font-size，
+            // 导致点 A+/A- 只改行距、字号不变。改字号时一并剥掉正文的
+            // 内联 font-size，让 CSS 变量真正生效（只清这一项，不碰其它样式）。
+            function clearInlineFontSizes() {
+                var content = document.getElementById('wr-content');
+                if (!content) return;
+                var nodes = content.querySelectorAll('[style]');
+                for (var i = 0; i < nodes.length; i++) {
+                    try { nodes[i].style.removeProperty('font-size'); } catch (e) {}
+                }
+            }
             // 此时续读位置还没恢复，只改字号并重排，不锚定也不上报。
             window.__wrSetFont = function (px, silent) {
                 var size = Math.round(Number(px) || 0);
@@ -8042,6 +8053,7 @@ enum WereadReaderHTML {
                     return true;
                 }
                 if (silent) {
+                    clearInlineFontSizes();
                     root.style.setProperty('--wr-font-size', next);
                     void document.documentElement.offsetHeight;
                     return true;
@@ -8058,6 +8070,7 @@ enum WereadReaderHTML {
                 var fraction = oldMax > 0
                     ? Math.min(Math.max(window.scrollY / oldMax, 0), 1)
                     : 0;
+                clearInlineFontSizes();
                 root.style.setProperty('--wr-font-size', next);
                 // 读一次高度，强制在量新位置前完成重排。
                 void document.documentElement.offsetHeight;
