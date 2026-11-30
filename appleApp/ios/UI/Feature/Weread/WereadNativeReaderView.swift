@@ -65,6 +65,9 @@ struct WereadNativeReaderView: View {
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
     /// 不销毁，关掉浮层直接回原书位置（用户 6S 实测切 root tab 会重载，改浮层）。
     @State private var showHomeOverlay = false
+    /// 浮层 Home 里点发帖时，在这里 present 真正的 Compose 编辑页
+    /// （在浮层内部，发完关掉回浮层 Home，不 dismiss 阅读浮层）。
+    @State private var overlayComposeRoute: Route?
     /// 选区「拷贝/分享」后的轻提示。分享只写剪贴板，不自动发帖。
     @State private var copyNotice: String?
     @State private var copyNoticeOffersHome = false
@@ -787,7 +790,16 @@ struct WereadNativeReaderView: View {
             ZStack(alignment: .topTrailing) {
                 Router { onNavigate in
                     Route.home.view(
-                        onNavigate: onNavigate,
+                        // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
+                        // 打开 Compose 编辑页（能选账号/写内容/可见性/发出去），
+                        // 不再让 Router 内部 sheet 在浮层里失效或误关浮层。
+                        onNavigate: { route in
+                            if Self.isComposeRoute(route) {
+                                overlayComposeRoute = route
+                            } else {
+                                onNavigate(route)
+                            }
+                        },
                         goBack: { showHomeOverlay = false }
                     )
                 }
@@ -804,6 +816,16 @@ struct WereadNativeReaderView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("返回阅读")
+            }
+            // 浮层内的发帖编辑页：复用现有 ComposeScreen（Route.view），
+            // 发完/关掉只 dismiss 这个 sheet，回到浮层 Home，不碰阅读页。
+            .sheet(item: $overlayComposeRoute) { route in
+                NBNavigationStack {
+                    route.view(
+                        onNavigate: { _ in },
+                        goBack: { overlayComposeRoute = nil }
+                    )
+                }
             }
         }
         .sheet(isPresented: $showShareSheet) {
@@ -1437,6 +1459,18 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
+    }
+
+    /// 主页浮层里要拦截到浮层内 sheet 打开的发帖类 route。
+    /// 与 Router.isSheetRoute 的 compose 分支保持一致，避免漏掉某种发帖入口。
+    private static func isComposeRoute(_ route: Route) -> Bool {
+        switch route {
+        case .composeNew, .composeCrossPost, .composeDraft,
+             .composeQuote, .composeReply, .composeVVOReplyComment:
+            return true
+        default:
+            return false
+        }
     }
 
     /// 选区「拷贝/分享」后的轻提示。分享只把文字写进剪贴板，
