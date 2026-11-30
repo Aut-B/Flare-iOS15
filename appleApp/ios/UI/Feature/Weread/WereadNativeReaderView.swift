@@ -8,6 +8,7 @@ import os
 import FlareAppleCore
 import FlareAppleUI
 import KotlinSharedUI
+import NavigationBackport
 
 /// 原生书架点书后直接打开的目标。
 struct WereadNativeTarget: Identifiable {
@@ -787,46 +788,7 @@ struct WereadNativeReaderView: View {
         // 关掉浮层直接回原书位置、不重载。Router 复用 App 现有导航栈，Home 里
         // 刷/发/跳详情都走原路径，不自造面板。右上角「返回阅读」关闭浮层。
         .fullScreenCover(isPresented: $showHomeOverlay) {
-            ZStack(alignment: .topTrailing) {
-                Router { onNavigate in
-                    Route.home.view(
-                        // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
-                        // 打开 Compose 编辑页（能选账号/写内容/可见性/发出去），
-                        // 不再让 Router 内部 sheet 在浮层里失效或误关浮层。
-                        onNavigate: { route in
-                            if Self.isComposeRoute(route) {
-                                overlayComposeRoute = route
-                            } else {
-                                onNavigate(route)
-                            }
-                        },
-                        goBack: { showHomeOverlay = false }
-                    )
-                }
-                Button {
-                    showHomeOverlay = false
-                } label: {
-                    Image(systemName: "book.closed")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(.primary)
-                        .frame(width: 38, height: 38)
-                        .background(Circle().fill(Color(.secondarySystemBackground)))
-                        .padding(.trailing, 16)
-                        .padding(.top, 8)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("返回阅读")
-            }
-            // 浮层内的发帖编辑页：复用现有 ComposeScreen（Route.view），
-            // 发完/关掉只 dismiss 这个 sheet，回到浮层 Home，不碰阅读页。
-            .sheet(item: $overlayComposeRoute) { route in
-                NBNavigationStack {
-                    route.view(
-                        onNavigate: { _ in },
-                        goBack: { overlayComposeRoute = nil }
-                    )
-                }
-            }
+            homeOverlayView
         }
         .sheet(isPresented: $showShareSheet) {
             WereadReaderShareSheet(
@@ -1459,6 +1421,55 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
+    }
+
+    /// 主页浮层内容。抽成属性减轻 body 的 type-check 负担
+    /// （整条 body modifier 链过长会让 Swift 编译器超时）。
+    @ViewBuilder
+    private var homeOverlayView: some View {
+        ZStack(alignment: .topTrailing) {
+            Router { onNavigate in
+                Route.home.view(
+                    // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
+                    // 打开 Compose 编辑页（能选账号/写内容/可见性/发出去）。
+                    onNavigate: { route in
+                        if Self.isComposeRoute(route) {
+                            overlayComposeRoute = route
+                        } else {
+                            onNavigate(route)
+                        }
+                    },
+                    goBack: { showHomeOverlay = false }
+                )
+            }
+            Button {
+                showHomeOverlay = false
+            } label: {
+                Image(systemName: "book.closed")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color(.secondarySystemBackground)))
+                    .padding(.trailing, 16)
+                    .padding(.top, 8)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("返回阅读")
+        }
+        .sheet(item: $overlayComposeRoute) { route in
+            overlayComposeView(route)
+        }
+    }
+
+    /// 浮层内发帖编辑页视图。抽成方法减轻 body 的 type-check 负担。
+    @ViewBuilder
+    private func overlayComposeView(_ route: Route) -> some View {
+        NBNavigationStack {
+            route.view(
+                onNavigate: { _ in },
+                goBack: { overlayComposeRoute = nil }
+            )
+        }
     }
 
     /// 主页浮层里要拦截到浮层内 sheet 打开的发帖类 route。
