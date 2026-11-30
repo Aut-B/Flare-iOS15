@@ -65,6 +65,9 @@ struct WereadNativeReaderView: View {
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
     /// 不销毁，关掉浮层直接回原书位置（用户 6S 实测切 root tab 会重载，改浮层）。
     @State private var showHomeOverlay = false
+    /// 选区「拷贝/分享」后的轻提示。分享只写剪贴板，不自动发帖。
+    @State private var copyNotice: String?
+    @State private var copyNoticeOffersHome = false
     /// 旧的轻量发帖面板状态：按钮已不再用它，保留仅为兼容其它入口/if 分支，
     /// 不参与主页流程。
     @State private var showShareSheet = false
@@ -587,6 +590,30 @@ struct WereadNativeReaderView: View {
         .overlay {
             if let request = noteRequest {
                 noteEditor(request)
+            }
+        }
+        // 选区「拷贝/分享」后的轻提示：只告知已复制，分享时给「去主页」
+        // 入口让用户自己粘贴，绝不自动发帖。
+        .overlay(alignment: .bottom) {
+            if let notice = copyNotice {
+                HStack(spacing: 10) {
+                    Text(notice)
+                        .font(.system(size: 13))
+                    if copyNoticeOffersHome {
+                        Button("去主页") {
+                            copyNotice = nil
+                            copyNoticeOffersHome = false
+                            showHomeOverlay = true
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(Capsule().fill(Color(.secondarySystemBackground)))
+                .padding(.bottom, 72)
+                .transition(.opacity)
             }
         }
         // 点正文里已有划线：弹「删除划线 / 改想法 / 取消」。
@@ -1183,11 +1210,22 @@ struct WereadNativeReaderView: View {
                 }
             },
             onSelection: { text in
-                // 只缓存最近一次选句，供「主页」面板预填；不改工具条、
-                // 不加状态刷新，避免拖选时整个阅读页重算。
+                // 只缓存最近一次选句；不改工具条、不加状态刷新。
                 guard token == self.loadToken, !text.isEmpty else { return }
                 shareSelection.text = text
                 shareSelection.chapterUid = chapterUid
+            },
+            onCopyText: { text in
+                guard token == self.loadToken, !text.isEmpty else { return }
+                UIPasteboard.general.string = text
+                showCopyNotice("已拷贝选中文字", offerHome: false)
+            },
+            onShareText: { text in
+                guard token == self.loadToken, !text.isEmpty else { return }
+                // 只复制到剪贴板；给「去主页」入口，由用户自己粘贴到
+                // 主页/某条串的评论区，绝不自动发帖。
+                UIPasteboard.general.string = text
+                showCopyNotice("已复制，去主页粘贴分享", offerHome: true)
             },
             noteReply: reply,
             onNoteRequest: { text in
@@ -1399,6 +1437,18 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
+    }
+
+    /// 选区「拷贝/分享」后的轻提示。分享只把文字写进剪贴板，
+    /// 「去主页」只是打开浮层让用户自己粘贴，绝不自动发帖。
+    private func showCopyNotice(_ message: String, offerHome: Bool) {
+        copyNotice = message
+        copyNoticeOffersHome = offerHome
+        Task {
+            try? await Task.sleep(nanoseconds: 2_600_000_000)
+            copyNotice = nil
+            copyNoticeOffersHome = false
+        }
     }
 
     /// 左下 / 右下的单字翻章按钮：48pt 触控区，44pt 可见圆钮。
@@ -5791,8 +5841,11 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let onAnnotationLink: (String, String) -> Void
     /// 点正文空白处：切换沉浸阅读（隐藏/显示上下栏）。
     let onToggleFullscreen: () -> Void
-    /// 正文选区变化后的选句文本，只用于「主页」发帖面板预填。
+    /// 正文选区变化后的选句文本（仅缓存，不自动发帖）。
     let onSelection: (String) -> Void
+    /// 选区菜单「拷贝」「分享」：Swift 只写系统剪贴板，不自动发布。
+    let onCopyText: (String) -> Void
+    let onShareText: (String) -> Void
     let noteReply: WereadNoteReply?
     let onNoteRequest: (String) -> Void
     let onNoteReplyApplied: () -> Void
@@ -6233,6 +6286,21 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 DispatchQueue.main.async {
                     self.parent.onSelection(text)
                 }
+            case "copyText":
+                // 拷贝：Swift 写系统剪贴板，不弹任何自动发布。
+                let text = (body["text"] as? String) ?? ""
+                guard !text.isEmpty else { return }
+                DispatchQueue.main.async {
+                    self.parent.onCopyText(text)
+                }
+            case "shareText":
+                // 分享：同样只写剪贴板，Swift 侧弹「已复制 + 去主页」轻提示，
+                // 由用户自己进主页/评论区粘贴，绝不自动发帖。
+                let text = (body["text"] as? String) ?? ""
+                guard !text.isEmpty else { return }
+                DispatchQueue.main.async {
+                    self.parent.onShareText(text)
+                }
             case "scroll":
                 let value = (body["value"] as? NSNumber)?.doubleValue ?? 0
                 let offset = (body["offset"] as? NSNumber)?.intValue ?? 0
@@ -6545,6 +6613,8 @@ enum WereadReaderHTML {
         <div id="wr-tools">
             <button id="wr-hl" type="button">划线</button>
             <button id="wr-note" type="button">想法</button>
+            <button id="wr-copy" type="button">拷贝</button>
+            <button id="wr-share" type="button">分享</button>
         </div>
         <script>
         (function () {
@@ -7257,6 +7327,8 @@ enum WereadReaderHTML {
             ['touchstart', 'pointerdown', 'mousedown'].forEach(function (name) {
                 document.getElementById('wr-hl').addEventListener(name, keepSelection, { passive: true });
                 document.getElementById('wr-note').addEventListener(name, keepSelection, { passive: true });
+                document.getElementById('wr-copy').addEventListener(name, keepSelection, { passive: true });
+                document.getElementById('wr-share').addEventListener(name, keepSelection, { passive: true });
             });
             // 只在「真的点了空白/正文且选区已空」时收起工具条并清掉暂存
             // Range。不能用 touchstart/mousedown：滚动也是从 touchstart
@@ -7297,6 +7369,30 @@ enum WereadReaderHTML {
                     type: 'noteRequest',
                     text: text
                 });
+            });
+
+            // 「拷贝」「分享」：都只把选中文本交给 Swift 写系统剪贴板，
+            // 绝不自动发帖。分享额外让 Swift 弹「去主页」提示，由用户自己粘贴。
+            function copySelectionToClipboard(kind) {
+                var current = selectedText();
+                var range = current ? current.range.cloneRange() : savedRange;
+                if (!range) return;
+                var text = String(range.toString() || '').trim();
+                if (!text) return;
+                savedRange = null;
+                hideTools();
+                window.webkit.messageHandlers.weread.postMessage({
+                    type: kind,
+                    text: text
+                });
+            }
+            document.getElementById('wr-copy').addEventListener('click', function (event) {
+                event.preventDefault();
+                copySelectionToClipboard('copyText');
+            });
+            document.getElementById('wr-share').addEventListener('click', function (event) {
+                event.preventDefault();
+                copySelectionToClipboard('shareText');
             });
 
             window.__wrApplyNote = function (note) {
