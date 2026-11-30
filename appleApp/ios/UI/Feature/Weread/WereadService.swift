@@ -3337,17 +3337,18 @@ final class WereadService: @unchecked Sendable {
         // `otherType[0].type` 既可能是 `"epub"`/`"pdf"` 字符串，也可能是
         // 数字 11（PDF）。只按 format 解析会让数字 11 变成 unknown。
         let otherKind = formatKind(format: first?["type"], type: first?["type"])
-        // 当前格式只认 `format` 的明确值（pdf/epub）或 `type == 11`。
-        // `otherType[0].showType` 只说明另一格式可展示，不能反过来覆盖：
-        // diag 样本 `format=pdf type=11 otherType={epub:1}` 曾被判成 epub，
-        // 结果切 PDF 发去 trans/pdfepub 回 404。
-        let current = formatKind(format: info["format"], type: info["type"])
-        // 当前格式不明时不猜，宁可保持原 PDF 标记兜底，也不发错方向的切换请求。
+        // 还原上一版读法：`otherType[0].showType` 为真时，当前格式取
+        // `otherType[0].type`（对齐官方 `actualTreatBookFormatAs`），
+        // 这样有电子书版的书（otherType={epub:1}）按 epub 原生渲染、能正常读，
+        // 不会卡在官方 PDF 页白屏/误标。
+        let showOther = boolValue(first?["showType"]) ?? false
+        var current = formatKind(format: info["format"], type: info["type"])
+        if hasOtherType, showOther, otherKind != .unknown {
+            current = otherKind
+        }
         guard current != .unknown else { return nil }
-        // 没有 `otherType` 的书服务端不提供在线切换入口；有 `otherType` 时
-        // `alternate` 以它声明的 type 为准，拿不到具体格式就不猜。
-        let alternate: WereadBookFormatKind? =
-            hasOtherType && otherKind != .unknown ? otherKind : nil
+        // 有 `otherType` 的书可在线切换到另一格式；目标恒为当前格式的反面。
+        let alternate: WereadBookFormatKind? = hasOtherType ? current.opposite : nil
         return WereadBookFormatInfo(
             current: current,
             alternate: alternate,
