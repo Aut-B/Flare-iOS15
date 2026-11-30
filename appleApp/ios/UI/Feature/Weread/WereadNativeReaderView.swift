@@ -62,8 +62,11 @@ struct WereadNativeReaderView: View {
     @State private var fontSize: CGFloat = WereadFontSize.initial
     @State private var showChapters = false
     @State private var showWeb = false
-    /// 「主页」按钮弹出的轻量发帖面板。面板只是 sheet，不 dismiss 阅读页，
-    /// 也不重建 WebView，所以原书位置和翻章状态都保留。
+    /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
+    /// 不销毁，关掉浮层直接回原书位置（用户 6S 实测切 root tab 会重载，改浮层）。
+    @State private var showHomeOverlay = false
+    /// 旧的轻量发帖面板状态：按钮已不再用它，保留仅为兼容其它入口/if 分支，
+    /// 不参与主页流程。
     @State private var showShareSheet = false
     @State private var shareDraft = ""
     /// 最近一次正文选句只做缓存，不参与视图刷新：拖选择手柄时每 300ms
@@ -552,7 +555,7 @@ struct WereadNativeReaderView: View {
         // 只是文字用两字小号，不额外加颜色盖正文。位置在「下」按钮左侧。
         .overlay(alignment: .bottomTrailing) {
             if !isPDF, !chapters.isEmpty {
-                Button(action: goToFlareHome) {
+                Button(action: { showHomeOverlay = true }) {
                     VStack(spacing: -1) {
                         Image(systemName: "house")
                             .font(.system(size: 10, weight: .semibold))
@@ -749,6 +752,32 @@ struct WereadNativeReaderView: View {
         }
         .sheet(isPresented: $showChapters) {
             chapterList
+        }
+        // 主页以全屏浮层盖在阅读页之上：阅读页不 dismiss、WKWebView 不销毁，
+        // 关掉浮层直接回原书位置、不重载。Router 复用 App 现有导航栈，Home 里
+        // 刷/发/跳详情都走原路径，不自造面板。右上角「返回阅读」关闭浮层。
+        .fullScreenCover(isPresented: $showHomeOverlay) {
+            ZStack(alignment: .topTrailing) {
+                Router { onNavigate in
+                    Route.home.view(
+                        onNavigate: onNavigate,
+                        goBack: { showHomeOverlay = false }
+                    )
+                }
+                Button {
+                    showHomeOverlay = false
+                } label: {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 38, height: 38)
+                        .background(Circle().fill(Color(.secondarySystemBackground)))
+                        .padding(.trailing, 16)
+                        .padding(.top, 8)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("返回阅读")
+            }
         }
         .sheet(isPresented: $showShareSheet) {
             WereadReaderShareSheet(
@@ -1370,19 +1399,6 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
         .background(.ultraThinMaterial)
-    }
-
-    /// 「主页」按钮：切回 App 原生 Home 时间线 tab（复用现有 root 导航/tab）。
-    /// 先落盘阅读进度，再通知 root 切 .home tab，最后 dismiss 阅读页回书架。
-    /// 用户从 Home 点回这本书时，load() 会用已落盘进度 restore，接着读。
-    /// WebView 在切 tab 时会随 fullScreenCover 销毁、重进有短暂加载——守 6S 内存
-    /// 不做 App 级常驻；进度/位置不丢，这是「保住进度继续读」的现实边界。
-    private func goToFlareHome() {
-        isLeavingReader = true
-        persistLocalProgress()
-        Task { await saveProgress() }
-        NotificationCenter.default.post(name: .flareSwitchToHomeTab, object: nil)
-        dismiss()
     }
 
     /// 左下 / 右下的单字翻章按钮：48pt 触控区，44pt 可见圆钮。
