@@ -9,6 +9,9 @@ import NavigationBackport
 
 extension Notification.Name {
     static let tabDoubleTapped = Notification.Name("tabDoubleTapped")
+    /// 微读阅读页「主页」按钮：请求切回 App 原生 Home 时间线 tab。
+    /// object 可带目标 tab key；为 nil 时由 root 自己找 .home 那一栏。
+    static let flareSwitchToHomeTab = Notification.Name("flareSwitchToHomeTab")
 }
 
 @available(iOS 18.0, *)
@@ -107,6 +110,14 @@ struct FlareRoot: View {
             .modifier(TabBarDoubleTapModifier {
                 NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
             })
+            .onReceive(NotificationCenter.default.publisher(for: .flareSwitchToHomeTab)) { _ in
+                // 微读阅读页「主页」按钮：切回 App 原生 Home 时间线 tab。
+                // 复用现有 root tab，不从零写；按 route 找 .home 那一栏的 key，
+                // 不依赖 tab.name 的具体拼写。
+                if let home = items.first(where: { homeTabRoute($0) == .home }) {
+                    selectedTab = homeTabKey(home)
+                }
+            }
             .tabViewStyle(.sidebarAdaptable)
             .background(Color(.systemGroupedBackground))
             .sheet(item: $reloginRoute) { route in
@@ -262,6 +273,12 @@ struct BackportFlareRoot: View {
             .modifier(TabBarDoubleTapModifier {
                 NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
             })
+            .onReceive(NotificationCenter.default.publisher(for: .flareSwitchToHomeTab)) { _ in
+                // 同 FlareRoot：微读阅读页「主页」按钮切回原生 Home tab。
+                if let home = items.first(where: { homeTabRoute($0) == .home }) {
+                    selectedTab = homeTabKey(home)
+                }
+            }
             .background(Color(.systemGroupedBackground))
             .sheet(item: $reloginRoute) { route in
                 NBNavigationStack {

@@ -548,12 +548,12 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
             }
         }
-        // 「主页」是随手发妙句的快捷入口。只留 48pt 命中区，不加底色、
-        // 描边或阴影；和「下」按钮并排放在正文底部预留的翻页栏里，
-        // 不额外盖一层容器挡文字或选区。
+        // 「主页」：切回 App 原生 Home 时间线 tab（用户能刷、能发任何内容），
+        // 不是自定义发帖面板。只留 48pt 命中区，不加底色/描边/阴影，
+        // 和「下」按钮并排放在正文底部翻页栏里，不盖一层容器挡文字或选区。
         .overlay(alignment: .bottomTrailing) {
             if !isPDF, !chapters.isEmpty {
-                Button(action: presentShareSheet) {
+                Button(action: goToFlareHome) {
                     VStack(spacing: 1) {
                         Image(systemName: "house")
                             .font(.system(size: 10, weight: .semibold))
@@ -567,8 +567,8 @@ struct WereadNativeReaderView: View {
                 .buttonStyle(.plain)
                 .padding(.trailing, 72)
                 .padding(.bottom, 12)
-                .accessibilityLabel("主页发帖")
-                .accessibilityHint("打开轻量发帖面板，把当前书名和妙句发到 Flare")
+                .accessibilityLabel("回 Flare 主页")
+                .accessibilityHint("切回 App 首页时间线，可刷可发；返回后继续读这本书")
             }
         }
         .overlay {
@@ -1355,18 +1355,17 @@ struct WereadNativeReaderView: View {
         .background(.ultraThinMaterial)
     }
 
-    /// 「主页」按钮：把当前章的最近选句（没有就退到最近一条划线）
-    /// 预填进轻量发帖面板。书名由面板自己带，发送走 Flare 现有发帖链路。
-    private func presentShareSheet() {
-        let selected = normalizedText(shareSelection.text)
-        if !selected.isEmpty, shareSelection.chapterUid == current?.uid {
-            shareDraft = selected
-        } else if let latest = currentHighlights.last?.text {
-            shareDraft = latest
-        } else {
-            shareDraft = ""
-        }
-        showShareSheet = true
+    /// 「主页」按钮：切回 App 原生 Home 时间线 tab（复用现有 root 导航/tab）。
+    /// 先落盘阅读进度，再通知 root 切 .home tab，最后 dismiss 阅读页回书架。
+    /// 用户从 Home 点回这本书时，load() 会用已落盘进度 restore，接着读。
+    /// WebView 在切 tab 时会随 fullScreenCover 销毁、重进有短暂加载——守 6S 内存
+    /// 不做 App 级常驻；进度/位置不丢，这是「保住进度继续读」的现实边界。
+    private func goToFlareHome() {
+        isLeavingReader = true
+        persistLocalProgress()
+        Task { await saveProgress() }
+        NotificationCenter.default.post(name: .flareSwitchToHomeTab, object: nil)
+        dismiss()
     }
 
     /// 左下 / 右下的单字翻章按钮：48pt 触控区，44pt 可见圆钮。
