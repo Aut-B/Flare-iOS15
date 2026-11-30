@@ -548,20 +548,30 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
             }
         }
-        // 「主页」：切回 App 原生 Home 时间线 tab（用户能刷、能发任何内容），
-        // 不是自定义发帖面板。只留 48pt 命中区，不加底色/描边/阴影，
-        // 和「下」按钮并排放在正文底部翻页栏里，不盖一层容器挡文字或选区。
+        // 「主页」：和「上/下」同一套圆形实底 + 描边风格（house 图标），
+        // 只是文字用两字小号，不额外加颜色盖正文。位置在「下」按钮左侧。
         .overlay(alignment: .bottomTrailing) {
             if !isPDF, !chapters.isEmpty {
                 Button(action: goToFlareHome) {
-                    VStack(spacing: 1) {
+                    VStack(spacing: -1) {
                         Image(systemName: "house")
                             .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(pageTurnInk.opacity(0.62))
                         Text("主页")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .medium, design: .serif))
+                            .foregroundStyle(pageTurnInk)
                     }
-                    .foregroundStyle(pageTurnInk.opacity(0.5))
                     .frame(width: 48, height: 48)
+                    .background(
+                        Circle()
+                            .fill(pageTurnSurface)
+                            .frame(width: 44, height: 44)
+                    )
+                    .overlay(
+                        Circle()
+                            .strokeBorder(pageTurnInk.opacity(0.16), lineWidth: 0.75)
+                            .frame(width: 44, height: 44)
+                    )
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
