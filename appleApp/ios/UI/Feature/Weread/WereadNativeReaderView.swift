@@ -3379,12 +3379,29 @@ struct WereadNativeReaderView: View {
         // 过期 cookie 会让详情接口拿不到格式；先走和首开相同的会话恢复，
         // 再以详情接口为准，避免拿旧缓存直接点出 404。
         await prepareSessionForFormat()
-        guard let verified = await service.bookFormat(
-            bookId: bookId,
-            cookie: store.cookie,
-            forceRefresh: true
-        ) else {
-            formatMessage = "还没拿到官方格式信息，暂时无法切换。请稍后重试。"
+        // 点切换时那一次 /web/book/info 可能因网络抖动/8s 超时失败，
+        // 单次失败就弹「暂时无法切换」是用户报的 bug。加有限重试：
+        // 共 3 次、短退避，仍拿不到才提示，并区分「网络/超时」与「官方无格式」。
+        var verified: WereadBookFormatInfo?
+        for attempt in 0..<3 {
+            if attempt > 0 {
+                try? await Task.sleep(nanoseconds: 600_000_000) // 0.6s
+            }
+            guard !Task.isCancelled else { return }
+            verified = await service.bookFormat(
+                bookId: bookId,
+                cookie: store.cookie,
+                forceRefresh: true
+            )
+            if verified != nil { break }
+        }
+        guard let verified else {
+            WereadService.screenDiag(
+                "book/info book=\(bookId) 切换前拉格式 3 次均失败(cookie空=\(store.cookie.isEmpty))"
+            )
+            formatMessage = store.cookie.isEmpty
+                ? "微信读书登录状态失效，请重新登录后切换格式。"
+                : "暂时连不上微信读书（网络或超时），已重试 3 次仍拿不到官方格式，请联网后重试。"
             return
         }
         formatInfo = verified
