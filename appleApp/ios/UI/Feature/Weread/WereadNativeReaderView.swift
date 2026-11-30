@@ -3533,13 +3533,20 @@ struct WereadNativeReaderView: View {
                 offset: result.chapterOffset
             )
         } catch {
-            // 官方 `/web/trans/pdfepub` 对不支持在线切换的书直接回 404。
-            // 这是「官方没给这本提供可切换格式」的正常结果，不是 App 故障；
-            // 原始错误只进诊断，界面按官方能力给干净提示。
+            // 404 不等于「官方没有该格式」：服务端 book/info 已声明
+            // alternate/canSwitch，说明有另一格式，此时 404 更可能是
+            // /web/trans/pdfepub 路径或参数不被当前官方接受（该接口本就是
+            // 我们自己对接的、并非抓包证实）。给准确判据，不一口咬定不支持。
             WereadService.screenDiag(
-                "trans/pdfepub book=\(bookId) 切换失败: \(error.localizedDescription)"
+                "trans/pdfepub book=\(bookId) to=\(newFormat.rawValue) " +
+                "current=\(verified.current.rawValue) alt=\(verified.alternate?.rawValue ?? "nil") " +
+                "canSwitch=\(verified.canSwitch) 失败: \(error.localizedDescription)"
             )
-            formatMessage = formatSwitchFailureMessage(error, target: newFormat)
+            formatMessage = formatSwitchFailureMessage(
+                error,
+                target: newFormat,
+                info: verified
+            )
         }
     }
 
@@ -3597,15 +3604,20 @@ struct WereadNativeReaderView: View {
 
     private func formatSwitchFailureMessage(
         _ error: Error,
-        target: WereadBookFormatKind
+        target: WereadBookFormatKind,
+        info: WereadBookFormatInfo
     ) -> String {
         let targetName = target == .pdf ? "PDF" : "电子书"
         if let wereadError = error as? WereadError {
             switch wereadError {
             case .http(let code) where code == 404:
-                return target == .epub
-                    ? "这本书官方暂不支持在线切换为电子书。"
-                    : "这本书官方暂不支持在线切换为 PDF。"
+                // 服务端已声明有 alternate 且可切，接口却 404 → 是切换接口
+                // 本身失效/参数不对，不是「这本书没这个格式」。据实说明。
+                if info.canSwitch, info.alternate == target {
+                    return "这本书官方显示有\(targetName)版，但切换接口暂时不可用（404），" +
+                        "已记录诊断；不是这本书没有该格式。"
+                }
+                return "这本书官方没有提供可切换的\(targetName)版。"
             case .notLoggedIn:
                 return "登录状态已过期，请重新登录后再切换格式。"
             default:
