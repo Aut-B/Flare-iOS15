@@ -2217,7 +2217,26 @@ struct WereadNativeReaderView: View {
     @MainActor
     private func shareHighlightAsImage(text: String, note: String, chapterTitle: String) {
         renderHighlightImage(text: text, note: note, chapterTitle: chapterTitle) { image in
-            WereadImageSharePresenter.present(image)
+            // 分享图片 = 复制图片到剪贴板 + 打开发帖编辑页把图片作为「带图草稿」插入。
+            // 不再走系统分享面板，也不自动发布：正文留空由用户自己写主串，
+            // 发不发、发到哪个账号/哪条串的评论区都由用户在编辑页自行决定。
+            // renderHighlightImage 的 completion 不保证主线程，UI/剪贴板操作回到主actor。
+            Task { @MainActor in
+                // 从 confirmationDialog / 笔记面板点击时弹窗还在收，等它收完再
+                // present fullScreenCover，避免被挂在正在 dismiss 的弹窗上吞掉
+                // （6S 收弹窗慢，固定等 0.4s；原系统分享面板也做过同样的等待）。
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                UIPasteboard.general.image = image
+                guard let png = image.pngData() else { return }
+                let prefill = ComposePrefill(
+                    text: "",
+                    cursorPosition: 0,
+                    imageData: png,
+                    fileName: "weread-highlight.png"
+                )
+                showHomeOverlay = true
+                overlayComposeRoute = .composeCrossPost(prefill)
+            }
         }
     }
 
