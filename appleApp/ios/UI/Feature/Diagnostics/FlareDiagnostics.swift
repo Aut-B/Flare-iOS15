@@ -486,6 +486,14 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         }
         var lines = [line]
         lines.append("判读: 一次点击只应产生一条记录；短间隔（<8s）连续失败更可能是账号/会话被风控，而不是客户端重发。")
+        // build165 真机诊断实锤：第一条写操作成功、11.8s 后第二条才失败。
+        // 同样的请求形态首条能被服务端接受，说明失败更可能是服务端短时限频/
+        // 签名轮换，而不是「请求头缺失」。把这条判据写进诊断，避免下次被误读成
+        // 「补头就能修」而反复盲试补头/回退。
+        if successes > 0, failures > 0 {
+            lines.append("重要判据: 本轮有成功也有失败，且用的是同一套请求头/body——首条成功证明请求形态被服务端接受；")
+            lines.append("  后续失败更像服务端短时限频/签名轮换（「操作频繁」），不是请求头/参数缺失。补头能否改善需真机连转多次验证，不预设已修好。")
+        }
 
         let recentFailures = rows.filter { $0.level == "ERR" }.suffix(5)
         if !recentFailures.isEmpty {
@@ -508,7 +516,8 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
     /// - Content-Type: application/x-www-form-urlencoded
     /// - body: id / content / st / mid(=id)；有图另有 picId；可见范围另有 visible
     /// - header: X-Xsrf-Token(=st)、Referer=https://m.weibo.cn/、Cookie(MLOGIN/SUB，脱敏)
-    /// - 未伪造 UA / X-Requested-With / MWeibo-Pwa / Origin：本机无官方证据，不猜值。
+    ///   + 网页端 ajax 标准头 UA / X-Requested-With / MWeibo-Pwa / Origin（build166 补，公开固定值）
+    /// - _s 签名 / from 未编造：本机无算法与官方报文，不猜值。
     /// 需要官方成功报文补齐的字段见返回清单。
     private static func weiboRepostTemplate() -> [String] {
         [
@@ -518,7 +527,8 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             "  Body: id=<原微博id> · content=<转发语> · st=<本机config.st> · mid=<同id>",
             "        [可选] visible=<可见范围> · picId=<图片id>",
             "  Header: X-Xsrf-Token=<同st> · Referer=https://m.weibo.cn/ · Cookie=<脱敏,含MLOGIN/SUB>",
-            "  未发送: User-Agent / X-Requested-With / MWeibo-Pwa / Origin（本机无官方证据，不伪造）",
+            "          + User-Agent=<官方移动UA> · X-Requested-With=XMLHttpRequest · MWeibo-Pwa=1 · Origin=https://m.weibo.cn（build166补）",
+            "  未发送: _s 签名 / from（本机无算法与官方报文，不编造；这是仍缺官方报文的主因）",
             "需官方成功报文逐字段对照（脱敏后发开发者）:",
             "  1) 完整 URL 与 query（endpoint 是否 /api/statuses/repost、有无版本号）",
             "  2) 全部请求头（重点 UA / X-Requested-With / Referer / X-XSRF-TOKEN / MWeibo-Pwa / Origin）",
