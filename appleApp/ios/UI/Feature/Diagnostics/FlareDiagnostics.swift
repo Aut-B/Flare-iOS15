@@ -243,7 +243,9 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         input.xhsFollowing = xhs.following
         input.xhsCookieLength = xhs.cookie.count
         input.xhsUserAgentLength = XhsSigner.desktopUserAgent.count
-        input.xhsError = xhs.errorMessage
+        // 461/风控的真实原因存在 feedFailureMessage，errorMessage 常被兜底流程
+        // 清成 nil（build162 诊断「错误=无」就是这样）。两者都取，别再漏报。
+        input.xhsError = xhs.errorMessage ?? xhs.feedFailureMessage
 
         let instagram = InstagramStore.shared
         let service = InstagramService.shared

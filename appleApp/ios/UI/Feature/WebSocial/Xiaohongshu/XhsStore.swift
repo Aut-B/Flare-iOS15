@@ -42,7 +42,9 @@ final class XhsStore: ObservableObject {
     private var receivedAnything = false
     /// 接口层已经生成的首页失败文案（例如 HTTP 461 的 `restrictionMessage`）。
     /// 网页兜底也拿不到内容时优先显示它，别让通用文案把真实状态盖掉。
-    private var feedFailureMessage: String?
+    /// `private(set)`：诊断快照要读它——真机 build162 诊断显示「错误=无」，
+    /// 就是因为只取了 errorMessage，461 的真实原因全存在这里被漏掉。
+    private(set) var feedFailureMessage: String?
     /// 首页流的翻页游标（`cursor_score`）。有了它翻页就不用靠「滚网页碰运气」。
     private var cursorScore = ""
     /// 每次刷新 +1：晚到的旧请求不许再改列表。
