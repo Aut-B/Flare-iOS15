@@ -488,13 +488,15 @@ internal class VVODataSource(
         // 本次写操作的请求摘要（无敏感值），失败时进诊断 weibo.txt，
         // 供与官方报文逐字段对照：endpoint / method / header 有无 / body 字段。
         val requestDetail = buildString {
+            // 用真实 endpoint 路径，不用函数名——之前把 repost 写成 repostStatus，
+            // 诊断里显示成 api/statuses/repostStatus，误导成「路由错了」。
             val kind = when (composeStatus) {
-                is ComposeStatus.VVOComment -> "replyComment"
-                is ComposeStatus.Reply -> "commentStatus"
-                is ComposeStatus.Quote -> "repostStatus"
-                else -> "updateStatus"
+                is ComposeStatus.VVOComment -> "comments/reply"
+                is ComposeStatus.Reply -> "comments/create"
+                is ComposeStatus.Quote -> "statuses/repost"
+                else -> "statuses/update"
             }
-            append("POST m.weibo.cn/api/statuses/$kind")
+            append("POST m.weibo.cn/api/$kind")
             append(" · header[X-Xsrf-Token=st有,Referer=有,Cookie=有,UA=无,X-Requested-With=无,MWeibo-Pwa=无]")
             append(" · body[id/content/st/mid")
             if (mediaId != null) append("/picId")

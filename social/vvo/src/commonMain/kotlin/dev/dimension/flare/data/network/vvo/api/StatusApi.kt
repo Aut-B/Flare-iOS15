@@ -11,7 +11,16 @@ import dev.dimension.flare.data.network.vvo.model.Comment
 import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.StatusExtend
 import dev.dimension.flare.data.network.vvo.model.VVOResponse
+import dev.dimension.flare.model.vvoHost
 import kotlinx.serialization.json.JsonElement
+
+/// m.weibo.cn 网页端 ajax 的标准头。真机诊断实锤：写操作只带 Cookie/Referer/
+/// X-Xsrf-Token，缺 UA/X-Requested-With/MWeibo-Pwa/Origin；而官方版连续转发
+/// 正常，说明请求形态不一致是「操作频繁」的重要嫌疑。这些是公开固定值/标准头，
+/// 取自 m.weibo.cn 网页端惯例，不是编造的 _s/from 签名。是否真能消除「操作频繁」
+/// 仍需用户连转多次真机验证，不在此宣称已修好。
+internal const val VVO_MOBILE_UA =
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1"
 
 internal interface StatusApi {
     @GET("statuses/extend")
@@ -45,6 +54,11 @@ internal interface StatusApi {
         @Field("visible") visible: String? = null,
         @Field("picId") picId: String? = null,
         @Field("mid") mid: String = id,
+        // m.weibo.cn 网页端 ajax 标准头，真机诊断实锤此前缺失；公开固定值，非签名伪造。
+        @Header("User-Agent") userAgent: String = VVO_MOBILE_UA,
+        @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
+        @Header("MWeibo-Pwa") mweiboPwa: String = "1",
+        @Header("Origin") origin: String = "https://$vvoHost",
     ): VVOResponse<Status>
 
     @POST("api/comments/create")
