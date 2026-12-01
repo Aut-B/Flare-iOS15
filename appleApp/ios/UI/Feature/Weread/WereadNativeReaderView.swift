@@ -558,31 +558,26 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
             }
         }
-        // 「主页」：和「上/下」同一套圆形实底 + 描边风格（house 图标），
-        // 只是文字用两字小号，不额外加颜色盖正文。位置在「下」按钮左侧。
+        // 「主页」：和「上/下」同一套圆形实底 + 描边风格（house 图标）。
+        // 用户要求去掉「主页」二字、只留图标，所以这里只有居中的 house。
         .overlay(alignment: .bottomTrailing) {
             if !isPDF, !chapters.isEmpty {
                 Button(action: { showHomeOverlay = true }) {
-                    VStack(spacing: -1) {
-                        Image(systemName: "house")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(pageTurnInk.opacity(0.62))
-                        Text("主页")
-                            .font(.system(size: 11, weight: .medium, design: .serif))
-                            .foregroundStyle(pageTurnInk)
-                    }
-                    .frame(width: 48, height: 48)
-                    .background(
-                        Circle()
-                            .fill(pageTurnSurface)
-                            .frame(width: 44, height: 44)
-                    )
-                    .overlay(
-                        Circle()
-                            .strokeBorder(pageTurnInk.opacity(0.16), lineWidth: 0.75)
-                            .frame(width: 44, height: 44)
-                    )
-                    .contentShape(Rectangle())
+                    Image(systemName: "house")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(pageTurnInk.opacity(0.82))
+                        .frame(width: 48, height: 48)
+                        .background(
+                            Circle()
+                                .fill(pageTurnSurface)
+                                .frame(width: 44, height: 44)
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(pageTurnInk.opacity(0.16), lineWidth: 0.75)
+                                .frame(width: 44, height: 44)
+                        )
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .padding(.trailing, 72)
@@ -1427,9 +1422,12 @@ struct WereadNativeReaderView: View {
     /// （整条 body modifier 链过长会让 Swift 编译器超时）。
     @ViewBuilder
     private var homeOverlayView: some View {
-        // 「返回阅读」放左上角：Home 自带发帖按钮在右上角，之前两者都堆在
-        // 右上、热区重叠，点发帖老误触退出。左上/右上彻底分开，各自点得中。
-        ZStack(alignment: .topLeading) {
+        // 「返回阅读」放**右上角**、导航栏编辑按钮左侧：左上角要留给
+        // Home 自带的「多账号切换」（navigationBarLeading 头像按钮），
+        // 之前放左上会盖住它、用户点不到多账号。
+        // 用 trailing 76 让胶囊右边缘与编辑按钮左边缘留约 30pt（6S compact
+        // 下右上只有一个编辑按钮，宽约 30pt + 16 边距），横向排开、热区不重叠。
+        ZStack(alignment: .topTrailing) {
             Router { onNavigate in
                 Route.home.view(
                     // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
@@ -1444,6 +1442,8 @@ struct WereadNativeReaderView: View {
                     goBack: { showHomeOverlay = false }
                 )
             }
+            // 只用胶囊自身大小做热区，绝不铺满——铺满会把整屏变成
+            // 「点哪都退出阅读」的误触陷阱。
             Button {
                 showHomeOverlay = false
             } label: {
@@ -1457,11 +1457,11 @@ struct WereadNativeReaderView: View {
                 .padding(.horizontal, 10)
                 .frame(height: 34)
                 .background(Capsule().fill(Color(.secondarySystemBackground)))
-                .padding(.leading, 12)
-                .padding(.top, 8)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("返回阅读")
+            .padding(.trailing, 76)
+            .padding(.top, 8)
         }
         .sheet(item: $overlayComposeRoute) { route in
             overlayComposeView(route)
