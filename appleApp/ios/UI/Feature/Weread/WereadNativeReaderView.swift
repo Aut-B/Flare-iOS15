@@ -1427,7 +1427,9 @@ struct WereadNativeReaderView: View {
     /// （整条 body modifier 链过长会让 Swift 编译器超时）。
     @ViewBuilder
     private var homeOverlayView: some View {
-        ZStack(alignment: .topTrailing) {
+        // 「返回阅读」放左上角：Home 自带发帖按钮在右上角，之前两者都堆在
+        // 右上、热区重叠，点发帖老误触退出。左上/右上彻底分开，各自点得中。
+        ZStack(alignment: .topLeading) {
             Router { onNavigate in
                 Route.home.view(
                     // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
@@ -1445,13 +1447,18 @@ struct WereadNativeReaderView: View {
             Button {
                 showHomeOverlay = false
             } label: {
-                Image(systemName: "book.closed")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 38, height: 38)
-                    .background(Circle().fill(Color(.secondarySystemBackground)))
-                    .padding(.trailing, 16)
-                    .padding(.top, 8)
+                HStack(spacing: 4) {
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("阅读")
+                        .font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(Capsule().fill(Color(.secondarySystemBackground)))
+                .padding(.leading, 12)
+                .padding(.top, 8)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("返回阅读")
