@@ -485,6 +485,22 @@ internal class VVODataSource(
         // 微博很多失败是 HTTP 200 + `{"ok":0,"msg":"转发频繁/操作频繁/非法请求"}`。
         // 以前完全不看返回体，服务端拒绝也被当成成功，用户看到「已转发」其实没发出去。
         // 这里统一检查 ok/http_code/msg，把真实原因抛出去。
+        // 本次写操作的请求摘要（无敏感值），失败时进诊断 weibo.txt，
+        // 供与官方报文逐字段对照：endpoint / method / header 有无 / body 字段。
+        val requestDetail = buildString {
+            val kind = when (composeStatus) {
+                is ComposeStatus.VVOComment -> "replyComment"
+                is ComposeStatus.Reply -> "commentStatus"
+                is ComposeStatus.Quote -> "repostStatus"
+                else -> "updateStatus"
+            }
+            append("POST m.weibo.cn/api/statuses/$kind")
+            append(" · header[X-Xsrf-Token=st有,Referer=有,Cookie=有,UA=无,X-Requested-With=无,MWeibo-Pwa=无]")
+            append(" · body[id/content/st/mid")
+            if (mediaId != null) append("/picId")
+            if (visible != null) append("/visible")
+            append("]")
+        }
         val response: VVOResponse<*> =
             if (composeStatus is ComposeStatus.VVOComment) {
                 service.replyComment(
@@ -519,7 +535,7 @@ internal class VVODataSource(
                     picId = mediaId,
                 )
             }
-        response.requireOk()
+        response.requireOk(requestDetail)
     }
 
     override fun composeConfig(type: ComposeType): ComposeConfig =
@@ -702,14 +718,20 @@ internal class VVODataSource(
  * 失败被当成成功——用户看到「已转发」，实际一条都没发出去。
  * 这里把 `http_code != 200` 与 `ok == 0` 都当作失败，并把 `msg` 带给用户。
  */
-internal fun VVOResponse<*>.requireOk() {
+internal fun VVOResponse<*>.requireOk(requestDetail: String = "") {
+    // 真机诊断实锤：微博“操作频繁”是 HTTP 200 + {"ok":0,"msg":"操作频繁"}，
+    // 不是 HTTP 层错误。失败时把 http_code / ok / 服务端原文 / 本次请求摘要
+    // 全部带进异常 message —— SwiftInAppNotification.onError(.compose) 会把
+    // message 写进 weibo.txt 诊断，用户导出即可逐字段对照官方报文。
+    // st / cookie 一律不写，只记字段有无。
+    val suffix = if (requestDetail.isEmpty()) "" else " | 请求: $requestDetail"
     val http = httpCode
     if (http != null && http != 200L) {
         val reason = msg?.takeIf { it.isNotBlank() }?.let { "：$it" } ?: ""
-        throw Exception("微博接口返回 HTTP $http$reason")
+        throw Exception("微博接口返回 HTTP $http$reason$suffix")
     }
     if (ok != null && ok == 0L) {
         val reason = msg?.takeIf { it.isNotBlank() } ?: "请求被微博拒绝（ok=0）"
-        throw Exception("微博接口失败：$reason")
+        throw Exception("微博接口失败：$reason | http_code=$http ok=$ok$suffix")
     }
 }
