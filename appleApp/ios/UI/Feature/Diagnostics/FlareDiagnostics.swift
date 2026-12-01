@@ -492,7 +492,38 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
                 lines.append("  [\(formatter.string(from: event.ts))] \(Redaction.diskSafe(level: event.level, detail: event.detail))")
             }
         }
+        // 本机没有官方微博网页/JS 可解包，无法像 PDF 那样拿到官方实锤；这里给出
+        // 客户端当前实际发出的转发请求构造（源码事实，非真机抓包），供用户抓一份
+        // 官方成功报文后逐字段对照。敏感值全部脱敏，st/正文不写盘。
+        lines.append(contentsOf: Self.weiboRepostTemplate())
         return lines
+    }
+
+    /// 客户端当前转发请求模板（源码事实，非抓包证据）。
+    ///
+    /// 来自 social/vvo 的 StatusApi.repostStatus 与 VVOHeaderPlugin：
+    /// - POST https://m.weibo.cn/api/statuses/repost
+    /// - Content-Type: application/x-www-form-urlencoded
+    /// - body: id / content / st / mid(=id)；有图另有 picId；可见范围另有 visible
+    /// - header: X-Xsrf-Token(=st)、Referer=https://m.weibo.cn/、Cookie(MLOGIN/SUB，脱敏)
+    /// - 未伪造 UA / X-Requested-With / MWeibo-Pwa / Origin：本机无官方证据，不猜值。
+    /// 需要官方成功报文补齐的字段见返回清单。
+    private static func weiboRepostTemplate() -> [String] {
+        [
+            "客户端转发请求构造（源码事实，非抓包；敏感值已脱敏）:",
+            "  POST https://m.weibo.cn/api/statuses/repost",
+            "  Content-Type: application/x-www-form-urlencoded",
+            "  Body: id=<原微博id> · content=<转发语> · st=<本机config.st> · mid=<同id>",
+            "        [可选] visible=<可见范围> · picId=<图片id>",
+            "  Header: X-Xsrf-Token=<同st> · Referer=https://m.weibo.cn/ · Cookie=<脱敏,含MLOGIN/SUB>",
+            "  未发送: User-Agent / X-Requested-With / MWeibo-Pwa / Origin（本机无官方证据，不伪造）",
+            "需官方成功报文逐字段对照（脱敏后发开发者）:",
+            "  1) 完整 URL 与 query（endpoint 是否 /api/statuses/repost、有无版本号）",
+            "  2) 全部请求头（重点 UA / X-Requested-With / Referer / X-XSRF-TOKEN / MWeibo-Pwa / Origin）",
+            "  3) body 全字段（重点 _s 签名、from、st、id、mid、content，及有无其它参数）",
+            "  4) 成功与「操作频繁」失败各一份，含时间先后（判断是风控还是签名/参数差异）",
+            "抓包提示: 用 Charles/Stream 等抓官方微博 App 或原版 Flare 转发同一条，cookie/token 可打码。",
+        ]
     }
 
     /// 单模块明细，供 zip 内的 weread.txt / xhs.txt 等使用。
