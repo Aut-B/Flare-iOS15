@@ -2953,6 +2953,17 @@ final class WereadService: @unchecked Sendable {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        // 官方阅读器 JS（reader_12.d3332db2.js 的 SWITCH_DYNAMIC_BOOK_FORMAT）
+        // 证实接口路径与 {cbid,transFormat,uid,offset} 参数完全一致；差别在
+        // 官方走统一 request() 封装、会带全套 ajax 头。补上公开标准头，
+        // 缺 XSRF/XHR 标识时服务端可能把请求挡回 404（不是「书不支持」）。
+        // 这些是固定值/取自本机 cookie，不是编造的签名参数。
+        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+        if let xsrf = cookieValue(named: "XSRF-TOKEN", in: cookie) ?? cookieValue(named: "wr_xsrf", in: cookie) {
+            request.setValue(xsrf, forHTTPHeaderField: "X-Xsrf-Token")
+        }
+        request.setValue("\(base)/", forHTTPHeaderField: "Referer")
+        request.setValue(base, forHTTPHeaderField: "Origin")
         let payload: [String: Any] = [
             "cbid": bookId,
             "transFormat": transFormat,
@@ -2960,6 +2971,10 @@ final class WereadService: @unchecked Sendable {
             "offset": max(offset, 0),
         ]
         request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        Self.screenDiag(
+            "trans/pdfepub 请求 book=\(bookId) cbid=\(bookId) to=\(transFormat) " +
+            "uid=\(chapterUid) offset=\(max(offset, 0)) xsrf=\(request.value(forHTTPHeaderField: "X-Xsrf-Token") == nil ? "无" : "有")"
+        )
 
         let data = try await send(request)
         let json = try parseObject(data)
