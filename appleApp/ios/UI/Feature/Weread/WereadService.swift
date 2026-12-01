@@ -2949,34 +2949,69 @@ final class WereadService: @unchecked Sendable {
         else {
             throw WereadError.server("切换参数不完整")
         }
-        var request = URLRequest(url: URL(string: "\(base)/web/trans/pdfepub")!)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
         // 官方阅读器 JS（reader_12.d3332db2.js 的 SWITCH_DYNAMIC_BOOK_FORMAT）
-        // 证实接口路径与 {cbid,transFormat,uid,offset} 参数完全一致；差别在
-        // 官方走统一 request() 封装、会带全套 ajax 头。补上公开标准头，
-        // 缺 XSRF/XHR 标识时服务端可能把请求挡回 404（不是「书不支持」）。
-        // 这些是固定值/取自本机 cookie，不是编造的签名参数。
-        request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-        if let xsrf = cookieValue(named: "XSRF-TOKEN", in: cookie) ?? cookieValue(named: "wr_xsrf", in: cookie) {
-            request.setValue(xsrf, forHTTPHeaderField: "X-Xsrf-Token")
-        }
-        request.setValue("\(base)/", forHTTPHeaderField: "Referer")
-        request.setValue(base, forHTTPHeaderField: "Origin")
+        // 证实接口路径与 {cbid,transFormat,uid,offset} 参数完全一致，且走统一
+        // request() 封装。真机诊断实锤：只发 JSON body 时 POST /web/trans/pdfepub
+        // 回 404 HTML（网关层），而同一站点其它 POST /web/book/* 都 200。
+        // 说明编码/方法没对上官方封装，不是「书不支持」。这里按官方网页 ajax
+        // 常见形态依次尝试 form-urlencoded / JSON，任一 200 即采用；每次状态
+        // 码都记进诊断，失败时能一眼看出哪种编码被接受。
         let payload: [String: Any] = [
             "cbid": bookId,
             "transFormat": transFormat,
             "uid": chapterUid,
             "offset": max(offset, 0),
         ]
-        request.httpBody = try JSONSerialization.data(withJSONObject: payload)
+        let xsrf = cookieValue(named: "XSRF-TOKEN", in: cookie)
+            ?? cookieValue(named: "wr_xsrf", in: cookie)
         Self.screenDiag(
             "trans/pdfepub 请求 book=\(bookId) cbid=\(bookId) to=\(transFormat) " +
-            "uid=\(chapterUid) offset=\(max(offset, 0)) xsrf=\(request.value(forHTTPHeaderField: "X-Xsrf-Token") == nil ? "无" : "有")"
+            "uid=\(chapterUid) offset=\(max(offset, 0)) " +
+            "xsrf=\(xsrf == nil ? "无(cookie内无XSRF-TOKEN/wr_xsrf)" : "有") " +
+            "cookieLen=\(cookie.count)"
         )
 
-        let data = try await send(request)
+        var data: Data?
+        var lastStatus = -1
+        let variants: [(String, String)] = [
+            ("form", "application/x-www-form-urlencoded"),
+            ("json", "application/json"),
+        ]
+        for (kind, contentType) in variants {
+            var request = URLRequest(url: URL(string: "\(base)/web/trans/pdfepub")!)
+            request.httpMethod = "POST"
+            request.setValue(contentType, forHTTPHeaderField: "Content-Type")
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+            request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
+            if let xsrf = xsrf { request.setValue(xsrf, forHTTPHeaderField: "X-Xsrf-Token") }
+            request.setValue("\(base)/", forHTTPHeaderField: "Referer")
+            request.setValue(base, forHTTPHeaderField: "Origin")
+            if kind == "form" {
+                let pairs = ["cbid": bookId, "transFormat": transFormat,
+                             "uid": "\(chapterUid)", "offset": "\(max(offset, 0))"]
+                request.httpBody = pairs.map { key, value in
+                    "\(key)=\(value.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? value)"
+                }.joined(separator: "&").data(using: .utf8)
+            } else {
+                request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+            }
+            do {
+                let (body, status) = try await sendWithStatus(request)
+                data = body
+                lastStatus = status
+                Self.screenDiag("trans/pdfepub \(kind) 编码 → \(status) · \(body.count)B")
+                break
+            } catch {
+                // sendWithStatus 已把状态码写进诊断；HTTP 404/业务错时换下一种编码。
+                if let wereadErr = error as? WereadError,
+                   case .http(let code) = wereadErr { lastStatus = code }
+                Self.screenDiag("trans/pdfepub \(kind) 编码失败: \(error.localizedDescription)")
+                continue
+            }
+        }
+        guard let data else {
+            throw WereadError.server("转换接口两种编码均失败（最后 HTTP \(lastStatus)）")
+        }
         let json = try parseObject(data)
         try checkError(json)
         let container = json["data"] as? [String: Any] ?? json
@@ -3358,7 +3393,13 @@ final class WereadService: @unchecked Sendable {
         // 不会卡在官方 PDF 页白屏/误标。
         let showOther = boolValue(first?["showType"]) ?? false
         var current = formatKind(format: info["format"], type: info["type"])
-        if hasOtherType, showOther, otherKind != .unknown {
+        // 明确值优先：raw format=pdf / type=11 已经是服务端给的当前格式，
+        // 不能被 otherType[0].showType 反向覆盖。真机诊断实锤：导入 PDF 书
+        // 原文 format=pdf type=11 otherType={epub:1}，旧逻辑在这里把 current
+        // 覆盖成 epub，导致 PDF 阅读器误显示「切换为 PDF」、发出 to=pdf，
+        // 而接口 /web/trans/pdfepub 按 pdf→epub 语义拒回 404。
+        // 与 isPDFBookInfo 同一规则：只有当前格式不明时才用 showType 兜底。
+        if current == .unknown, hasOtherType, showOther, otherKind != .unknown {
             current = otherKind
         }
         guard current != .unknown else { return nil }
