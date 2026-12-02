@@ -866,12 +866,12 @@ struct WereadNativeReaderView: View {
                 // 前已经收起；必须重新呈现，否则底层会永久停在“正在打开”。
                 guard isPDF, !showWeb else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    guard isPDF, !showWeb,
-                          pendingPDFNoteJump == nil,
-                          pendingEdit == nil
-                    else {
-                        return
-                    }
+                    // 拆成简单语句，避免把多个条件塞进一个 guard 让编译器
+                    // 在这个本就很长的 body 里 type-check 超时。
+                    guard isPDF else { return }
+                    guard !showWeb else { return }
+                    guard pendingPDFNoteJump == nil else { return }
+                    guard pendingEdit == nil else { return }
                     showWeb = true
                 }
                 return
@@ -2416,10 +2416,12 @@ struct WereadNativeReaderView: View {
         var text = AttributedString(hit.snippet)
         let ns = hit.snippet as NSString
         let location = max(0, min(hit.range.location, ns.length - hit.range.length))
-        if let start = text.index(text.startIndex, offsetBy: location, limitedBy: text.endIndex),
-           let end = text.index(start, offsetBy: hit.range.length, limitedBy: text.endIndex) {
+        // iOS 15 的 AttributedString.Index 用 utf16Offset 构造，不用
+        // String.Index 那套 offsetBy（签名不同、会编译失败）。
+        let start = AttributedString.Index(utf16Offset: location, in: text)
+        let end = AttributedString.Index(utf16Offset: location + hit.range.length, in: text)
+        if start < end, end <= text.endIndex {
             text[start..<end].foregroundColor = .accentColor
-            text[start..<end].font = .body.bold()
         }
         return text
     }
