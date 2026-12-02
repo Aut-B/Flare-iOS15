@@ -36,6 +36,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
+import io.ktor.http.encodedPath
 import io.ktor.http.URLBuilder
 import io.ktor.http.URLProtocol
 import io.ktor.http.takeFrom
@@ -551,29 +552,30 @@ private class VVOHeaderConfig {
  * 诊断读它，才能核对补头是否真的在线上请求里。
  */
 internal object VVOWriteRequestSnapshot {
-    private val lock = Any()
+    // commonMain 不能用 JVM 的 synchronized；这里只是诊断快照（非关键数据），
+    // 普通 var 在 Kotlin/Native 新内存模型下可跨线程访问，最坏情况只是快照
+    // 偶尔滞后一次，不影响转发逻辑本身。
     private var text: String = ""
     private var lastStHash: Int = 0
     private var hasLast: Boolean = false
 
     fun update(value: String) {
-        synchronized(lock) { text = value }
+        text = value
     }
 
-    fun read(): String = synchronized(lock) { text }
+    fun read(): String = text
 
     /**
      * 本次 st 与上一次写操作相比是否变了。只存哈希、不存 st 本身，
      * 用来判断「第二条失败」是不是因为一次性 token 被首条消费后仍复用。
      */
-    fun stChanged(st: String): Boolean =
-        synchronized(lock) {
-            val hash = st.hashCode()
-            val changed = !hasLast || hash != lastStHash
-            lastStHash = hash
-            hasLast = true
-            changed
-        }
+    fun stChanged(st: String): Boolean {
+        val hash = st.hashCode()
+        val changed = !hasLast || hash != lastStHash
+        lastStHash = hash
+        hasLast = true
+        return changed
+    }
 }
 
 private val VVOHeaderPlugin =
