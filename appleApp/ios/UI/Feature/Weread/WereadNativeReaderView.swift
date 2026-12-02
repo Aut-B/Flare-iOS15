@@ -65,12 +65,22 @@ struct WereadNativeReaderView: View {
     /// 自动翻页/自动阅读：驱动器 + 面板开关 + 阅读背景。
     @StateObject private var autoPager = WereadAutoPager()
     @State private var showAutoPager = false
+    /// 阅读背景：默认跟随系统主题；用户手动选过就锁定、尊重其选择。
     @State private var readerBackground: WereadReaderBackground = .paper
+    @State private var readerBackgroundLocked = false
     /// 阅读进度面板：本地时长累计 + 面板/明细开关 + 滑条拖动中的临时值。
     @StateObject private var readingClock = WereadReadingClock()
     @State private var showProgressPanel = false
     @State private var showReadingDetail = false
     @State private var progressDragValue: Double?
+    /// 搜索本书：按章搜（不整本载入内存），结果含章节+命中片段。
+    @State private var showBookSearch = false
+    @State private var bookSearchText = ""
+    @State private var bookSearchResults: [WereadBookSearchHit] = []
+    @State private var bookSearching = false
+    @State private var bookSearchDone = false
+    /// 字体族：按书记住；默认系统字体。
+    @State private var readerFont: WereadReaderFont = .system
     @State private var showChapters = false
     @State private var showWeb = false
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
@@ -615,6 +625,12 @@ struct WereadNativeReaderView: View {
         }
         .onAppear {
             readingClock.start(bookId: target.book.id)
+            applyInitialReaderBackground()
+            restoreReaderFont()
+        }
+        .onChange(of: colorScheme) { _ in
+            // 系统切深/浅色时，只有用户没手动锁定背景才跟着切。
+            if !readerBackgroundLocked { readerBackground = Self.systemBackground(colorScheme) }
         }
         .onChange(of: autoPager.reachedEndToken) { _ in
             handleAutoPagerReachedEnd()
@@ -811,6 +827,9 @@ struct WereadNativeReaderView: View {
         }
         .sheet(isPresented: $showChapters) {
             chapterList
+        }
+        .sheet(isPresented: $showBookSearch) {
+            bookSearchSheet
         }
         // 主页以全屏浮层盖在阅读页之上：阅读页不 dismiss、WKWebView 不销毁，
         // 关掉浮层直接回原书位置、不重载。Router 复用 App 现有导航栈，Home 里
@@ -1058,6 +1077,7 @@ struct WereadNativeReaderView: View {
             translationVisible: translationVisible,
             autoPager: autoPager,
             readerBackground: readerBackground,
+            readerFont: readerFont,
             highlights: currentHighlights,
             deletions: currentHighlightDeletions,
             onHighlight: { item in
@@ -1241,6 +1261,10 @@ struct WereadNativeReaderView: View {
                 UIPasteboard.general.string = text
                 showCopyNotice("已复制，去主页粘贴分享", offerHome: true)
             },
+            onInfo: { message in
+                guard token == self.loadToken else { return }
+                showCopyNotice(message, offerHome: false)
+            },
             noteReply: reply,
             onNoteRequest: { text in
                 // 浮层已经开着时忽略重复请求，避免 JS 的待处理选区被覆盖。
@@ -1406,6 +1430,12 @@ struct WereadNativeReaderView: View {
                     } label: {
                         Label("笔记（\(cloudNoteEntries.count)）", systemImage: "text.quote")
                     }
+                    // 搜索本书：全书内搜关键词，列章节+片段，点击跳转。
+                    Button {
+                        showBookSearch = true
+                    } label: {
+                        Label("搜索本书", systemImage: "magnifyingglass")
+                    }
                     // 自动翻页/自动阅读：照官方底部浮层（速度档/翻页方式/划线导读）。
                     Button {
                         showAutoPager = true
@@ -1416,7 +1446,7 @@ struct WereadNativeReaderView: View {
                     Menu {
                         ForEach(WereadReaderBackground.allCases, id: \.rawValue) { item in
                             Button {
-                                readerBackground = item
+                                selectReaderBackground(item)
                             } label: {
                                 Label(
                                     item.title + (readerBackground == item ? " ✓" : ""),
@@ -1426,6 +1456,21 @@ struct WereadNativeReaderView: View {
                         }
                     } label: {
                         Label("阅读背景（\(readerBackground.title)）", systemImage: "paintpalette")
+                    }
+                    // 字体族：只切字体，不动字号/行距；按书记住。
+                    Menu {
+                        ForEach(WereadReaderFont.allCases, id: \.rawValue) { font in
+                            Button {
+                                selectReaderFont(font)
+                            } label: {
+                                Label(
+                                    font.title + (readerFont == font ? " ✓" : ""),
+                                    systemImage: "textformat"
+                                )
+                            }
+                        }
+                    } label: {
+                        Label("字体（\(readerFont.title)）", systemImage: "textformat")
                     }
                     // 轻量书签：会话内记住/回到一个位置，解决「没书签不知道看到哪」。
                     Button {
@@ -1778,6 +1823,138 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
         .transition(.move(edge: .bottom))
+    }
+
+    // MARK: - 搜索本书
+
+    /// 一条搜索命中：章节 + 命中附近的原文片段（关键词位置用于高亮）。
+    private struct WereadBookSearchHit: Identifiable {
+        let chapterUid: Int
+        let chapterIndex: Int
+        let chapterTitle: String
+        let snippet: String
+        let range: NSRange
+        var id: String { "\(chapterUid)-\(range.location)" }
+    }
+
+    /// 从章节 HTML 里剥出可读纯文本（只保留 wr-content 里的正文）。
+    private static func plainText(from html: String) -> String {
+        guard let start = html.range(of: "<div id=\"wr-content\">"),
+              let end = html.range(of: "</div>", range: start.upperBound..<html.endIndex)
+        else { return "" }
+        var body = String(html[start.upperBound..<end.lowerBound])
+        // 换块级标签为换行，剥掉其余标签，解最常见实体。
+        body = body.replacingOccurrences(of: "<br\\s*/?>", with: "\n", options: .regularExpression)
+        body = body.replacingOccurrences(of: "</(p|div|h[1-6]|li)>", with: "\n", options: .regularExpression)
+        body = body.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+        body = body.replacingOccurrences(of: "&nbsp;", with: " ")
+        body = body.replacingOccurrences(of: "&amp;", with: "&")
+        body = body.replacingOccurrences(of: "&lt;", with: "<")
+        body = body.replacingOccurrences(of: "&gt;", with: ">")
+        body = body.replacingOccurrences(of: "&quot;", with: "\"")
+        return body
+    }
+
+    /// 全书搜索：逐章取正文（用已有缓存优先），命中就记片段；最多取 20 章，
+    /// 避免一次把整本书正文读进内存（6S 硬约束）。搜到指定条数即停。
+    private func searchBook(keyword: String) async {
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            bookSearchResults = []
+            bookSearchDone = false
+            return
+        }
+        bookSearching = true
+        bookSearchDone = false
+        bookSearchResults = []
+        let needle = trimmed as NSString
+        var hits: [WereadBookSearchHit] = []
+        let maxChapters = min(chapters.count, 20)
+        for position in 0..<maxChapters {
+            if Task.isCancelled { break }
+            let chapter = chapters[position]
+            // 缓存里有正文就直接用，没有才取这一章；不整本预取。
+            let raw: String
+            if let cached = cache[chapter.uid] {
+                raw = cached
+            } else if let content = try? await store.content(bookId: target.book.id, chapterUid: chapter.uid) {
+                raw = WereadReaderHTML.wrap(content, dark: colorScheme == .dark)
+                rememberInCache(chapter.uid, raw)
+            } else {
+                continue
+            }
+            let plain = Self.plainText(from: raw) as NSString
+            var searchStart = 0
+            while searchStart + needle.length <= plain.length {
+                let found = plain.range(of: trimmed, options: [.caseInsensitive], range: NSRange(location: searchStart, length: plain.length - searchStart))
+                if found.location == NSNotFound { break }
+                let contextStart = max(0, found.location - 24)
+                let contextLen = min(plain.length - contextStart, needle.length + 48)
+                let snippet = plain.substring(with: NSRange(location: contextStart, length: contextLen))
+                hits.append(WereadBookSearchHit(
+                    chapterUid: chapter.uid,
+                    chapterIndex: chapter.index,
+                    chapterTitle: chapter.title,
+                    snippet: snippet,
+                    range: NSRange(location: found.location - contextStart, length: needle.length)
+                ))
+                searchStart = found.location + needle.length
+                if hits.count >= 40 { break }
+            }
+            if hits.count >= 40 { break }
+        }
+        bookSearchResults = hits
+        bookSearching = false
+        bookSearchDone = true
+    }
+
+    // MARK: - 阅读背景（默认跟随系统）
+
+    private static let backgroundKey = "weread.readerBackground"
+    private static let backgroundLockedKey = "weread.readerBackgroundLocked"
+
+    /// 系统外观 → 默认背景：深色=夜间，浅色=纸白。只映射这两种，
+    /// 米黄/护眼绿是用户主动选的，系统不会替他选。
+    private static func systemBackground(_ scheme: ColorScheme) -> WereadReaderBackground {
+        scheme == .dark ? .night : .paper
+    }
+
+    /// 进书时：读用户是否手动锁定过。锁定→尊重其选择；没锁→按当前系统主题。
+    /// 只动背景这一个设置，字号/行距/翻页等一概不碰。
+    private func applyInitialReaderBackground() {
+        let defaults = UserDefaults.standard
+        let locked = defaults.bool(forKey: Self.backgroundLockedKey)
+        readerBackgroundLocked = locked
+        if locked,
+           let raw = defaults.object(forKey: Self.backgroundKey) as? Int,
+           let saved = WereadReaderBackground(rawValue: raw)
+        {
+            readerBackground = saved
+        } else {
+            readerBackground = Self.systemBackground(colorScheme)
+        }
+    }
+
+    /// 用户手动选背景：记下来并锁定，之后系统切主题也不再覆盖。
+    private func selectReaderBackground(_ value: WereadReaderBackground) {
+        readerBackground = value
+        readerBackgroundLocked = true
+        UserDefaults.standard.set(value.rawValue, forKey: Self.backgroundKey)
+        UserDefaults.standard.set(true, forKey: Self.backgroundLockedKey)
+    }
+
+    // MARK: - 字体族（按书记住）
+
+    private func readerFontKey(_ bookId: String) -> String { "weread.readerFont.\(bookId)" }
+
+    private func restoreReaderFont() {
+        let raw = UserDefaults.standard.integer(forKey: readerFontKey(target.book.id))
+        readerFont = WereadReaderFont(rawValue: raw) ?? .system
+    }
+
+    private func selectReaderFont(_ value: WereadReaderFont) {
+        readerFont = value
+        UserDefaults.standard.set(value.rawValue, forKey: readerFontKey(target.book.id))
     }
 
     // MARK: - 阅读进度
@@ -2161,6 +2338,90 @@ struct WereadNativeReaderView: View {
             }
         }
         .padding(30)
+    }
+
+    /// 搜索本书 sheet：输入关键词搜索（按章取正文），列章节+命中片段，点击跳转。
+    private var bookSearchSheet: some View {
+        NavigationView {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("搜索本书内容", text: $bookSearchText)
+                        .textFieldStyle(.plain)
+                        .onSubmit { Task { await searchBook(keyword: bookSearchText) } }
+                    if !bookSearchText.isEmpty {
+                        Button {
+                            bookSearchText = ""
+                            bookSearchResults = []
+                            bookSearchDone = false
+                        } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button("搜索") { Task { await searchBook(keyword: bookSearchText) } }
+                        .disabled(bookSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bookSearching)
+                }
+                .padding(12)
+
+                if bookSearching {
+                    VStack(spacing: 10) {
+                        ProgressView()
+                        Text("正在逐章搜索…").font(.footnote).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if bookSearchDone, bookSearchResults.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").font(.system(size: 28)).foregroundStyle(.tertiary)
+                        Text("没有找到「\(bookSearchText)」").font(.subheadline)
+                        Text("换个关键词试试；只搜索已下载/可读的章节（前 20 章）")
+                            .font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding()
+                } else {
+                    List(bookSearchResults) { hit in
+                        Button {
+                            showBookSearch = false
+                            Task { await open(hit.chapterIndex) }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(hit.chapterTitle.isEmpty ? "第 \(hit.chapterIndex + 1) 章" : hit.chapterTitle)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(.secondary)
+                                Text(highlightedSnippet(hit))
+                                    .font(.system(size: 14))
+                                    .lineLimit(3)
+                            }
+                            .padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("搜索本书")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showBookSearch = false }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
+    }
+
+    /// 把命中片段里的关键词高亮（用 AttributedString，纯文本范围，轻量）。
+    private func highlightedSnippet(_ hit: WereadBookSearchHit) -> AttributedString {
+        var text = AttributedString(hit.snippet)
+        let ns = hit.snippet as NSString
+        let location = max(0, min(hit.range.location, ns.length - hit.range.length))
+        if let start = text.index(text.startIndex, offsetBy: location, limitedBy: text.endIndex),
+           let end = text.index(start, offsetBy: hit.range.length, limitedBy: text.endIndex) {
+            text[start..<end].foregroundColor = .accentColor
+            text[start..<end].font = .body.bold()
+        }
+        return text
     }
 
     private var chapterList: some View {
@@ -6522,6 +6783,30 @@ final class WereadAutoPager: ObservableObject {
 
 /// 阅读背景：只切页面 `--wr-bg` / `--wr-fg` 两个 CSS 变量，浏览器只重绘背景，
 /// 不重排正文（比换主题 class 更轻）。
+/// 阅读字体族：等图三截图对齐具体列表，先做这几种常见字体。
+enum WereadReaderFont: Int, CaseIterable {
+    case system = 0
+    case serif = 1   // 宋体
+    case sans = 2    // 黑体
+
+    var title: String {
+        switch self {
+        case .system: return "系统"
+        case .serif: return "宋体"
+        case .sans: return "黑体"
+        }
+    }
+
+    /// CSS font-family 值。系统用 Apple 系统字体栈；宋体/黑体用对应中文字体。
+    var css: String {
+        switch self {
+        case .system: return "-apple-system, BlinkMacSystemFont, \"PingFang SC\", sans-serif"
+        case .serif: return "\"Songti SC\", \"STSong\", \"SimSun\", serif"
+        case .sans: return "\"Heiti SC\", \"STHeiti\", \"PingFang SC\", sans-serif"
+        }
+    }
+}
+
 enum WereadReaderBackground: Int, CaseIterable {
     case paper = 0
     case sepia = 1
@@ -6562,6 +6847,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let autoPager: WereadAutoPager
     /// 阅读背景：只切 --wr-bg / --wr-fg，不重排正文。
     let readerBackground: WereadReaderBackground
+    /// 字体族：只切 --wr-font-family，不改字号/行距。
+    let readerFont: WereadReaderFont
     let highlights: [WereadHighlight]
     /// 已本地移除、等待云端确认的删除签名；恢复时只拆这些旧 mark。
     let deletions: [WereadHighlightRestoreDeletion]
@@ -6585,6 +6872,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
     /// 选区菜单「拷贝」「分享」：Swift 只写系统剪贴板，不自动发布。
     let onCopyText: (String) -> Void
     let onShareText: (String) -> Void
+    /// 选区工具条里「翻译 / 听当前」的明确说明（Flare 暂无对应能力）。
+    let onInfo: (String) -> Void
     let noteReply: WereadNoteReply?
     let onNoteRequest: (String) -> Void
     let onNoteReplyApplied: () -> Void
@@ -6641,6 +6930,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
         context.coordinator.applyTranslation(translationVisible, in: webView)
         context.coordinator.applyTheme(isDark, in: webView)
         context.coordinator.applyReaderBackground(readerBackground, in: webView)
+        context.coordinator.applyReaderFont(readerFont, in: webView)
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -6661,6 +6951,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
         private var lastDark: Bool?
         /// 上次应用的阅读背景；页面重载后置空以便重新注入。
         private var lastReaderBackground: WereadReaderBackground?
+        /// 上次应用的字体族；页面重载后置空。
+        private var lastReaderFont: WereadReaderFont?
         private var loaded = false
         /// 页面还没 ready 时收到的滚动请求，等 `markReady` 再补执行。
         private var pendingScroll: WereadScrollTarget?
@@ -6679,6 +6971,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
             lastTranslationVisible = nil
             lastDark = nil
             lastReaderBackground = nil
+            lastReaderFont = nil
             loaded = false
             pendingScroll = nil
             scrollRetries = 0
@@ -6987,6 +7280,25 @@ private struct WereadChapterWebView: UIViewRepresentable {
             }
         }
 
+        /// 字体族：只改 body 的 font-family，不改字号/行距（浏览器只重排文本）。
+        func applyReaderFont(_ font: WereadReaderFont, in webView: WKWebView) {
+            guard loaded else { return }
+            guard lastReaderFont != font else { return }
+            lastReaderFont = font
+            let css = font.css.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            webView.evaluateJavaScript(
+                "document.documentElement.style.setProperty('--wr-font-family', \"\(css)\");" +
+                    "document.body && (document.body.style.fontFamily = \"\(css)\");"
+            ) { _, error in
+                guard let error = error else { return }
+                self.lastReaderFont = nil
+                Self.log.error(
+                    "weread apply font failed: \(String(describing: error), privacy: .public)"
+                )
+            }
+        }
+
         func userContentController(
             _ userContentController: WKUserContentController,
             didReceive message: WKScriptMessage
@@ -7066,6 +7378,17 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 guard !text.isEmpty else { return }
                 DispatchQueue.main.async {
                     self.parent.onShareText(text)
+                }
+            case "translateSelection":
+                // Flare 没有独立的选段翻译服务；官方译文用顶部菜单的译文开关。
+                // 明确提示，不假装实现。
+                DispatchQueue.main.async {
+                    self.parent.onInfo("选中文字暂不支持单独翻译；请用菜单里的「译文」开关看全书翻译。")
+                }
+            case "listenSelection":
+                // Flare 暂无朗读/TTS 能力；明确提示，不假装实现。
+                DispatchQueue.main.async {
+                    self.parent.onInfo("Flare 暂不支持朗读；可用系统「朗读屏幕」或官方微信读书听书。")
                 }
             case "scroll":
                 let value = (body["value"] as? NSNumber)?.doubleValue ?? 0
@@ -7357,30 +7680,58 @@ enum WereadReaderHTML {
             position: fixed;
             display: none;
             z-index: 99999;
-            gap: 6px;
-            padding: 5px;
-            border-radius: 10px;
-            background: rgba(28, 28, 30, 0.92);
-            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+            gap: 2px;
+            padding: 6px 5px;
+            border-radius: 12px;
+            background: rgba(44, 44, 46, 0.96);
+            box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+            max-width: calc(100vw - 16px);
         }
+        /* App 同款 6 按钮：图标在上、文字在下，等宽；深色底跟随主题。 */
         #wr-tools button {
             border: 0;
-            border-radius: 7px;
-            padding: 7px 12px;
-            font: 13px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+            border-radius: 8px;
+            padding: 5px 4px;
+            min-width: 52px;
+            font: 11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
             color: #fff;
             background: transparent;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 4px;
         }
+        #wr-tools button svg { width: 19px; height: 19px; stroke: #fff; fill: none; stroke-width: 1.6; }
         #wr-tools button:active { background: rgba(255, 255, 255, 0.16); }
         </style>
         </head>
         <body>
         <div id="wr-content">\(normalized)</div>
         <div id="wr-tools">
-            <button id="wr-hl" type="button">划线</button>
-            <button id="wr-note" type="button">想法</button>
-            <button id="wr-copy" type="button">拷贝</button>
-            <button id="wr-share" type="button">分享</button>
+            <button id="wr-copy" type="button" aria-label="复制">
+                <svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+                <span>复制</span>
+            </button>
+            <button id="wr-hl" type="button" aria-label="划线">
+                <svg viewBox="0 0 24 24"><path d="M4 20h16M6 16l9-9 3 3-9 9H6z"/></svg>
+                <span>划线</span>
+            </button>
+            <button id="wr-note" type="button" aria-label="写想法">
+                <svg viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3.5 10.9V17h7v-3.1A6 6 0 0 0 12 3zM9 20h6"/></svg>
+                <span>写想法</span>
+            </button>
+            <button id="wr-share" type="button" aria-label="分享书摘">
+                <svg viewBox="0 0 24 24"><path d="M12 16V4M8 8l4-4 4 4M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
+                <span>分享书摘</span>
+            </button>
+            <button id="wr-translate" type="button" aria-label="翻译">
+                <svg viewBox="0 0 24 24"><path d="M4 5h9M8 3v2c0 4-2 7-5 9M6 9c1 3 3 5 6 6M14 20l4-9 4 9M15.5 17h5"/></svg>
+                <span>翻译</span>
+            </button>
+            <button id="wr-listen" type="button" aria-label="听当前">
+                <svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4zM17 9a4 4 0 0 1 0 6"/></svg>
+                <span>听当前</span>
+            </button>
         </div>
         <script>
         (function () {
@@ -8159,6 +8510,24 @@ enum WereadReaderHTML {
             document.getElementById('wr-share').addEventListener('click', function (event) {
                 event.preventDefault();
                 copySelectionToClipboard('shareText');
+            });
+            // 翻译 / 听当前：Flare 没有独立的选段翻译与朗读服务，发给 Swift
+            // 给明确提示（不假装实现、不跳外部）。选中文本一并带过去备用。
+            function postSelectionAction(kind) {
+                var current = selectedText();
+                var range = current ? current.range.cloneRange() : savedRange;
+                var text = range ? String(range.toString() || '').trim() : '';
+                savedRange = null;
+                hideTools();
+                window.webkit.messageHandlers.weread.postMessage({ type: kind, text: text });
+            }
+            document.getElementById('wr-translate').addEventListener('click', function (event) {
+                event.preventDefault();
+                postSelectionAction('translateSelection');
+            });
+            document.getElementById('wr-listen').addEventListener('click', function (event) {
+                event.preventDefault();
+                postSelectionAction('listenSelection');
             });
 
             window.__wrApplyNote = function (note) {
