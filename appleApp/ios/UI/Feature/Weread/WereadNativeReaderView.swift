@@ -66,6 +66,11 @@ struct WereadNativeReaderView: View {
     @StateObject private var autoPager = WereadAutoPager()
     @State private var showAutoPager = false
     @State private var readerBackground: WereadReaderBackground = .paper
+    /// 阅读进度面板：本地时长累计 + 面板/明细开关 + 滑条拖动中的临时值。
+    @StateObject private var readingClock = WereadReadingClock()
+    @State private var showProgressPanel = false
+    @State private var showReadingDetail = false
+    @State private var progressDragValue: Double?
     @State private var showChapters = false
     @State private var showWeb = false
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
@@ -602,12 +607,22 @@ struct WereadNativeReaderView: View {
                 autoPagerPanel
             }
         }
+        // 阅读进度面板：照官方底部那块（百分比/读完时间/时长/笔记 + 滑条 + 明细）。
+        .overlay(alignment: .bottom) {
+            if showProgressPanel {
+                readingProgressPanel
+            }
+        }
+        .onAppear {
+            readingClock.start(bookId: target.book.id)
+        }
         .onChange(of: autoPager.reachedEndToken) { _ in
             handleAutoPagerReachedEnd()
         }
         .onDisappear {
             // 离开阅读页一定停掉定时器，别在后台白烧 CPU（6S 硬约束）。
             autoPager.stop()
+            readingClock.stop()
         }
         // 选区「拷贝/分享」后的轻提示：只告知已复制，分享时给「去主页」
         // 入口让用户自己粘贴，绝不自动发帖。
@@ -1327,6 +1342,18 @@ struct WereadNativeReaderView: View {
             } else {
                 fontSizeControls
 
+                // 阅读进度：百分比 / 读完时间 / 时长 / 笔记 + 滑条 + 明细。
+                Button {
+                    showProgressPanel.toggle()
+                } label: {
+                    Image(systemName: "chart.bar")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 34, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("阅读进度")
+
                 // 从笔记跳到文段后，给用户一条回原阅读位置的路径（微信读书行为）。
                 if !noteReturnStack.isEmpty {
                     Button {
@@ -1751,6 +1778,247 @@ struct WereadNativeReaderView: View {
         .padding(.horizontal, 6)
         .padding(.bottom, 6)
         .transition(.move(edge: .bottom))
+    }
+
+    // MARK: - 阅读进度
+
+    /// 全书总字数（按章字数累加；缺失按 1 算，避免除零）。
+    private var bookTotalWords: Int {
+        max(chapters.reduce(0) { $0 + max($1.wordCount, 1) }, 1)
+    }
+
+    /// 已读字数：已过章节的全字数 + 当前章按滚动比例折算。
+    private var bookReadWords: Double {
+        guard let cur = current else { return 0 }
+        let before = chapters
+            .filter { $0.index < cur.index }
+            .reduce(0) { $0 + max($1.wordCount, 1) }
+        let inChapter = Double(max(cur.wordCount, 1)) * min(max(scrollFraction, 0), 1)
+        return Double(before) + inChapter
+    }
+
+    private var bookFraction: Double {
+        min(max(bookReadWords / Double(bookTotalWords), 0), 1)
+    }
+
+    private var bookPercentText: String {
+        "\(Int((bookFraction * 100).rounded()))%"
+    }
+
+    /// 剩余时间估算：已读时长 ÷ 已读比例 × 剩余比例。
+    /// 样本太小时不给数字（避免 1% 就读出「约 300 小时」这种乱报）。
+    private var remainingReadText: String {
+        let fraction = bookFraction
+        let seconds = readingClock.seconds
+        guard fraction > 0.02, seconds >= 60 else { return "继续读一会再估算" }
+        let remain = Double(seconds) / fraction * (1 - fraction)
+        if remain >= 3600 {
+            return "约 \(Int((remain / 3600).rounded())) 小时后读完"
+        }
+        return "约 \(max(Int((remain / 60).rounded()), 1)) 分钟后读完"
+    }
+
+    private var readingMinutesText: String {
+        let minutes = readingClock.seconds / 60
+        return minutes >= 1 ? "\(minutes) 分钟" : "不足 1 分钟"
+    }
+
+    /// 阅读进度面板：照官方底部那块（百分比/读完时间/时长/笔记 + 滑条 + 明细）。
+    /// 纯本地计算 + 已有数据，不额外请求接口、不轮询。
+    private var readingProgressPanel: some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 0) {
+                progressStat(value: bookPercentText, caption: remainingReadText)
+                progressDivider
+                progressStat(value: readingMinutesText, caption: "阅读时长")
+                progressDivider
+                progressStat(value: "\(cloudNoteEntries.count) 条", caption: "笔记")
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 16)
+
+            HStack(spacing: 8) {
+                Button {
+                    let target = max((current?.index ?? 0) - 1, 0)
+                    Task { await open(target) }
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("上一章")
+
+                // 拖动中只更新临时值，松手才跳章——避免拖一次连翻十几章。
+                Slider(
+                    value: Binding(
+                        get: { progressDragValue ?? bookFraction },
+                        set: { progressDragValue = $0 }
+                    ),
+                    in: 0...1,
+                    onEditingChanged: { editing in
+                        guard !editing, let value = progressDragValue else { return }
+                        progressDragValue = nil
+                        jumpToBookFraction(value)
+                    }
+                )
+
+                Button {
+                    let target = min((current?.index ?? 0) + 1, max(chapters.count - 1, 0))
+                    Task { await open(target) }
+                } label: {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("下一章")
+            }
+            .padding(.horizontal, 12)
+
+            HStack(spacing: 10) {
+                Button {
+                    showReadingDetail = true
+                } label: {
+                    panelActionLabel("阅读明细")
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showProgressPanel = false
+                    showAutoPager = true
+                    autoPager.start()
+                } label: {
+                    panelActionLabel("开启自动翻页")
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 14)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+        .transition(.move(edge: .bottom))
+        .sheet(isPresented: $showReadingDetail) {
+            readingDetailSheet
+        }
+    }
+
+    private func progressStat(value: String, caption: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.system(size: 19, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(caption)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var progressDivider: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.18))
+            .frame(width: 0.5, height: 30)
+    }
+
+    private func panelActionLabel(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 14, weight: .medium))
+            .frame(maxWidth: .infinity)
+            .frame(height: 38)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color(.tertiarySystemFill))
+            )
+    }
+
+    /// 按全书字数比例定位到目标章（章内位置回到章首，避免额外请求）。
+    private func jumpToBookFraction(_ fraction: Double) {
+        guard !chapters.isEmpty else { return }
+        var target = Int(Double(bookTotalWords) * min(max(fraction, 0), 1))
+        for chapter in chapters {
+            let words = max(chapter.wordCount, 1)
+            if target <= words {
+                Task { await open(chapter.index) }
+                return
+            }
+            target -= words
+        }
+        if let last = chapters.last {
+            Task { await open(last.index) }
+        }
+    }
+
+    /// 阅读明细：章节列表 + 每章已读/当前进度，点一条跳过去。
+    private var readingDetailSheet: some View {
+        NavigationView {
+            List {
+                Section {
+                    HStack {
+                        Text("全书进度")
+                        Spacer()
+                        Text("\(bookPercentText) · \(remainingReadText)")
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("阅读时长")
+                        Spacer()
+                        Text(readingMinutesText)
+                            .foregroundStyle(.secondary)
+                    }
+                    HStack {
+                        Text("笔记")
+                        Spacer()
+                        Text("\(cloudNoteEntries.count) 条")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Section("章节（共 \(chapters.count) 章）") {
+                    ForEach(chapters, id: \.uid) { chapter in
+                        HStack(spacing: 8) {
+                            Text(chapter.title)
+                                .font(.system(size: 14))
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            if let cur = current {
+                                if chapter.index < cur.index {
+                                    Text("已读")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(.secondary)
+                                } else if chapter.index == cur.index {
+                                    Text("\(Int((scrollFraction * 100).rounded()))%")
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Color.accentColor)
+                                }
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            showReadingDetail = false
+                            Task { await open(chapter.index) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle("阅读明细")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showReadingDetail = false }
+                }
+            }
+        }
+        .navigationViewStyle(.stack)
     }
 
     /// 划线导读的五个颜色（对齐官方截图：红 / 紫 / 蓝 / 绿 / 黄）。
@@ -6095,6 +6363,47 @@ private final class WereadChapterWKWebView: WKWebView {
                 builder.remove(menu: .standardEdit)
             }
         }
+    }
+}
+
+/// 本地阅读时长累计（按 bookId 存 UserDefaults）。
+///
+/// 6S 低性能：60 秒一跳，只做一次整数加法和一次 UserDefaults 写，
+/// 不轮询接口、不驱动任何渲染刷新（面板关闭时连 @Published 变化都没人看）。
+final class WereadReadingClock: ObservableObject {
+    @Published private(set) var seconds: Int = 0
+    private var timer: Timer?
+    private var bookId: String = ""
+
+    private func key(_ id: String) -> String { "weread.readSeconds.\(id)" }
+
+    func start(bookId: String) {
+        guard !bookId.isEmpty else { return }
+        if self.bookId == bookId, timer != nil { return }
+        stop()
+        self.bookId = bookId
+        seconds = UserDefaults.standard.integer(forKey: key(bookId))
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.tick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        persist()
+    }
+
+    private func tick() {
+        seconds += 60
+        persist()
+    }
+
+    private func persist() {
+        guard !bookId.isEmpty else { return }
+        UserDefaults.standard.set(seconds, forKey: key(bookId))
     }
 }
 
