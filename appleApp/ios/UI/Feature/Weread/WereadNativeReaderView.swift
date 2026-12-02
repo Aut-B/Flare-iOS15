@@ -936,13 +936,7 @@ struct WereadNativeReaderView: View {
             }
         }
         .onDisappear {
-            isLeavingReader = true
-            translationTask?.cancel()
-            stopReadingTimer()
-            // 先同步落本机再上报：上报要等网络，进程可能先被挂起/回收，
-            // 不能把「退出前的最后一段位置」押在异步任务一定跑完上。
-            persistLocalProgress()
-            Task { await saveProgress() }
+            handleReaderDisappear()
         }
         // 切后台/被系统回收前再落一次；强杀无法拦截，滚动节流和续读
         // 目标落盘才是「读到一半被杀」的主要保障。
@@ -1667,6 +1661,18 @@ struct WereadNativeReaderView: View {
             : Color(red: 0.96, green: 0.95, blue: 0.92)
     }
 
+    /// 离开阅读页的收尾：抽成方法，避免把一堆语句堆在 body 的 .onDisappear
+    /// 闭包里让 Swift 编译器 type-check 超时（body 已因数次新增变得很长）。
+    private func handleReaderDisappear() {
+        isLeavingReader = true
+        translationTask?.cancel()
+        stopReadingTimer()
+        // 先同步落本机再上报：上报要等网络，进程可能先被挂起/回收，
+        // 不能把「退出前的最后一段位置」押在异步任务一定跑完上。
+        persistLocalProgress()
+        Task { await saveProgress() }
+    }
+
     /// 自动翻页到达章末：翻下一章；最后一章停下（不空转）。
     private func handleAutoPagerReachedEnd() {
         guard let chapter = current else { return }
@@ -2389,7 +2395,7 @@ struct WereadNativeReaderView: View {
                                 Text(hit.chapterTitle.isEmpty ? "第 \(hit.chapterIndex + 1) 章" : hit.chapterTitle)
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(.secondary)
-                                Text(highlightedSnippet(hit))
+                                highlightedSnippet(hit)
                                     .font(.system(size: 14))
                                     .lineLimit(3)
                             }
@@ -2411,19 +2417,18 @@ struct WereadNativeReaderView: View {
         .navigationViewStyle(.stack)
     }
 
-    /// 把命中片段里的关键词高亮（用 AttributedString，纯文本范围，轻量）。
-    private func highlightedSnippet(_ hit: WereadBookSearchHit) -> AttributedString {
-        var text = AttributedString(hit.snippet)
+    /// 把命中片段里的关键词高亮。用三个 Text 拼接（纯 UI，无 AttributedString
+    /// 那套跨版本不稳的 Index API），轻量且 iOS 15 稳。
+    private func highlightedSnippet(_ hit: WereadBookSearchHit) -> Text {
         let ns = hit.snippet as NSString
         let location = max(0, min(hit.range.location, ns.length - hit.range.length))
-        // iOS 15 的 AttributedString.Index 用 utf16Offset 构造，不用
-        // String.Index 那套 offsetBy（签名不同、会编译失败）。
-        let start = AttributedString.Index(utf16Offset: location, in: text)
-        let end = AttributedString.Index(utf16Offset: location + hit.range.length, in: text)
-        if start < end, end <= text.endIndex {
-            text[start..<end].foregroundColor = .accentColor
-        }
-        return text
+        let length = min(hit.range.length, ns.length - location)
+        let before = ns.substring(to: location)
+        let match = ns.substring(with: NSRange(location: location, length: length))
+        let after = ns.substring(from: location + length)
+        return Text(verbatim: before)
+            + Text(verbatim: match).foregroundColor(.accentColor).bold()
+            + Text(verbatim: after)
     }
 
     private var chapterList: some View {
