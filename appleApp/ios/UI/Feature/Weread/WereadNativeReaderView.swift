@@ -865,14 +865,10 @@ struct WereadNativeReaderView: View {
                 // PDF 用户直接关闭面板（没点条目）时，画布全屏页在打开面板
                 // 前已经收起；必须重新呈现，否则底层会永久停在“正在打开”。
                 guard isPDF, !showWeb else { return }
+                // 把这个延迟动作抽成方法：body 已因多次新增变得很长，
+                // 内联闭包（尤其含可选比较）会让 Swift type-check 超时。
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    // 拆成简单语句，避免把多个条件塞进一个 guard 让编译器
-                    // 在这个本就很长的 body 里 type-check 超时。
-                    guard isPDF else { return }
-                    guard !showWeb else { return }
-                    guard pendingPDFNoteJump == nil else { return }
-                    guard pendingEdit == nil else { return }
-                    showWeb = true
+                    rePresentPDFCanvasIfNeeded()
                 }
                 return
             }
@@ -1659,6 +1655,15 @@ struct WereadNativeReaderView: View {
         colorScheme == .dark
             ? Color(red: 0.16, green: 0.15, blue: 0.13)
             : Color(red: 0.96, green: 0.95, blue: 0.92)
+    }
+
+    /// 笔记面板关闭后，PDF 画布页如果之前被收起就重新呈现。
+    /// 从 body 抽出来：内联闭包里的可选比较会让 Swift type-check 超时。
+    private func rePresentPDFCanvasIfNeeded() {
+        guard isPDF, !showWeb else { return }
+        if case .some = pendingPDFNoteJump { return }
+        if case .some = pendingEdit { return }
+        showWeb = true
     }
 
     /// 离开阅读页的收尾：抽成方法，避免把一堆语句堆在 body 的 .onDisappear
