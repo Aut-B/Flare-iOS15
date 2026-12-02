@@ -7,6 +7,17 @@ struct WereadShelfSection: Identifiable, Hashable {
     let books: [WereadBook]
 }
 
+/// 书架排序方式。顶部排序 tab 直接绑定它；纯数据变换，可单测。
+enum WereadShelfSort: String, CaseIterable, Identifiable {
+    case recent = "最近阅读"
+    case updated = "最近更新"
+    case progress = "阅读进度"
+    case title = "书名"
+
+    var id: String { rawValue }
+    var label: String { rawValue }
+}
+
 /// 书架的排序与分组。
 ///
 /// 这两段以前直接写在 `WereadShelfView` 里，是纯数据变换，跟 SwiftUI 没关系。
@@ -27,10 +38,34 @@ enum WereadShelfSections {
             .map { $0.element }
     }
 
+    /// 按指定方式排序。recent 复用 sorted（稳定、老数据不打乱）；
+    /// 其余都是纯内存排序，6S 上不做任何网络/图片解码。
+    static func sorted(_ books: [WereadBook], by sort: WereadShelfSort) -> [WereadBook] {
+        switch sort {
+        case .recent:
+            return sorted(books)
+        case .updated:
+            // 与 recent 同源：接口只给 updatedAt 一个时间字段。
+            return sorted(books)
+        case .progress:
+            return books.enumerated().sorted { left, right in
+                if left.element.progress == right.element.progress {
+                    return left.offset < right.offset
+                }
+                return left.element.progress > right.element.progress
+            }.map { $0.element }
+        case .title:
+            return books.sorted { left, right in
+                (left.title as NSString).localizedCompare(right.title) == .orderedAscending
+            }
+        }
+    }
+
     /// 线上书架的分组（`shelf/sync` 里的 `bookGroups`）。
     /// 一个分组都认不出来就平铺，不硬造「最近阅读 / 全部」这种假分组。
-    static func make(_ books: [WereadBook]) -> [WereadShelfSection] {
-        let sorted = sorted(books)
+    /// sort 默认 .recent 保持旧行为（单测与进页顺序不变）。
+    static func make(_ books: [WereadBook], sort: WereadShelfSort = .recent) -> [WereadShelfSection] {
+        let sorted = sorted(books, by: sort)
         var order: [String] = []
         var buckets: [String: [WereadBook]] = [:]
         for book in sorted where !book.group.isEmpty {

@@ -9,6 +9,10 @@ struct WereadShelfView: View {
     @ObservedObject private var store = WereadStore.shared
     @State private var showLogin = false
     @State private var nativeTarget: WereadNativeTarget?
+    /// 顶部搜索栏输入。纯本地按书名/作者过滤，不额外发请求（6S 友好）。
+    @State private var searchText = ""
+    /// 顶部排序 tab：最近阅读 / 最近更新 / 进度 / 书名。
+    @State private var shelfSort: WereadShelfSort = .recent
 
     /// 6S 有「标准 375pt」和「放大 320pt」两种逻辑宽度。
     /// 固定两列均分：左右各 12pt、列间 10pt，两列边界都能由同一公式算出；
@@ -28,6 +32,7 @@ struct WereadShelfView: View {
         }
         .navigationTitle("微信读书")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $searchText, prompt: "搜索本书")
         .toolbar {
             // iOS 15 的 ToolbarContentBuilder 没有 buildIf，不能在 .toolbar 里写 if，
             // 所以条件放在 ToolbarItem 的 ViewBuilder 里面。
@@ -86,8 +91,18 @@ struct WereadShelfView: View {
     //
     // 具体规则在 WereadShelfSections 里（纯数据变换，有单元测试盯着）。
 
+    /// 搜索命中结果（纯内存过滤；书已在 store.books，不新增网络/解码）。
+    private var searchResults: [WereadBook] {
+        let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty else { return [] }
+        return WereadShelfSections.sorted(store.books, by: shelfSort).filter {
+            $0.title.localizedCaseInsensitiveContains(q) ||
+                $0.author.localizedCaseInsensitiveContains(q)
+        }
+    }
+
     private var shelfSections: [WereadShelfSection] {
-        WereadShelfSections.make(store.books)
+        WereadShelfSections.make(store.books, sort: shelfSort)
     }
 
     // MARK: - 书架
@@ -160,24 +175,7 @@ struct WereadShelfView: View {
                 }
                 .padding(32)
             } else {
-                if shelfSections.count <= 1 {
-                    grid(flatBooks)
-                        .padding(.vertical, 10)
-                } else {
-                    LazyVStack(alignment: .leading, spacing: 14) {
-                        ForEach(shelfSections) { section in
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(section.title)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                    .padding(.horizontal, 12)
-                                grid(section.books)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 10)
-                }
+                shelfContent()
             }
         }
         .background(Color(.systemGroupedBackground))
@@ -203,6 +201,91 @@ struct WereadShelfView: View {
             }
         }
         .padding(.horizontal, 12)
+    }
+
+    /// 书架主体（排序 tab + 搜索结果 + 分组网格）。
+    /// 单独抽方法，避免 shelf.body 表达式过长触发 Swift type-check 超时。
+    @ViewBuilder
+    private func shelfContent() -> some View {
+        // 排序 tab（6S 轻量：系统 segmented，纯内存排序，不触发重排网络请求）。
+        Picker("排序", selection: $shelfSort) {
+            ForEach(WereadShelfSort.allCases) { mode in
+                Text(mode.label).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .padding(.horizontal, 12)
+        .padding(.top, 6)
+
+        if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            searchResultSection()
+        } else if shelfSections.count <= 1 {
+            grid(flatBooks)
+                .padding(.vertical, 10)
+        } else {
+            sectionList()
+        }
+    }
+
+    /// 搜索结果区：命中平铺、无结果明确提示。
+    @ViewBuilder
+    private func searchResultSection() -> some View {
+        if searchResults.isEmpty {
+            VStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 26))
+                    .foregroundStyle(.secondary)
+                Text("没有找到匹配「\(searchText)」的书")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 60)
+        } else {
+            grid(searchResults)
+                .padding(.vertical, 10)
+        }
+    }
+
+    /// 分组列表：每组标题带封面拼贴 + 本数，下面是该组网格。
+    private func sectionList() -> some View {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            ForEach(shelfSections) { section in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(spacing: 8) {
+                        groupCollage(section.books)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(section.title.isEmpty ? "全部" : section.title)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Text("\(section.books.count) 本")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12)
+                    grid(section.books)
+                }
+            }
+        }
+        .padding(.vertical, 10)
+    }
+
+    /// 分组封面拼贴：最多 3 本、每张约 24x32pt 小图，懒加载。
+    /// 只取组内已加载的 cover URL，不额外发请求；6S 上解码开销极小。
+    private func groupCollage(_ books: [WereadBook]) -> some View {
+        HStack(spacing: 1.5) {
+            ForEach(books.prefix(3)) { book in
+                coverImage(book)
+                    .frame(width: 24, height: 32)
+                    .clipped()
+                    .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
+            }
+        }
+        .frame(height: 32)
     }
 
     /// 点书立刻进原生阅读器。
