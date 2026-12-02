@@ -2481,8 +2481,23 @@ final class WereadService: @unchecked Sendable {
             "range": range,
             "content": content,
             "abstract": abstract,
+            // 隐私硬要求：想法必须私密，不能公开。
+            // 官方 ADD_BOOK_REVIEW 实锤（reader_2.dd40140f.js）：
+            //   isPrivate==1 → friendship=1（好友可见）
+            //   isPrivate==2 → isPrivate=1（私密）
+            //   isPrivate==3 → 另一可见性字段
+            // 不传 isPrivate 时三个分支都不进，payload 无任何可见性字段，
+            // 服务端按默认（公开）处理——这就是之前想法变公开的根因。
+            // 这里直接给服务端字段 isPrivate=1（即官方的"私密"分支）。
+            "isPrivate": 1,
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        // 证据：把实际发出的可见性字段写进诊断，便于真机核对是私密值。
+        Self.screenDiag("addReview 可见性 isPrivate=1(私密) \(context)")
+        FlareDiagnostics.shared.record(
+            .weread, "STATE",
+            "addReview 可见性 isPrivate=1(私密) \(context)"
+        )
 
         do {
             let data = try await send(request)
@@ -2539,10 +2554,9 @@ final class WereadService: @unchecked Sendable {
     ///
     /// 请求体照官方阅读器 webpack action `FETCH_BOOK_REVIEW_EDIT` 的形状
     /// （`js/2.*.js` 里直接 `$http('/web/review/edit', payload)`，payload 由
-    /// 编辑页组出来）：`reviewId` + `content` + `htmlContent`（编辑页还会带
-    /// `newRatingLevel` / `isPrivate` / `friendship` / `notVisibleToFriends`，
-    /// 这些是「点评本书」的评分和可见性设置，这里故意不发，避免把用户已有
-    /// 的设置覆盖成默认值）。
+    /// 编辑页组出来）：`reviewId` + `content` + `htmlContent`。
+    /// 可见性：用户要求想法必须私密，这里**强制带 `isPrivate: 1`**（官方
+    /// ADD_BOOK_REVIEW 的私密分支即 `isPrivate=1`），编辑后不会变成公开。
     /// 官方编辑页以回包 `data.reviewId` 非空为成功判据，这里保持一致；
     /// 只有 `errCode == 0` 但没回 reviewId 时按失败处理，不谎报已同步。
     /// 失败只记诊断并返回 false，草稿留在输入框里让用户重试。
@@ -2566,8 +2580,17 @@ final class WereadService: @unchecked Sendable {
             "reviewId": reviewId,
             "content": trimmed,
             "htmlContent": trimmed,
+            // 隐私硬要求：编辑已有想法也必须保持私密，不能被改成公开。
+            // 之前这里故意不发 isPrivate（怕覆盖用户已有设置），但那样编辑后
+            // 服务端可能按默认公开；用户明确要求"必须保持私密"，故强制发。
+            "isPrivate": 1,
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        Self.screenDiag("editReview 可见性 isPrivate=1(私密) \(context)")
+        FlareDiagnostics.shared.record(
+            .weread, "STATE",
+            "editReview 可见性 isPrivate=1(私密) \(context)"
+        )
 
         do {
             let data = try await send(request)
