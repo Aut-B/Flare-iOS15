@@ -39,6 +39,7 @@ import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.vvo.VVOService
+import dev.dimension.flare.data.network.vvo.VVOWriteRequestSnapshot
 import dev.dimension.flare.data.network.vvo.model.StatusDetailItem
 import dev.dimension.flare.data.network.vvo.model.VVOResponse
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
@@ -497,7 +498,8 @@ internal class VVODataSource(
                 else -> "statuses/update"
             }
             append("POST m.weibo.cn/api/$kind")
-            append(" · header[X-Xsrf-Token=st有,Referer=有,Cookie=有,UA=无,X-Requested-With=无,MWeibo-Pwa=无]")
+            // 请求头不在这里写死：真实头要等请求发出后由 VVOWriteRequestSnapshot
+            // 抓取（见下方 requireOk 处拼接）。之前写死「UA=无」把诊断带偏了。
             append(" · body[id/content/st/mid")
             if (mediaId != null) append("/picId")
             if (visible != null) append("/visible")
@@ -537,7 +539,11 @@ internal class VVODataSource(
                     picId = mediaId,
                 )
             }
-        response.requireOk(requestDetail)
+        // 到这里请求已经发出去，快照就是本次 on-wire 的真实请求头。
+        val realHeaders = VVOWriteRequestSnapshot.read()
+        response.requireOk(
+            if (realHeaders.isEmpty()) requestDetail else "$requestDetail | $realHeaders",
+        )
     }
 
     override fun composeConfig(type: ComposeType): ComposeConfig =

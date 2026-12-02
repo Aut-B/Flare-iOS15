@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.ktorClient
 import dev.dimension.flare.data.network.nullableFallbackJson
 import dev.dimension.flare.data.network.vvo.api.ConfigApi
 import dev.dimension.flare.data.network.vvo.api.StatusApi
+import dev.dimension.flare.data.network.vvo.api.VVO_MOBILE_UA
 import dev.dimension.flare.data.network.vvo.api.TimelineApi
 import dev.dimension.flare.data.network.vvo.api.UserApi
 import dev.dimension.flare.data.network.vvo.api.createConfigApi
@@ -541,6 +542,40 @@ private class VVOHeaderConfig {
     var chocolateProvider: (suspend () -> String?)? = null
 }
 
+/**
+ * 最近一次「微博写操作」**真实 on-wire 请求头**的快照（只记有无/长度，不记值）。
+ *
+ * 起因：build166 诊断里的 `header[UA=无 …]` 其实是 VVODataSource 里硬编码的
+ * 静态文案，不是真实请求，导致「补头到底有没有发出去」被误判成没生效。
+ * 这里在 client plugin 的 onRequest（request 构建完、发送前）抓真实 headers，
+ * 诊断读它，才能核对补头是否真的在线上请求里。
+ */
+internal object VVOWriteRequestSnapshot {
+    private val lock = Any()
+    private var text: String = ""
+    private var lastStHash: Int = 0
+    private var hasLast: Boolean = false
+
+    fun update(value: String) {
+        synchronized(lock) { text = value }
+    }
+
+    fun read(): String = synchronized(lock) { text }
+
+    /**
+     * 本次 st 与上一次写操作相比是否变了。只存哈希、不存 st 本身，
+     * 用来判断「第二条失败」是不是因为一次性 token 被首条消费后仍复用。
+     */
+    fun stChanged(st: String): Boolean =
+        synchronized(lock) {
+            val hash = st.hashCode()
+            val changed = !hasLast || hash != lastStHash
+            lastStHash = hash
+            hasLast = true
+            changed
+        }
+}
+
 private val VVOHeaderPlugin =
     createClientPlugin("VVOHeaderPlugin", ::VVOHeaderConfig) {
         val chocolateProvider = pluginConfig.chocolateProvider
@@ -552,5 +587,42 @@ private val VVOHeaderPlugin =
                 }
             }
             request.headers.append("Referer", "https://$vvoHost/")
+            // 写操作抓真实请求头快照（此处 request 已带上 Ktorfit 的 @Header 默认值，
+            // 所以能反映「补头是否真的发出去」）。只记有无与 st 长度，绝不记值。
+            val path = request.url.encodedPath
+            val isWrite =
+                path.contains("statuses/repost") ||
+                    path.contains("statuses/update") ||
+                    path.contains("comments/create") ||
+                    path.contains("comments/reply")
+            if (isWrite) {
+                // 双保险：不依赖 Ktorfit 的 @Header 默认值是否真的落到 request 上，
+                // 这里在发送前确认网页端 ajax 标准头存在，缺了就补。
+                // Ktor 的 Headers get 大小写不敏感，用「取得到就是有」判断，
+                // 不依赖 names()（本项目此前没用过该 API，避免编译风险）。
+                fun has(name: String) = request.headers[name] != null
+                fun ensure(name: String, value: String) {
+                    if (!has(name)) request.headers.append(name, value)
+                }
+                ensure("User-Agent", VVO_MOBILE_UA)
+                ensure("X-Requested-With", "XMLHttpRequest")
+                ensure("MWeibo-Pwa", "1")
+                ensure("Origin", "https://$vvoHost")
+                val st = request.headers["X-Xsrf-Token"].orEmpty()
+                val cookieLen = request.headers["Cookie"]?.length ?: 0
+                // 用「Xxx长度=N」而不是「Xxx=N字符」：后者会被 Redaction 当成
+                // 敏感值抹成 <redacted>，导致诊断反而看不出真实长度。
+                VVOWriteRequestSnapshot.update(
+                    "真实请求头: UA=${if (has("User-Agent")) "有" else "无"}" +
+                        " · X-Requested-With=${if (has("X-Requested-With")) "有" else "无"}" +
+                        " · MWeibo-Pwa=${if (has("MWeibo-Pwa")) "有" else "无"}" +
+                        " · Origin=${if (has("Origin")) "有" else "无"}" +
+                        " · Referer=${if (has("Referer")) "有" else "无"}" +
+                        " · Cookie长度=$cookieLen" +
+                        " · Xsrf令牌=${if (st.isEmpty()) "无" else "有"}" +
+                        " · Xsrf长度=${st.length}" +
+                        " · Xsrf相对上次=${if (VVOWriteRequestSnapshot.stChanged(st)) "已变" else "未变(复用)"}",
+                )
+            }
         }
     }
