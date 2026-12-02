@@ -7,6 +7,7 @@ import de.jensklingenberg.ktorfit.http.Header
 import de.jensklingenberg.ktorfit.http.POST
 import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
+import de.jensklingenberg.ktorfit.http.Url
 import dev.dimension.flare.data.network.vvo.model.Comment
 import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.StatusExtend
@@ -59,6 +60,27 @@ internal interface StatusApi {
         @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
         @Header("MWeibo-Pwa") mweiboPwa: String = "1",
         @Header("Origin") origin: String = "https://$vvoHost",
+    ): VVOResponse<Status>
+
+    /// 微博网页版转发（真修）：weibo.com/ajax/statuses/normal_repost。
+    /// 实锤参考 leonfox28/tidemeld 的 WeiboAPI.repostStatus：网页版 body 只有
+    /// id/comment/is_comment/comment_ori/is_repost/visible，不发 st/_s/from；
+    /// 鉴权靠 cookie（SUB/SSOLogin）+ X-Xsrf-Token（st）。
+    /// 之前走 m.weibo.cn/api/statuses/repost + st 被判「操作频繁」，是移动端错路。
+    @POST
+    @FormUrlEncoded
+    suspend fun repostStatusWeb(
+        @Url url: String,
+        @Field("id") id: String,
+        @Field("comment") comment: String,
+        @Field("is_comment") isComment: Int = 0,
+        @Field("comment_ori") commentOri: Int = 0,
+        @Field("is_repost") isRepost: Int = 0,
+        @Field("visible") visible: String? = null,
+        @Header("X-Xsrf-Token") xsrfToken: String,
+        @Header("User-Agent") userAgent: String = VVO_MOBILE_UA,
+        @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
+        @Header("Origin") origin: String = "https://weibo.com",
     ): VVOResponse<Status>
 
     @POST("api/comments/create")

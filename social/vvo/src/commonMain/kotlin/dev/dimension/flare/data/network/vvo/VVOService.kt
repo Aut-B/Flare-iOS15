@@ -582,18 +582,26 @@ private val VVOHeaderPlugin =
     createClientPlugin("VVOHeaderPlugin", ::VVOHeaderConfig) {
         val chocolateProvider = pluginConfig.chocolateProvider
         onRequest { request, _ ->
+            // 网页版转发走 weibo.com（@Url 绝对地址），其余写操作走 m.weibo.cn。
+            val isWebRepost =
+                request.url.host == "weibo.com" &&
+                    request.url.encodedPath.contains("normal_repost")
             chocolateProvider?.let { provider ->
                 val chocolate = provider()
                 if (!chocolate.isNullOrBlank()) {
                     request.headers.append("Cookie", chocolate)
                 }
             }
-            request.headers.append("Referer", "https://$vvoHost/")
+            request.headers.append(
+                "Referer",
+                if (isWebRepost) "https://weibo.com/" else "https://$vvoHost/",
+            )
             // 写操作抓真实请求头快照（此处 request 已带上 Ktorfit 的 @Header 默认值，
             // 所以能反映「补头是否真的发出去」）。只记有无与 st 长度，绝不记值。
             val path = request.url.encodedPath
             val isWrite =
                 path.contains("statuses/repost") ||
+                    path.contains("normal_repost") ||
                     path.contains("statuses/update") ||
                     path.contains("comments/create") ||
                     path.contains("comments/reply")
@@ -608,14 +616,16 @@ private val VVOHeaderPlugin =
                 }
                 ensure("User-Agent", VVO_MOBILE_UA)
                 ensure("X-Requested-With", "XMLHttpRequest")
-                ensure("MWeibo-Pwa", "1")
-                ensure("Origin", "https://$vvoHost")
+                if (!isWebRepost) ensure("MWeibo-Pwa", "1")
+                ensure("Origin", if (isWebRepost) "https://weibo.com" else "https://$vvoHost")
                 val st = request.headers["X-Xsrf-Token"].orEmpty()
                 val cookieLen = request.headers["Cookie"]?.length ?: 0
                 // 用「Xxx长度=N」而不是「Xxx=N字符」：后者会被 Redaction 当成
                 // 敏感值抹成 <redacted>，导致诊断反而看不出真实长度。
                 VVOWriteRequestSnapshot.update(
-                    "真实请求头: UA=${if (has("User-Agent")) "有" else "无"}" +
+                    "endpoint=${request.url.host}${request.url.encodedPath}" +
+                        " · body字段=${if (isWebRepost) "id/comment/is_comment/comment_ori/is_repost/visible(无st/_s/from)" else "id/content/st/mid"}" +
+                        " · 真实请求头: UA=${if (has("User-Agent")) "有" else "无"}" +
                         " · X-Requested-With=${if (has("X-Requested-With")) "有" else "无"}" +
                         " · MWeibo-Pwa=${if (has("MWeibo-Pwa")) "有" else "无"}" +
                         " · Origin=${if (has("Origin")) "有" else "无"}" +

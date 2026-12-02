@@ -494,16 +494,25 @@ internal class VVODataSource(
             val kind = when (composeStatus) {
                 is ComposeStatus.VVOComment -> "comments/reply"
                 is ComposeStatus.Reply -> "comments/create"
-                is ComposeStatus.Quote -> "statuses/repost"
+                is ComposeStatus.Quote -> "weibo.com/ajax/statuses/normal_repost[网页版]"
                 else -> "statuses/update"
             }
-            append("POST m.weibo.cn/api/$kind")
+            if (composeStatus is ComposeStatus.Quote) {
+                append("POST $kind")
+            } else {
+                append("POST m.weibo.cn/api/$kind")
+            }
             // 请求头不在这里写死：真实头要等请求发出后由 VVOWriteRequestSnapshot
             // 抓取（见下方 requireOk 处拼接）。之前写死「UA=无」把诊断带偏了。
-            append(" · body[id/content/st/mid")
-            if (mediaId != null) append("/picId")
-            if (visible != null) append("/visible")
-            append("]")
+            if (composeStatus is ComposeStatus.Quote) {
+                append(" · body[id/comment/is_comment/comment_ori/is_repost/visible]")
+                append(" 无st/_s/from")
+            } else {
+                append(" · body[id/content/st/mid")
+                if (mediaId != null) append("/picId")
+                if (visible != null) append("/visible")
+                append("]")
+            }
         }
         val response: VVOResponse<*> =
             if (composeStatus is ComposeStatus.VVOComment) {
@@ -524,12 +533,13 @@ internal class VVODataSource(
                     picId = mediaId,
                 )
             } else if (composeStatus is ComposeStatus.Quote) {
-                service.repostStatus(
+                // 真修：走微博网页版转发，body 不含 st/_s/from，鉴权靠 cookie + Xsrf。
+                service.repostStatusWeb(
+                    url = "https://weibo.com/ajax/statuses/normal_repost",
                     id = composeStatus.statusKey.id,
-                    content = data.content,
-                    st = st,
+                    comment = data.content,
                     visible = visible,
-                    picId = mediaId,
+                    xsrfToken = st,
                 )
             } else {
                 service.updateStatus(
