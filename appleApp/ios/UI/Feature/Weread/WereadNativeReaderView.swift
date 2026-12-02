@@ -61,6 +61,10 @@ struct WereadNativeReaderView: View {
     /// 正文字号。切章时视图本身不重建，所以会保持；退出重进时由
     /// `restoreRememberedFontSize` 从按 bookId 的字号记忆恢复。
     @State private var fontSize: CGFloat = WereadFontSize.initial
+    /// 自动翻页/自动阅读：驱动器 + 面板开关 + 阅读背景。
+    @StateObject private var autoPager = WereadAutoPager()
+    @State private var showAutoPager = false
+    @State private var readerBackground: WereadReaderBackground = .paper
     @State private var showChapters = false
     @State private var showWeb = false
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
@@ -591,6 +595,27 @@ struct WereadNativeReaderView: View {
                 noteEditor(request)
             }
         }
+        // 自动翻页面板：照官方底部浮层（速度滑条 / 翻页方式 / 划线导读 / 关闭）。
+        .overlay(alignment: .bottom) {
+            if showAutoPager {
+                autoPagerPanel
+            }
+        }
+        .onAppear {
+            refreshAutoPagerReachEnd()
+        }
+        // 翻章后 current/chapters 变了，必须重建末尾回调，否则自动翻页
+        // 会用旧的章节索引（SwiftUI 的 escaping 闭包捕获的是当时的快照）。
+        .onChange(of: current?.uid) { _ in
+            refreshAutoPagerReachEnd()
+        }
+        .onChange(of: chapters.count) { _ in
+            refreshAutoPagerReachEnd()
+        }
+        .onDisappear {
+            // 离开阅读页一定停掉定时器，别在后台白烧 CPU（6S 硬约束）。
+            autoPager.stop()
+        }
         // 选区「拷贝/分享」后的轻提示：只告知已复制，分享时给「去主页」
         // 入口让用户自己粘贴，绝不自动发帖。
         .overlay(alignment: .bottom) {
@@ -1023,6 +1048,8 @@ struct WereadNativeReaderView: View {
             isDark: colorScheme == .dark,
             fontSize: fontSize,
             translationVisible: translationVisible,
+            autoPager: autoPager,
+            readerBackground: readerBackground,
             highlights: currentHighlights,
             deletions: currentHighlightDeletions,
             onHighlight: { item in
@@ -1359,6 +1386,27 @@ struct WereadNativeReaderView: View {
                     } label: {
                         Label("笔记（\(cloudNoteEntries.count)）", systemImage: "text.quote")
                     }
+                    // 自动翻页/自动阅读：照官方底部浮层（速度档/翻页方式/划线导读）。
+                    Button {
+                        showAutoPager = true
+                    } label: {
+                        Label("自动翻页", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                    // 阅读背景：只切 CSS 变量，不重排正文。
+                    Menu {
+                        ForEach(WereadReaderBackground.allCases, id: \.rawValue) { item in
+                            Button {
+                                readerBackground = item
+                            } label: {
+                                Label(
+                                    item.title + (readerBackground == item ? " ✓" : ""),
+                                    systemImage: "circle.fill"
+                                )
+                            }
+                        }
+                    } label: {
+                        Label("阅读背景（\(readerBackground.title)）", systemImage: "paintpalette")
+                    }
                     // 轻量书签：会话内记住/回到一个位置，解决「没书签不知道看到哪」。
                     Button {
                         if let uid = current?.uid, uid > 0 {
@@ -1553,6 +1601,175 @@ struct WereadNativeReaderView: View {
             ? Color(red: 0.16, green: 0.15, blue: 0.13)
             : Color(red: 0.96, green: 0.95, blue: 0.92)
     }
+
+    /// 重建「到章末自动翻下一章」的回调。章节索引/总数变化时更新，
+    /// 避免 escaping 闭包捕获过期快照导致翻错章。
+    private func refreshAutoPagerReachEnd() {
+        let chapterIndex = current?.index ?? 0
+        let total = chapters.count
+        autoPager.onReachEnd = {
+            let next = chapterIndex + 1
+            guard next < total else {
+                // 最后一章：停下，面板按钮回到「开始自动翻页」，不空转。
+                autoPager.stop()
+                return
+            }
+            Task { await open(next) }
+        }
+    }
+
+    /// 自动翻页面板（照官方底部浮层）：速度三档 / 翻页方式 / 划线导读 / 开关。
+    ///
+    /// 只驱动 `WereadAutoPager` 的定时器，本身不做任何渲染；滑条/分段改变
+    /// 时重建定时器，6S 上开销就是一次 Timer 替换。
+    private var autoPagerPanel: some View {
+        VStack(spacing: 14) {
+            HStack {
+                Button {
+                    showAutoPager = false
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 15, weight: .semibold))
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("收起自动翻页面板")
+                Spacer()
+                Text("自动翻页")
+                    .font(.system(size: 15, weight: .semibold))
+                Spacer()
+                Color.clear.frame(width: 30, height: 30)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+
+            // 速度：慢 —— 1.0 / 1.5 / 2.0 —— 快
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    Text("慢")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                    Slider(
+                        value: Binding(
+                            get: { autoPager.speed },
+                            set: { newValue in
+                                autoPager.speed = newValue
+                                autoPager.restartIfNeeded()
+                            }
+                        ),
+                        in: 1.0...2.0,
+                        step: 0.5
+                    )
+                    Text("快")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                HStack {
+                    ForEach([1.0, 1.5, 2.0], id: \.self) { value in
+                        Text(String(format: "%.1f", value))
+                            .font(.system(size: 11, weight: autoPager.speed == value ? .semibold : .regular))
+                            .foregroundStyle(autoPager.speed == value ? Color.primary : Color.secondary)
+                        if value != 2.0 { Spacer() }
+                    }
+                }
+                .padding(.horizontal, 26)
+            }
+            .padding(.horizontal, 14)
+
+            // 翻页方式
+            HStack {
+                Text("翻页方式")
+                    .font(.system(size: 13))
+                Spacer()
+                Picker(
+                    "",
+                    selection: Binding(
+                        get: { autoPager.vertical },
+                        set: { newValue in
+                            autoPager.vertical = newValue
+                            autoPager.restartIfNeeded()
+                        }
+                    )
+                ) {
+                    Text("左右翻页").tag(false)
+                    Text("上下翻页").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 168)
+            }
+            .padding(.horizontal, 14)
+
+            // 划线导读：无 + 五色
+            HStack {
+                Text("划线导读")
+                    .font(.system(size: 13))
+                Spacer()
+                HStack(spacing: 9) {
+                    Button {
+                        autoPager.guideColor = 0
+                    } label: {
+                        Text("无")
+                            .font(.system(size: 12))
+                            .foregroundStyle(autoPager.guideColor == 0 ? Color.primary : Color.secondary)
+                            .frame(width: 24, height: 24)
+                            .overlay(
+                                Circle().strokeBorder(
+                                    autoPager.guideColor == 0 ? Color.primary : Color.clear,
+                                    lineWidth: 1.5
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    ForEach(Array(Self.guidePalette.enumerated()), id: \.offset) { index, color in
+                        Button {
+                            autoPager.guideColor = index + 1
+                        } label: {
+                            Circle()
+                                .fill(color)
+                                .frame(width: 20, height: 20)
+                                .overlay(
+                                    Circle().strokeBorder(
+                                        autoPager.guideColor == index + 1 ? Color.primary : Color.clear,
+                                        lineWidth: 1.5
+                                    )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("划线导读颜色 \(index + 1)")
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+
+            Button {
+                if autoPager.isRunning {
+                    autoPager.stop()
+                } else {
+                    autoPager.start()
+                }
+            } label: {
+                Text(autoPager.isRunning ? "关闭自动翻页" : "开始自动翻页")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 34)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.bottom, 12)
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color(.secondarySystemBackground))
+        )
+        .padding(.horizontal, 6)
+        .padding(.bottom, 6)
+        .transition(.move(edge: .bottom))
+    }
+
+    /// 划线导读的五个颜色（对齐官方截图：红 / 紫 / 蓝 / 绿 / 黄）。
+    private static let guidePalette: [Color] = [.red, .purple, .blue, .green, .yellow]
 
     /// 顶部字号按钮。放在顶栏而不是正文底部，避免和左/右下翻章按钮、
     /// 网页里的划选工具条抢同一块区域；沉浸时随顶栏一起收起，不打断阅读。
@@ -5896,6 +6113,143 @@ private final class WereadChapterWKWebView: WKWebView {
     }
 }
 
+/// 自动翻页 / 自动阅读的驱动器。
+///
+/// 6S 低性能约束：只对 WKWebView 的 `scrollView` 做**原生位移**，不跑 JS、
+/// 不重排文本、不逐帧重绘；20fps 定时器每次只算一个 offset，开销可忽略。
+/// 到本章末尾时回调父视图翻下一章，不在这里猜章节。
+final class WereadAutoPager: ObservableObject {
+    /// 1.0 / 1.5 / 2.0 三档（对应截图滑条），映射成每秒滚动像素。
+    @Published var speed: Double = 1.5
+    /// true = 上下翻页（连续滚动）；false = 左右翻页（一屏一跳）。
+    @Published var vertical: Bool = true
+    /// 划线导读：0 = 无，1...5 = 颜色索引（对应截图五个圆点）。
+    @Published var guideColor: Int = 0
+    @Published var isRunning: Bool = false
+
+    weak var webView: WKWebView?
+    private var timer: Timer?
+    private var accumulator: CGFloat = 0
+    /// 到本章末尾：父视图负责 open 下一章。
+    var onReachEnd: (() -> Void)?
+
+    func attach(_ view: WKWebView?) {
+        webView = view
+    }
+
+    private var pixelsPerSecond: CGFloat {
+        switch speed {
+        case ..<1.25: return 12
+        case ..<1.75: return 18
+        default: return 26
+        }
+    }
+
+    private var pageTurnInterval: TimeInterval {
+        switch speed {
+        case ..<1.25: return 12
+        case ..<1.75: return 8
+        default: return 5
+        }
+    }
+
+    func start() {
+        guard !isRunning, webView != nil else { return }
+        isRunning = true
+        accumulator = 0
+        timer?.invalidate()
+        if vertical {
+            let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
+                self?.tickScroll()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else {
+            let timer = Timer(timeInterval: pageTurnInterval, repeats: true) { [weak self] _ in
+                self?.tickPage()
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        isRunning = false
+        accumulator = 0
+    }
+
+    /// 速度/翻页方式改了：重建定时器，保持运行状态。
+    func restartIfNeeded() {
+        guard isRunning else { return }
+        stop()
+        start()
+    }
+
+    private func scrollBounds(_ scrollView: UIScrollView) -> (y: CGFloat, maxY: CGFloat) {
+        let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
+        return (scrollView.contentOffset.y, maxY)
+    }
+
+    private func tickScroll() {
+        guard isRunning, let scrollView = webView?.scrollView else { return }
+        let (y, maxY) = scrollBounds(scrollView)
+        if y >= maxY - 2 {
+            stop()
+            onReachEnd?()
+            return
+        }
+        accumulator += pixelsPerSecond * 0.05
+        let step = floor(accumulator)
+        guard step >= 1 else { return }
+        accumulator -= step
+        let target = min(y + step, maxY)
+        scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
+    }
+
+    private func tickPage() {
+        guard isRunning, let scrollView = webView?.scrollView else { return }
+        let (y, maxY) = scrollBounds(scrollView)
+        if y >= maxY - 2 {
+            stop()
+            onReachEnd?()
+            return
+        }
+        let step = scrollView.bounds.height * 0.92
+        let target = min(y + step, maxY)
+        scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+    }
+}
+
+/// 阅读背景：只切页面 `--wr-bg` / `--wr-fg` 两个 CSS 变量，浏览器只重绘背景，
+/// 不重排正文（比换主题 class 更轻）。
+enum WereadReaderBackground: Int, CaseIterable {
+    case paper = 0
+    case sepia = 1
+    case green = 2
+    case night = 3
+
+    var title: String {
+        switch self {
+        case .paper: return "纸白"
+        case .sepia: return "米黄"
+        case .green: return "护眼绿"
+        case .night: return "夜间"
+        }
+    }
+
+    /// (背景, 前景)。夜间是深底浅字，其余都是浅底深字。
+    var colors: (bg: String, fg: String) {
+        switch self {
+        case .paper: return ("#ffffff", "#1c1c1e")
+        case .sepia: return ("#f5ecd9", "#3a3327")
+        case .green: return ("#dcecdc", "#20301f")
+        case .night: return ("#111111", "#c9c9cc")
+        }
+    }
+}
+
 private struct WereadChapterWebView: UIViewRepresentable {
     let html: String
     let baseURL: URL?
@@ -5906,6 +6260,10 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let fontSize: CGFloat
     /// 官方译文默认隐藏，打开时只切 CSS class；译文文本始终留在 DOM 里。
     let translationVisible: Bool
+    /// 自动翻页驱动器：把 webView 交给它做原生位移。
+    let autoPager: WereadAutoPager
+    /// 阅读背景：只切 --wr-bg / --wr-fg，不重排正文。
+    let readerBackground: WereadReaderBackground
     let highlights: [WereadHighlight]
     /// 已本地移除、等待云端确认的删除签名；恢复时只拆这些旧 mark。
     let deletions: [WereadHighlightRestoreDeletion]
@@ -5964,11 +6322,15 @@ private struct WereadChapterWebView: UIViewRepresentable {
         webView.scrollView.showsHorizontalScrollIndicator = false
         webView.navigationDelegate = context.coordinator
         webView.uiDelegate = context.coordinator
+        // 自动翻页只操作这个 scrollView（原生位移，不跑 JS）。
+        autoPager.attach(webView)
         return webView
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
         context.coordinator.parent = self
+        // 翻章会重建 WebView：每轮都重新挂上，自动翻页才能持续作用。
+        autoPager.attach(webView)
         let style: UIUserInterfaceStyle = isDark ? .dark : .light
         if webView.overrideUserInterfaceStyle != style {
             webView.overrideUserInterfaceStyle = style
@@ -5980,6 +6342,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
         context.coordinator.applyFontSize(fontSize, in: webView)
         context.coordinator.applyTranslation(translationVisible, in: webView)
         context.coordinator.applyTheme(isDark, in: webView)
+        context.coordinator.applyReaderBackground(readerBackground, in: webView)
     }
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
@@ -5998,6 +6361,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
         private var lastFontSize: CGFloat?
         private var lastTranslationVisible: Bool?
         private var lastDark: Bool?
+        /// 上次应用的阅读背景；页面重载后置空以便重新注入。
+        private var lastReaderBackground: WereadReaderBackground?
         private var loaded = false
         /// 页面还没 ready 时收到的滚动请求，等 `markReady` 再补执行。
         private var pendingScroll: WereadScrollTarget?
@@ -6015,6 +6380,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
             lastFontSize = nil
             lastTranslationVisible = nil
             lastDark = nil
+            lastReaderBackground = nil
             loaded = false
             pendingScroll = nil
             scrollRetries = 0
@@ -6300,6 +6666,25 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 self.lastDark = nil
                 Self.log.error(
                     "weread apply theme failed: \(String(describing: error), privacy: .public)"
+                )
+            }
+        }
+
+        /// 阅读背景：只改两个 CSS 变量，浏览器只重绘背景、不重排正文。
+        func applyReaderBackground(_ background: WereadReaderBackground, in webView: WKWebView) {
+            guard loaded else { return }
+            guard lastReaderBackground != background else { return }
+            lastReaderBackground = background
+            let colors = background.colors
+            webView.evaluateJavaScript(
+                "document.documentElement.style.setProperty('--wr-bg', '\(colors.bg)');" +
+                    "document.documentElement.style.setProperty('--wr-fg', '\(colors.fg)');" +
+                    "document.body && (document.body.style.background = '\(colors.bg)');"
+            ) { _, error in
+                guard let error = error else { return }
+                self.lastReaderBackground = nil
+                Self.log.error(
+                    "weread apply background failed: \(String(describing: error), privacy: .public)"
                 )
             }
         }
