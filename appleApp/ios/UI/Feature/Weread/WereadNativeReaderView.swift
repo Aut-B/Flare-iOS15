@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import WebKit
 import UIKit
 import CoreText
@@ -601,16 +602,8 @@ struct WereadNativeReaderView: View {
                 autoPagerPanel
             }
         }
-        .onAppear {
-            refreshAutoPagerReachEnd()
-        }
-        // 翻章后 current/chapters 变了，必须重建末尾回调，否则自动翻页
-        // 会用旧的章节索引（SwiftUI 的 escaping 闭包捕获的是当时的快照）。
-        .onChange(of: current?.uid) { _ in
-            refreshAutoPagerReachEnd()
-        }
-        .onChange(of: chapters.count) { _ in
-            refreshAutoPagerReachEnd()
+        .onChange(of: autoPager.reachedEndToken) { _ in
+            handleAutoPagerReachedEnd()
         }
         .onDisappear {
             // 离开阅读页一定停掉定时器，别在后台白烧 CPU（6S 硬约束）。
@@ -1602,20 +1595,12 @@ struct WereadNativeReaderView: View {
             : Color(red: 0.96, green: 0.95, blue: 0.92)
     }
 
-    /// 重建「到章末自动翻下一章」的回调。章节索引/总数变化时更新，
-    /// 避免 escaping 闭包捕获过期快照导致翻错章。
-    private func refreshAutoPagerReachEnd() {
-        let chapterIndex = current?.index ?? 0
-        let total = chapters.count
-        autoPager.onReachEnd = {
-            let next = chapterIndex + 1
-            guard next < total else {
-                // 最后一章：停下，面板按钮回到「开始自动翻页」，不空转。
-                autoPager.stop()
-                return
-            }
-            Task { await open(next) }
-        }
+    /// 自动翻页到达章末：翻下一章；最后一章停下（不空转）。
+    private func handleAutoPagerReachedEnd() {
+        guard let chapter = current else { return }
+        let next = chapter.index + 1
+        guard next < chapters.count else { return }
+        Task { await open(next) }
     }
 
     /// 自动翻页面板（照官方底部浮层）：速度三档 / 翻页方式 / 划线导读 / 开关。
@@ -6130,8 +6115,10 @@ final class WereadAutoPager: ObservableObject {
     weak var webView: WKWebView?
     private var timer: Timer?
     private var accumulator: CGFloat = 0
-    /// 到本章末尾：父视图负责 open 下一章。
-    var onReachEnd: (() -> Void)?
+    /// 到章末时 +1；父视图 onChange 监听后翻下一章。
+    /// 不用 escaping 闭包回调：Swift 6 的 MainActor 默认隔离下，闭包捕获
+    /// SwiftUI View 会触发 Sendable 诊断，用 @Published 令牌最干净。
+    @Published private(set) var reachedEndToken: Int = 0
 
     func attach(_ view: WKWebView?) {
         webView = view
@@ -6160,13 +6147,15 @@ final class WereadAutoPager: ObservableObject {
         timer?.invalidate()
         if vertical {
             let timer = Timer(timeInterval: 0.05, repeats: true) { [weak self] _ in
-                self?.tickScroll()
+                // Timer block 是 nonisolated；类在 Swift 6 默认 MainActor 隔离下，
+                // 必须显式跳回主 actor（定时器本身就在主 RunLoop）。
+                Task { @MainActor in self?.tickScroll() }
             }
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
         } else {
             let timer = Timer(timeInterval: pageTurnInterval, repeats: true) { [weak self] _ in
-                self?.tickPage()
+                Task { @MainActor in self?.tickPage() }
             }
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
@@ -6197,7 +6186,7 @@ final class WereadAutoPager: ObservableObject {
         let (y, maxY) = scrollBounds(scrollView)
         if y >= maxY - 2 {
             stop()
-            onReachEnd?()
+            reachedEndToken += 1
             return
         }
         accumulator += pixelsPerSecond * 0.05
@@ -6213,7 +6202,7 @@ final class WereadAutoPager: ObservableObject {
         let (y, maxY) = scrollBounds(scrollView)
         if y >= maxY - 2 {
             stop()
-            onReachEnd?()
+            reachedEndToken += 1
             return
         }
         let step = scrollView.bounds.height * 0.92
