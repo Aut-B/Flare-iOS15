@@ -44,7 +44,8 @@ struct TimelineScreen: View {
             key: "timeline:\(tabItem.id):\(tabItem.loaderKey)",
             allowGalleryMode: allowGalleryMode,
             accessoryItems: accessoryItems,
-            onIsAtTopChanged: { isAtTop = $0 }
+            onIsAtTopChanged: { isAtTop = $0 },
+            autoHideChrome: isHomeTimeline
         )
             .environment(\.timelineAppearance, tabItem.resolveTimelineAppearance(base: timelineAppearance))
         .environment(\.timelineReading, presenter.state.reading)

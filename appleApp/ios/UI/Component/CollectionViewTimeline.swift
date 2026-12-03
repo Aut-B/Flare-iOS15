@@ -25,6 +25,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
     // Changing a non-nil key replaces the list while retaining its scroll position.
     let contentKey: AnyHashable?
     let onIsAtTopChanged: (Bool) -> Void
+    let autoHideChrome: Bool
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance) private var globalAppearance
     @Environment(\.aiConfig) private var aiConfig
@@ -44,7 +45,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         contentKey: AnyHashable? = nil,
-        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in }
+        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
+        autoHideChrome: Bool = false
     ) {
         self.data = data
         self.headerState = headerState
@@ -56,6 +58,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.contentKey = contentKey
         self.onIsAtTopChanged = onIsAtTopChanged
+        self.autoHideChrome = autoHideChrome
     }
 
     func makeUIViewController(context: Context) -> UITimelineCollectionViewController {
@@ -73,6 +76,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
             { await action() }
         }
         controller.onIsAtTopChanged = onIsAtTopChanged
+        controller.autoHidesChrome = autoHideChrome
         controller.reading = reading
         controller.topContentInset = topContentInset
         controller.topScrollIndicatorInset = topContentInset
@@ -217,6 +221,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
     var refreshCallback: (() async -> Void)?
     var onIsAtTopChanged: ((Bool) -> Void)?
+    // 仅主页时间线为 true：滚动联动隐藏/显示顶栏+底栏。
+    var autoHidesChrome = false
     var onContentOffsetChanged: ((CGFloat) -> Void)?
     var onScrollInteractionBegan: (() -> Void)?
     var openURL: ((URL) -> Void)?
@@ -495,6 +501,12 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         autoplay.reconsider()
     }
 
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // 主页时间线出现时绑定顶/底栏并复位为可见（离开时会 deactivate 复位）。
+        if autoHidesChrome { ScrollChromeHider.shared.activate(owner: self) }
+    }
+
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
 
@@ -528,6 +540,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         with coordinator: UIViewControllerTransitionCoordinator
     ) {
         super.viewWillTransition(to: size, with: coordinator)
+        if autoHidesChrome { ScrollChromeHider.shared.reset(owner: self) }
         guard contentKind == .profileMedia else { return }
         if profileMediaGeometryTransition == nil,
            let anchor = captureScrollAnchor(requiringStableInteraction: false)
@@ -546,6 +559,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        if autoHidesChrome { ScrollChromeHider.shared.deactivate(owner: self) }
         saveReadingBookmark()
         super.viewWillDisappear(animated)
         autoplay.setVisible(false)
@@ -2155,6 +2169,10 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             rememberProfileMediaScrollAnchor()
         }
         reportIsAtTop()
+        // 仅在用户拖拽/惯性滚动时联动顶/底栏，程序化复原（刷新、恢复位置）不触发隐藏。
+        if autoHidesChrome, collectionView.isDragging || collectionView.isDecelerating {
+            ScrollChromeHider.shared.update(offsetY: effectiveContentOffsetY)
+        }
         onContentOffsetChanged?(effectiveContentOffsetY)
         autoplay.didScroll()
     }

@@ -11,6 +11,8 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
     let data: PagingState<UiTimelineV2>
     var suppressInitialRefreshIndicator = false
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
+    // 仅主页时间线开启：滚动时联动隐藏/显示顶栏+底栏。
+    var autoHideChrome = false
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
@@ -30,6 +32,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.openURL = { url in openURL.callAsFunction(url) }
         controller.onIsAtTopChanged = onIsAtTopChanged
+        controller.autoHidesChrome = autoHideChrome
         controller.reading = reading
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         // Apply data before appearance so the appearance setter's reconfigure
@@ -51,6 +54,7 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         )
         controller.openURL = { url in openURL.callAsFunction(url) }
         controller.onIsAtTopChanged = onIsAtTopChanged
+        controller.autoHidesChrome = autoHideChrome
         controller.reading = reading
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
     }
@@ -163,14 +167,30 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     }
 
     override func viewWillDisappear(_ animated: Bool) {
+        if autoHidesChrome { ScrollChromeHider.shared.deactivate(owner: self) }
         saveReadingBookmark()
         super.viewWillDisappear(animated)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if autoHidesChrome { ScrollChromeHider.shared.activate(owner: self) }
+    }
+
+    override func viewWillTransition(
+        to size: CGSize,
+        with coordinator: UIViewControllerTransitionCoordinator
+    ) {
+        super.viewWillTransition(to: size, with: coordinator)
+        if autoHidesChrome { ScrollChromeHider.shared.reset(owner: self) }
     }
 
     var refreshCallback: (() async -> Void)?
     var suppressInitialRefreshIndicator = false
     var openURL: ((URL) -> Void)?
     var onIsAtTopChanged: ((Bool) -> Void)?
+    // 仅主页时间线为 true：滚动联动隐藏/显示顶栏+底栏。
+    var autoHidesChrome = false
     var appearance = GalleryUIKitAppearance(timeline: TimelineAppearance.companion.Default) {
         didSet {
             guard isViewLoaded else { return }
@@ -883,6 +903,10 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         }
         restorePendingScrollAnchorIfNeeded()
         reportIsAtTop()
+        // 仅在用户拖拽/惯性滚动时联动顶/底栏。
+        if autoHidesChrome, collectionView.isDragging || collectionView.isDecelerating {
+            ScrollChromeHider.shared.update(offsetY: effectiveViewportTop)
+        }
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
