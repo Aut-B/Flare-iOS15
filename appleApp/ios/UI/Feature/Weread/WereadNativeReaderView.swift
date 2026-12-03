@@ -1,5 +1,6 @@
 import SwiftUI
 import Combine
+import AVFoundation
 import WebKit
 import UIKit
 import CoreText
@@ -43,6 +44,8 @@ struct WereadNativeReaderView: View {
     let target: WereadNativeTarget
 
     @ObservedObject private var store = WereadStore.shared
+    /// 听书 TTS 播放器（系统 AVSpeechSynthesizer，单例）。
+    @ObservedObject private var tts = WereadTTSPlayer.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
@@ -662,6 +665,37 @@ struct WereadNativeReaderView: View {
                 .background(Capsule().fill(Color(.secondarySystemBackground)))
                 .padding(.bottom, 72)
                 .transition(.opacity)
+            }
+        }
+        // 听书控制条：朗读时显示在右上角，不遮挡正文；可暂停/继续/停止。
+        .overlay(alignment: .topTrailing) {
+            if tts.isActive {
+                HStack(spacing: 12) {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
+                    Button {
+                        tts.togglePause()
+                    } label: {
+                        Image(systemName: tts.isPaused ? "play.fill" : "pause.fill")
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(tts.isPaused ? "继续朗读" : "暂停朗读")
+                    Button {
+                        tts.stop()
+                    } label: {
+                        Image(systemName: "stop.fill")
+                            .font(.system(size: 14))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("停止朗读")
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Capsule().fill(Color(.secondarySystemBackground)))
+                .padding(.top, 8)
+                .padding(.trailing, 12)
             }
         }
         // 点正文里已有划线：弹「删除划线 / 改想法 / 取消」。
@@ -1404,17 +1438,6 @@ struct WereadNativeReaderView: View {
                     } label: {
                         Label("网页版阅读器", systemImage: "safari")
                     }
-                    if let info = formatInfo,
-                       info.canSwitch,
-                       info.current == .epub
-                    {
-                        Button {
-                            Task { await requestFormatSwitch(to: .pdf) }
-                        } label: {
-                            Label("切换为 PDF", systemImage: "doc.richtext")
-                        }
-                        .disabled(formatBusy)
-                    }
                     Button {
                         showNotes = true
                     } label: {
@@ -1672,6 +1695,8 @@ struct WereadNativeReaderView: View {
         isLeavingReader = true
         translationTask?.cancel()
         stopReadingTimer()
+        // 离开阅读页停掉朗读，别让声音在后台继续（6S 硬约束）。
+        WereadTTSPlayer.shared.stop()
         // 先同步落本机再上报：上报要等网络，进程可能先被挂起/回收，
         // 不能把「退出前的最后一段位置」押在异步任务一定跑完上。
         persistLocalProgress()
@@ -7398,9 +7423,11 @@ private struct WereadChapterWebView: UIViewRepresentable {
                     self.parent.onInfo("选中文字暂不支持单独翻译；请用菜单里的「译文」开关看全书翻译。")
                 }
             case "listenSelection":
-                // Flare 暂无朗读/TTS 能力；明确提示，不假装实现。
+                // 真朗读：用系统 AVSpeechSynthesizer 读选中的文字。
+                let text = (body["text"] as? String) ?? ""
+                guard !text.isEmpty else { return }
                 DispatchQueue.main.async {
-                    self.parent.onInfo("Flare 暂不支持朗读；可用系统「朗读屏幕」或官方微信读书听书。")
+                    WereadTTSPlayer.shared.speak(text)
                 }
             case "scroll":
                 let value = (body["value"] as? NSNumber)?.doubleValue ?? 0
@@ -10436,5 +10463,106 @@ private struct WereadShareSender: View {
         DispatchQueue.main.async {
             onDispatched(success)
         }
+    }
+}
+
+
+/// 听书播放器：系统 AVSpeechSynthesizer（AVFoundation 内置，无需联网，6S 可跑）。
+/// 普通 class + 内部主线程派发，避免 Swift 并发标注引发编译问题；
+/// 所有对 AVSpeechSynthesizer 的访问都在主线程。
+final class WereadTTSPlayer: ObservableObject {
+    static let shared = WereadTTSPlayer()
+
+    @Published private(set) var isSpeaking = false
+    @Published private(set) var isPaused = false
+
+    /// 控制条是否显示：朗读中或暂停中都显示（暂停时用户能继续/停止）。
+    var isActive: Bool { isSpeaking || isPaused }
+
+    private let synthesizer = AVSpeechSynthesizer()
+    private let delegate = WereadTTSDelegate()
+
+    private init() {
+        synthesizer.delegate = delegate
+        // 朗读状态变化回主线程更新 UI（delegate 回调可能在内部队列）。
+        delegate.onChange = { [weak self] speaking, paused in
+            DispatchQueue.main.async {
+                self?.isSpeaking = speaking
+                self?.isPaused = paused
+            }
+        }
+    }
+
+    /// 从当前位置朗读所选文字。重复点会先停掉旧的再读新的。
+    func speak(_ text: String) {
+        DispatchQueue.main.async {
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return }
+            if self.synthesizer.isSpeaking {
+                self.synthesizer.stopSpeaking(at: .immediate)
+            }
+            let utterance = AVSpeechUtterance(string: trimmed)
+            utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+                ?? AVSpeechSynthesisVoice(language: "zh")
+            utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            self.synthesizer.speak(utterance)
+            self.isSpeaking = true
+            self.isPaused = false
+        }
+    }
+
+    /// 暂停 / 继续切换。
+    func togglePause() {
+        DispatchQueue.main.async {
+            if self.synthesizer.isPaused {
+                self.synthesizer.continueSpeaking()
+                self.isPaused = false
+                self.isSpeaking = true
+            } else if self.synthesizer.isSpeaking {
+                self.synthesizer.pauseSpeaking(at: .immediate)
+                self.isPaused = true
+            }
+        }
+    }
+
+    /// 停止并清理状态。
+    func stop() {
+        DispatchQueue.main.async {
+            if self.synthesizer.isSpeaking || self.synthesizer.isPaused {
+                self.synthesizer.stopSpeaking(at: .immediate)
+            }
+            self.isSpeaking = false
+            self.isPaused = false
+        }
+    }
+}
+
+/// AVSpeechSynthesizer 的回调桥：把开始/结束/暂停/继续映射成 (speaking, paused)。
+final class WereadTTSDelegate: NSObject, AVSpeechSynthesizerDelegate {
+    var onChange: ((Bool, Bool) -> Void)?
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didStart utterance: AVSpeechUtterance) {
+        onChange?(true, false)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didFinish utterance: AVSpeechUtterance) {
+        onChange?(false, false)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didCancel utterance: AVSpeechUtterance) {
+        onChange?(false, false)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didPause utterance: AVSpeechUtterance) {
+        onChange?(true, true)
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
+                           didContinue utterance: AVSpeechUtterance) {
+        onChange?(true, false)
     }
 }
