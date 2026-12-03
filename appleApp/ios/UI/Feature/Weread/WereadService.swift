@@ -494,6 +494,14 @@ final class WereadService: @unchecked Sendable {
             let json = try parseObject(data)
             try checkError(json)
             pages.append(json)
+            if pages.count == 1 {
+                let archiveCount = (json["archive"] as? [[String: Any]])?.count ?? 0
+                let bookCount = (json["books"] as? [[String: Any]])?.count ?? 0
+                let keys = json.keys.sorted().joined(separator: ",")
+                WereadService.screenDiag(
+                    "shelf/sync 首页 keys=[\(keys)] books=\(bookCount) archive分组=\(archiveCount)"
+                )
+            }
 
             var added = 0
             for book in books(fromShelfJSON: json) where !seen.contains(book.id) {
@@ -547,15 +555,15 @@ final class WereadService: @unchecked Sendable {
     /// 网页版书架拉的也是这个接口，`WebPageHarvester` 会把响应搬回来，
     /// 所以解析只写这一份，两条路共用。
     func books(fromShelfJSON json: [String: Any]) -> [WereadBook] {
-        // `books` 是书架上的书，`archive` 是归档过的书；只看 books 会少一截，
-        // 用户会觉得「书架没还原全」。
+        // `books` 是书架上的书（含被分到自定义分组的书）。`archive` 不是「归档书」，
+        // 而是**分组容器**（每项 `{name, bookIds, albumIds}`），由 `groupMap` 解析成
+        // 「书 → 组名」映射，不在这里当书展开（否则 parseBook 拿不到 bookId 会全丢）。
         let books = json["books"] as? [[String: Any]] ?? []
-        let archive = json["archive"] as? [[String: Any]] ?? []
         let groups = groupMap(json)
         let progress = progressMap(json)
         var seen = Set<String>()
         var result: [WereadBook] = []
-        for item in books + archive {
+        for item in books {
             guard var book = parseBook(item), !seen.contains(book.id) else { continue }
             seen.insert(book.id)
             if let name = groups[book.id] { book.group = name }
@@ -576,16 +584,21 @@ final class WereadService: @unchecked Sendable {
     /// 三种写法（字符串数组或对象数组）。全都试一遍，认不出来就当没分组。
     private func groupMap(_ json: [String: Any]) -> [String: String] {
         var map: [String: String] = [:]
+        // 真机 `shelf/sync` 实测：顶层没有 `bookGroups`，**分组全部在 `archive[]`**，
+        // 每项形如 `{name, bookIds, albumIds}`（name=组名，bookIds=组内书）。老版本还
+        // 见过 `bookGroups` / `book_groups` / `groups` 几种写法，一并兼容。
         var containers: [[String: Any]] = []
-        for key in ["bookGroups", "book_groups", "groups"] {
+        for key in ["archive", "bookGroups", "book_groups", "groups"] {
             if let list = json[key] as? [[String: Any]] {
                 containers.append(contentsOf: list)
             }
         }
         for group in containers {
             let name =
-                (group["title"] as? String)
-                ?? (group["name"] as? String)
+                (group["name"] as? String)
+                ?? (group["groupName"] as? String)
+                ?? (group["group_name"] as? String)
+                ?? (group["title"] as? String)
                 ?? ""
             guard !name.isEmpty else { continue }
             var ids: [String] = []
@@ -3363,7 +3376,9 @@ final class WereadService: @unchecked Sendable {
             cover: item["cover"] as? String,
             progress: min(max(percent, 0), 100),
             finished: (intValue(item["finishReading"]) ?? 0) == 1,
-            updatedAt: updated
+            updatedAt: updated,
+            category: item["category"] as? String ?? "",
+            recommend: intValue(item["recommend"]) ?? intValue(item["recommendValue"]) ?? 0
         )
     }
 

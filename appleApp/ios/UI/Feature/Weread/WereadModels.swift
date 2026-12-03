@@ -13,8 +13,12 @@ struct WereadBook: Identifiable, Hashable {
     /// 最近阅读时间（秒级时间戳），0 = 从没打开过。
     /// 书架默认就按这个倒序排 —— 网页版也是「最近读过」在最前面。
     var updatedAt: TimeInterval = 0
-    /// 网页书架上的分组名（「默认分组」「想读」这些），空串 = 没分组。
+    /// 网页书架上的分组名（来自 `shelf/sync` 的 `archive[].name`），空串 = 没分组。
     var group: String = ""
+    /// 官方分类（`books[]` 的 `category`，如「文学-外国文学」），用于「分类」排序。
+    var category: String = ""
+    /// 推荐值（接口若下发才 > 0；没下发保持 0，「推荐值」排序退化为书名序）。
+    var recommend: Int = 0
 }
 
 /// 目录里的一章。
