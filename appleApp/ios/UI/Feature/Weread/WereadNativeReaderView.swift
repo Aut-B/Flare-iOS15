@@ -1187,6 +1187,10 @@ struct WereadNativeReaderView: View {
             fontSize: fontSize,
             translationVisible: translationVisible,
             autoPager: autoPager,
+            // 面板打开或自动翻页进行中都视为「导读可见」：用户一点颜色就立刻
+            // 在阅读位置看到导读带（点「无」立即消失），不会以为又是摆设。
+            autoPaging: autoPager.isRunning || showAutoPager,
+            guideColorIndex: autoPager.guideColor,
             readerBackground: readerBackground,
             readerFont: readerFont,
             highlights: currentHighlights,
@@ -1715,7 +1719,7 @@ struct WereadNativeReaderView: View {
             .padding(.horizontal, 14)
             .padding(.top, 10)
 
-            // 速度：慢 —— 1.0 / 1.5 / 2.0 —— 快
+            // 速度：慢 —— 1.0 / 1.5 / 2.0 / 2.5 / 3.0 —— 快
             VStack(spacing: 4) {
                 HStack(spacing: 8) {
                     Text("慢")
@@ -1729,7 +1733,7 @@ struct WereadNativeReaderView: View {
                                 autoPager.restartIfNeeded()
                             }
                         ),
-                        in: 1.0...2.0,
+                        in: 1.0...3.0,
                         step: 0.5
                     )
                     Text("快")
@@ -1737,14 +1741,14 @@ struct WereadNativeReaderView: View {
                         .foregroundStyle(.secondary)
                 }
                 HStack {
-                    ForEach([1.0, 1.5, 2.0], id: \.self) { value in
+                    ForEach([1.0, 1.5, 2.0, 2.5, 3.0], id: \.self) { value in
                         Text(String(format: "%.1f", value))
                             .font(.system(size: 11, weight: autoPager.speed == value ? .semibold : .regular))
                             .foregroundStyle(autoPager.speed == value ? Color.primary : Color.secondary)
-                        if value != 2.0 { Spacer() }
+                        if value != 3.0 { Spacer() }
                     }
                 }
-                .padding(.horizontal, 26)
+                .padding(.horizontal, 22)
             }
             .padding(.horizontal, 14)
 
@@ -6708,7 +6712,7 @@ final class WereadReadingClock: ObservableObject {
 /// 不重排文本、不逐帧重绘；20fps 定时器每次只算一个 offset，开销可忽略。
 /// 到本章末尾时回调父视图翻下一章，不在这里猜章节。
 final class WereadAutoPager: ObservableObject {
-    /// 1.0 / 1.5 / 2.0 三档（对应截图滑条），映射成每秒滚动像素。
+    /// 1.0 / 1.5 / 2.0 / 2.5 / 3.0 五档（对应截图滑条），映射成每秒滚动像素。
     @Published var speed: Double = 1.5
     /// true = 上下翻页（连续滚动）；false = 左右翻页（一屏一跳）。
     @Published var vertical: Bool = true
@@ -6732,7 +6736,9 @@ final class WereadAutoPager: ObservableObject {
         switch speed {
         case ..<1.25: return 12
         case ..<1.75: return 18
-        default: return 26
+        case ..<2.25: return 26
+        case ..<2.75: return 34
+        default: return 44
         }
     }
 
@@ -6740,7 +6746,9 @@ final class WereadAutoPager: ObservableObject {
         switch speed {
         case ..<1.25: return 12
         case ..<1.75: return 8
-        default: return 5
+        case ..<2.25: return 5
+        case ..<2.75: return 4
+        default: return 3
         }
     }
 
@@ -6809,9 +6817,17 @@ final class WereadAutoPager: ObservableObject {
             reachedEndToken += 1
             return
         }
+        // 「左右翻页」：整屏跳一页，不逐帧滚动。用 CATransition 横向推入做出
+        // 翻书的观感（合成层一次性动画，比逐帧重绘正文便宜，6S 也能扛）。
         let step = scrollView.bounds.height * 0.92
         let target = min(y + step, maxY)
-        scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: true)
+        let transition = CATransition()
+        transition.type = .push
+        transition.subtype = .fromRight
+        transition.duration = 0.26
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        scrollView.layer.add(transition, forKey: "weread.pageTurn")
+        scrollView.setContentOffset(CGPoint(x: 0, y: target), animated: false)
     }
 }
 
@@ -6879,6 +6895,10 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let translationVisible: Bool
     /// 自动翻页驱动器：把 webView 交给它做原生位移。
     let autoPager: WereadAutoPager
+    /// 自动翻页是否进行中（用于显示「划线导读」）。
+    let autoPaging: Bool
+    /// 划线导读颜色索引：0 = 无，1...5 = 红/紫/蓝/绿/黄。
+    let guideColorIndex: Int
     /// 阅读背景：只切 --wr-bg / --wr-fg，不重排正文。
     let readerBackground: WereadReaderBackground
     /// 字体族：只切 --wr-font-family，不改字号/行距。
@@ -6952,6 +6972,12 @@ private struct WereadChapterWebView: UIViewRepresentable {
         context.coordinator.parent = self
         // 翻章会重建 WebView：每轮都重新挂上，自动翻页才能持续作用。
         autoPager.attach(webView)
+        // 划线导读：自动翻页时在阅读位置叠一条彩色导读带（见 Coordinator）。
+        context.coordinator.applyReadingGuide(
+            autoPaging: autoPaging,
+            guideColorIndex: guideColorIndex,
+            in: webView
+        )
         let style: UIUserInterfaceStyle = isDark ? .dark : .light
         if webView.overrideUserInterfaceStyle != style {
             webView.overrideUserInterfaceStyle = style
@@ -6995,6 +7021,61 @@ private struct WereadChapterWebView: UIViewRepresentable {
 
         init(_ parent: WereadChapterWebView) {
             self.parent = parent
+        }
+
+        /// 「划线导读」的彩色导读带（固定在屏幕阅读位置）。
+        private var readingGuide: UIView?
+        /// 上次应用的导读状态（颜色索引 / off），避免重复增删子视图。
+        private var lastGuideKey: String?
+        /// 五个导读颜色，对齐官方截图：红 / 紫 / 蓝 / 绿 / 黄。
+        static let guideUIColors: [UIColor] = [
+            .systemRed, .systemPurple, .systemBlue, .systemGreen, .systemYellow
+        ]
+
+        /// 应用/更新划线导读：自动翻页进行且选了颜色时，在阅读位置叠一条
+        /// 半透明彩色导读带；选「无」或未在自动翻页时移除。
+        ///
+        /// 只加/改一个固定子视图，不跑 JS、不改正文 DOM、不重排，6S 低开销。
+        /// 导读带 `isUserInteractionEnabled = false`，不影响选字/点击。
+        func applyReadingGuide(autoPaging: Bool, guideColorIndex: Int, in webView: WKWebView) {
+            let key = (autoPaging && guideColorIndex > 0) ? "\(guideColorIndex)" : "off"
+            if key == lastGuideKey {
+                // 状态没变也要跟随 webView 尺寸（转屏 / 字号变化后重排）。
+                if key != "off" { layoutReadingGuide(in: webView, index: guideColorIndex) }
+                return
+            }
+            lastGuideKey = key
+            if key == "off" {
+                readingGuide?.removeFromSuperview()
+                readingGuide = nil
+                return
+            }
+            layoutReadingGuide(in: webView, index: guideColorIndex)
+        }
+
+        private func layoutReadingGuide(in webView: WKWebView, index: Int) {
+            let guide: UIView
+            if let existing = readingGuide, existing.superview === webView {
+                guide = existing
+            } else {
+                readingGuide?.removeFromSuperview()
+                guide = UIView()
+                guide.isUserInteractionEnabled = false
+                guide.layer.cornerRadius = 3
+                webView.addSubview(guide)
+                readingGuide = guide
+            }
+            let colors = Self.guideUIColors
+            let color = colors[min(max(index - 1, 0), colors.count - 1)]
+            guide.backgroundColor = color.withAlphaComponent(0.26)
+            let lineHeight = max(24, parent.fontSize * 1.85)
+            guide.frame = CGRect(
+                x: 8,
+                y: webView.bounds.height * 0.34,
+                width: max(0, webView.bounds.width - 16),
+                height: lineHeight
+            )
+            webView.bringSubviewToFront(guide)
         }
 
         func load(_ html: String, in webView: WKWebView, baseURL: URL?, cookie: String) {
@@ -10505,14 +10586,31 @@ final class WereadTTSPlayer: ObservableObject {
 
     private let synthesizer = AVSpeechSynthesizer()
     private let delegate = WereadTTSDelegate()
+    /// 当前这条 utterance。快速重读时用来忽略上一条的 didCancel，
+    /// 避免把新朗读的状态 / 音频会话误清掉。
+    private var activeUtterance: AVSpeechUtterance?
+    /// 是否已把音频会话切到 .playback（忽略静音键）。由共享管理器做引用计数。
+    private var holdsAudioSession = false
 
     private init() {
         synthesizer.delegate = delegate
         // 朗读状态变化回主线程更新 UI（delegate 回调可能在内部队列）。
-        delegate.onChange = { [weak self] speaking, paused in
+        delegate.onState = { [weak self] speaking, paused, utterance in
             DispatchQueue.main.async {
-                self?.isSpeaking = speaking
-                self?.isPaused = paused
+                guard let self = self else { return }
+                // 旧 utterance 被顶掉时的 didCancel 不处理，否则会把新朗读
+                // 刚设好的状态和音频会话清掉。
+                if !speaking, let utterance = utterance, let active = self.activeUtterance,
+                   utterance !== active {
+                    return
+                }
+                self.isSpeaking = speaking
+                self.isPaused = paused
+                if speaking {
+                    self.acquireAudioSession()
+                } else if !paused {
+                    self.releaseAudioSession()
+                }
             }
         }
     }
@@ -10522,6 +10620,11 @@ final class WereadTTSPlayer: ObservableObject {
         DispatchQueue.main.async {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
+            // 关键修复：App 启动时把全局音频会话固定成 .ambient（尊重静音拨片）。
+            // TTS 若留在 .ambient，只要手机静音键打开就完全没声，用户就会以为
+            // 「点了没用」。朗读前借共享管理器切到 .playback（忽略静音键，和
+            // 微信读书一致），读完 / 停止再归还，不长期占用、不影响别的音频。
+            self.acquireAudioSession()
             if self.synthesizer.isSpeaking {
                 self.synthesizer.stopSpeaking(at: .immediate)
             }
@@ -10529,6 +10632,7 @@ final class WereadTTSPlayer: ObservableObject {
             utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
                 ?? AVSpeechSynthesisVoice(language: "zh")
             utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+            self.activeUtterance = utterance
             self.synthesizer.speak(utterance)
             self.isSpeaking = true
             self.isPaused = false
@@ -10555,38 +10659,55 @@ final class WereadTTSPlayer: ObservableObject {
             if self.synthesizer.isSpeaking || self.synthesizer.isPaused {
                 self.synthesizer.stopSpeaking(at: .immediate)
             }
+            self.activeUtterance = nil
             self.isSpeaking = false
             self.isPaused = false
+            self.releaseAudioSession()
         }
+    }
+
+    /// 切到可无视静音键的 .playback（幂等；共享管理器内部引用计数）。
+    private func acquireAudioSession() {
+        guard !holdsAudioSession else { return }
+        holdsAudioSession = true
+        Task { @MainActor in AudioSessionManager.shared.beginPlayback() }
+    }
+
+    /// 归还 .playback（幂等）。
+    private func releaseAudioSession() {
+        guard !holdsAudioSession else { return }
+        holdsAudioSession = false
+        Task { @MainActor in AudioSessionManager.shared.endPlayback() }
     }
 }
 
-/// AVSpeechSynthesizer 的回调桥：把开始/结束/暂停/继续映射成 (speaking, paused)。
+/// AVSpeechSynthesizer 的回调桥：把开始/结束/暂停/继续连同 utterance 一起回传，
+/// 供播放器区分「当前这条」和「被顶掉的旧这条」。
 final class WereadTTSDelegate: NSObject, AVSpeechSynthesizerDelegate {
-    var onChange: ((Bool, Bool) -> Void)?
+    var onState: ((Bool, Bool, AVSpeechUtterance?) -> Void)?
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didStart utterance: AVSpeechUtterance) {
-        onChange?(true, false)
+        onState?(true, false, utterance)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didFinish utterance: AVSpeechUtterance) {
-        onChange?(false, false)
+        onState?(false, false, utterance)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didCancel utterance: AVSpeechUtterance) {
-        onChange?(false, false)
+        onState?(false, false, utterance)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didPause utterance: AVSpeechUtterance) {
-        onChange?(true, true)
+        onState?(true, true, utterance)
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer,
                            didContinue utterance: AVSpeechUtterance) {
-        onChange?(true, false)
+        onState?(true, false, utterance)
     }
 }
