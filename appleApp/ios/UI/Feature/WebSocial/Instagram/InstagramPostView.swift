@@ -16,6 +16,9 @@ struct InstagramPostView: View {
     @State private var detail: IGMedia?
     @State private var comments: [IGComment] = []
     @State private var isLoadingComments = false
+    /// 评论分页游标：非空表示还有下一页。
+    @State private var nextCommentsCursor: String?
+    @State private var isLoadingMoreComments = false
     @State private var commentText = ""
     @State private var sending = false
     @State private var commentError: String?
@@ -228,6 +231,22 @@ struct InstagramPostView: View {
                 }
             }
 
+            if nextCommentsCursor != nil {
+                Button {
+                    Task { await loadMoreComments() }
+                } label: {
+                    if isLoadingMoreComments {
+                        ProgressView()
+                            .scaleEffect(0.7)
+                    } else {
+                        Text("加载更多评论")
+                            .font(.system(size: 12, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+            }
+
             HStack(spacing: 8) {
                 TextField("写评论…", text: $commentText)
                     .textFieldStyle(.roundedBorder)
@@ -290,7 +309,30 @@ struct InstagramPostView: View {
         commentError = nil
         defer { isLoadingComments = false }
         do {
-            comments = try await InstagramService.shared.comments(mediaId: media.id)
+            let page = try await InstagramService.shared.comments(mediaId: media.id)
+            comments = page.items
+            nextCommentsCursor = page.next
+        } catch {
+            commentError = error.localizedDescription
+        }
+    }
+
+    private func loadMoreComments() async {
+        guard
+            let cursor = nextCommentsCursor,
+            !cursor.isEmpty,
+            !isLoadingMoreComments
+        else { return }
+        isLoadingMoreComments = true
+        defer { isLoadingMoreComments = false }
+        do {
+            let page = try await InstagramService.shared.comments(
+                mediaId: media.id,
+                cursor: cursor
+            )
+            let known = Set(comments.map(\.id))
+            comments.append(contentsOf: page.items.filter { !known.contains($0.id) })
+            nextCommentsCursor = page.next
         } catch {
             commentError = error.localizedDescription
         }

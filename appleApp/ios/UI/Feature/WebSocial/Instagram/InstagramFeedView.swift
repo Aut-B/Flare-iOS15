@@ -118,8 +118,13 @@ struct InstagramFeedView: View {
             }
             .navigationViewStyle(.stack)
         }
-        .task {
-            await store.refreshIfNeeded()
+        .onAppear {
+            // 用 `.onAppear` 而不是 `.task`：`.task` 只在视图身份首次出现时跑一次，
+            // 切到别的 tab 再切回 Instagram 时不会重跑。首次进入若被安全模式 /
+            // 断网挡掉、或加载失败过，切回 IG 时这里再补一次「受守卫的刷新」——
+            // loaded / refreshing / 未登录都会直接跳过，不会重复发请求，
+            // 也不会刷新已经加载好的列表。
+            Task { await store.refreshIfNeeded() }
         }
     }
 

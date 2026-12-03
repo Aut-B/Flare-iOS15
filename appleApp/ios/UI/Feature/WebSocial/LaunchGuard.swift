@@ -86,6 +86,13 @@ enum LaunchGuard {
             guard fullUIShown, safeMode else { return }
             safeMode = false
             UserDefaults.standard.set(false, forKey: safeKey)
+            // 安全模式解除必须广播一次：IG 首页的自动刷新在安全模式期间会被
+            // 静默挡掉（`refreshIfNeeded` 直接 return），解除后如果不补一次，
+            // 就会一直停在「登录=是、feed 0、0 请求、无错误」，直到用户手动下拉。
+            NotificationCenter.default.post(
+                name: .flareLaunchGuardSafeModeCleared,
+                object: nil
+            )
         }
     }
 
@@ -96,6 +103,7 @@ enum LaunchGuard {
     static func markStable() {
         guard fullUIShown else { return }
         let defaults = UserDefaults.standard
+        let wasSafe = safeMode
         defaults.set(false, forKey: activeKey)
         defaults.set(0, forKey: crashKey)
         defaults.set(false, forKey: safeKey)
@@ -103,6 +111,13 @@ enum LaunchGuard {
         safeMode = false
         recoveryMode = false
         defaults.synchronize()
+        // 若本次是从安全模式里走出来的，同样广播一次，让 IG 补首屏刷新。
+        if wasSafe {
+            NotificationCenter.default.post(
+                name: .flareLaunchGuardSafeModeCleared,
+                object: nil
+            )
+        }
     }
 
     /// 用户在界面上点「仍然尝试」时调用：本次运行放行隐藏网页。
@@ -166,4 +181,13 @@ enum LaunchGuard {
     }
 
     static var lastCrashCount: Int { UserDefaults.standard.integer(forKey: crashKey) }
+}
+
+extension Notification.Name {
+    /// 安全模式解除（主界面稳定 45 秒，或进入后台 markStable）时广播。
+    /// 目前由 `InstagramStore` 监听，用来补首屏刷新——安全模式期间
+    /// `refreshIfNeeded` 会静默把自动刷新挡掉，解除后不补就会一直空着。
+    static let flareLaunchGuardSafeModeCleared = Notification.Name(
+        "flare.launchGuard.safeModeCleared"
+    )
 }
