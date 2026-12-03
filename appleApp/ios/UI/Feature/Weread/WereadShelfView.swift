@@ -358,7 +358,6 @@ struct WereadShelfView: View {
             .clipped()
     }
 
-    @ViewBuilder
     /// 封面 URL 归一化：协议相对 `//cdn..` 补 https；`http://` 升 https（ATS 会拦 http 导致空白）。
     private func normalizedCoverURL(_ raw: String?) -> URL? {
         guard var s = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else { return nil }
@@ -367,6 +366,7 @@ struct WereadShelfView: View {
         return URL(string: s)
     }
 
+    @ViewBuilder
     private func coverImage(_ book: WereadBook) -> some View {
         if let url = normalizedCoverURL(book.cover) {
             AsyncImage(url: url) { phase in
