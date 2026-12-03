@@ -7345,7 +7345,12 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 .replacingOccurrences(of: "\"", with: "\\\"")
             webView.evaluateJavaScript(
                 "document.documentElement.style.setProperty('--wr-font-family', \"\(css)\");" +
-                    "document.body && (document.body.style.fontFamily = \"\(css)\");"
+                    "document.body && (document.body.style.fontFamily = \"\(css)\");" +
+                    // 服务端正文元素常带内联 font-family，body 继承会被它盖住（换字体点了不变就是这个原因）。
+                    // 注入 !important 的样式表规则，强制覆盖 #wr-content 整棵子树，真正换字体。
+                    "var id='wr-font-override';var el=document.getElementById(id);" +
+                    "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}" +
+                    "el.textContent='#wr-content, #wr-content * { font-family: \(css) !important; }';"
             ) { _, error in
                 guard let error = error else { return }
                 self.lastReaderFont = nil
