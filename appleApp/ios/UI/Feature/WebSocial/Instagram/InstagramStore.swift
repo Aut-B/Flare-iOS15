@@ -63,7 +63,9 @@ final class InstagramStore: ObservableObject {
     private let sessionGenerationLock = NSLock()
     private var sessionGeneration = 0
     /// 监听「安全模式解除」，解除后补一次首屏刷新（见 `LaunchGuard`）。
-    private var safeModeObserver: NSObjectProtocol?
+    // nonisolated(unsafe)：deinit 是非隔离的，Swift6 下访问非 Sendable 的 NSObjectProtocol 需显式允许；
+    // 这里只在 deinit 移除观察者，单写入无并发风险。
+    private nonisolated(unsafe) var safeModeObserver: NSObjectProtocol?
 
     private init() {
         let loggedOut = defaults.bool(forKey: loggedOutKey)
