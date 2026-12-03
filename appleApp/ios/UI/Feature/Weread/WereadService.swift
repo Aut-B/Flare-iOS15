@@ -1869,6 +1869,9 @@ final class WereadService: @unchecked Sendable {
 
         var request = URLRequest(url: url)
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        // 微读 web 接口按 UA 区别对待：默认 iPhone UA 下 bookmarklist 常返 200·{}（空），
+        // 与 review/list 一样改用桌面 UA，才能拉到真实划线（否则笔记面板显示 0）。
+        request.setValue(Self.readerUserAgent, forHTTPHeaderField: "User-Agent")
         let data = try await send(request)
         let json = try parseObject(data)
         try checkError(json)

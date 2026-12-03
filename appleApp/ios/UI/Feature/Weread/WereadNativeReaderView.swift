@@ -7324,11 +7324,21 @@ private struct WereadChapterWebView: UIViewRepresentable {
             webView.evaluateJavaScript(
                 "document.documentElement.style.setProperty('--wr-font-family', \"\(css)\");" +
                     "document.body && (document.body.style.fontFamily = \"\(css)\");" +
-                    // 服务端正文元素常带内联 font-family，body 继承会被它盖住（换字体点了不变就是这个原因）。
-                    // 注入 !important 的样式表规则，强制覆盖 #wr-content 整棵子树，真正换字体。
+                    // 服务端正文元素常带内联 font-family（甚至带 !important），光靠样式表规则会被内联盖住，
+                    // 所以对 #wr-content 整棵子树的每个元素直接写 inline !important——这是最强覆盖，必胜内联。
+                    // 再加 MutationObserver，服务端动态插入的节点（译文/懒加载段落）也自动套上。
+                    "var fam = \"\(css)\";" +
+                    "var root = document.getElementById('wr-content');" +
+                    "function wrApplyFontFam(){" +
+                    "  var r = document.getElementById('wr-content'); if(!r) return;" +
+                    "  var nodes = [r].concat(Array.prototype.slice.call(r.querySelectorAll('*')));" +
+                    "  for (var i=0;i<nodes.length;i++){ try{ nodes[i].style.setProperty('font-family', fam, 'important'); }catch(e){} }" +
+                    "}" +
+                    "wrApplyFontFam();" +
                     "var id='wr-font-override';var el=document.getElementById(id);" +
                     "if(!el){el=document.createElement('style');el.id=id;(document.head||document.documentElement).appendChild(el);}" +
-                    "el.textContent='#wr-content, #wr-content * { font-family: \(css) !important; }';"
+                    "el.textContent='#wr-content, #wr-content * { font-family: ' + fam + ' !important; }';" +
+                    "if(!window.__wrFontObs && root){ window.__wrFontObs = new MutationObserver(function(){ wrApplyFontFam(); }); window.__wrFontObs.observe(root, {childList:true, subtree:true}); }"
             ) { _, error in
                 guard let error = error else { return }
                 self.lastReaderFont = nil
