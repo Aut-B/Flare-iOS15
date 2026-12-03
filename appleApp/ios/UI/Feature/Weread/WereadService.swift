@@ -2492,11 +2492,20 @@ final class WereadService: @unchecked Sendable {
             "isPrivate": 1,
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        // 证据：把实际发出的可见性字段写进诊断，便于真机核对是私密值。
-        Self.screenDiag("addReview 可见性 isPrivate=1(私密) \(context)")
+        // on-wire 证据：把「实际序列化进 httpBody 的可见性字段名+值」写进诊断，
+        // 而不是只写代码里打算发的值——真机能一眼核对云端实际收到的可见性。
+        let addVis: String = {
+            guard let body = request.httpBody,
+                  let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            else { return "无法解析body" }
+            let keys = ["isPrivate", "friendship", "type", "privacy", "isPrivateOnly", "secret", "visible"]
+            let parts = keys.compactMap { k in obj[k].map { "\(k)=\($0)" } }
+            return parts.isEmpty ? "无可见性字段(默认公开!)" : parts.joined(separator: ", ")
+        }()
+        Self.screenDiag("addReview on-wire body 可见性字段: \(addVis) \(context)")
         FlareDiagnostics.shared.record(
             .weread, "STATE",
-            "addReview 可见性 isPrivate=1(私密) \(context)"
+            "addReview on-wire body 可见性字段: \(addVis) \(context)"
         )
 
         do {
@@ -2586,10 +2595,19 @@ final class WereadService: @unchecked Sendable {
             "isPrivate": 1,
         ]
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        Self.screenDiag("editReview 可见性 isPrivate=1(私密) \(context)")
+        // on-wire 证据：编辑同样记录真实 body 里的可见性字段名+值。
+        let editVis: String = {
+            guard let body = request.httpBody,
+                  let obj = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any]
+            else { return "无法解析body" }
+            let keys = ["isPrivate", "friendship", "type", "privacy", "isPrivateOnly", "secret", "visible"]
+            let parts = keys.compactMap { k in obj[k].map { "\(k)=\($0)" } }
+            return parts.isEmpty ? "无可见性字段(默认公开!)" : parts.joined(separator: ", ")
+        }()
+        Self.screenDiag("editReview on-wire body 可见性字段: \(editVis) \(context)")
         FlareDiagnostics.shared.record(
             .weread, "STATE",
-            "editReview 可见性 isPrivate=1(私密) \(context)"
+            "editReview on-wire body 可见性字段: \(editVis) \(context)"
         )
 
         do {
