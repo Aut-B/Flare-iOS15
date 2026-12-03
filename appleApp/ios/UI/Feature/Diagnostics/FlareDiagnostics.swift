@@ -403,8 +403,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         lines.append("脱敏: cookie / token / 会话 id 一律替换为 <redacted>，不输出明文。")
         lines.append("存储: 导出文件不含成功响应体，只保留方法 / 路径 / 状态码 / 字节数 / 错误原因；笔记正文不落盘。")
         lines.append("覆盖: 微信读书·小红书·Instagram·微博转发·画中画/系统。")
-        let lastCrash = LaunchCrashTrace.lastCrash
-        lines.append("上次启动崩溃现场: " + (lastCrash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        lines.append("上次启动崩溃现场: " + (launchCrashFileText().isEmpty
             ? "无（未崩，或崩在 install() 之前 / dyld / 被 kill）"
             : "有 · 完整栈在 zip 的 launch.txt，可直接贴回来定位"))
         lines.append("")
@@ -712,7 +711,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
     /// dyld 加载失败 / 被系统 jetsam kill」——这三种情况信号处理抢不到，只能靠系统 .ips。
     private func launchText() -> String {
         var lines = ["===== 启动崩溃现场（LaunchCrashTrace 自记）====="]
-        let record = LaunchCrashTrace.lastCrash
+        let record = launchCrashFileText()
         if record.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             lines.append("(本次启动没有读到上次崩溃现场：上次没崩，或崩在 install() 之前 / dyld / 被系统 kill)")
         } else {
@@ -723,9 +722,32 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             lines.append(record)
         }
         lines.append("")
-        lines.append("当前启动最后到达阶段: \(LaunchCrashTrace.Stage.lastLoggedFromDisk()?.name ?? "读取失败")")
+        lines.append("当前启动最后到达阶段: \(launchStageName())")
         lines.append("（阶段含义：app-init→start-launch→state-isolation→bootstrap→kotlin-init→root-render→root-shown）")
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 读 Documents/flare-launch/crash.log（LaunchCrashTrace 写的：image-base + 原始栈）。
+    /// 直接读文件而非 `LaunchCrashTrace.lastCrash`，避开工程默认的 MainActor 隔离
+    /// （诊断类是非隔离的，引用 MainActor 静态属性会编译不过）。不存在返回空串。
+    private func launchCrashFileText() -> String {
+        let path = NSHomeDirectory().appending("/Documents/flare-launch/crash.log")
+        guard let data = FileManager.default.contents(atPath: path),
+              let text = String(data: data, encoding: .utf8) else { return "" }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// 读 stage.log 最后一字节并映射成阶段名（同样避开 MainActor 隔离）。
+    private func launchStageName() -> String {
+        let path = NSHomeDirectory().appending("/Documents/flare-launch/stage.log")
+        guard let data = FileManager.default.contents(atPath: path), let last = data.last else {
+            return "读取失败"
+        }
+        let map: [UInt8: String] = [
+            0x41: "app-init", 0x42: "start-launch", 0x43: "state-isolation",
+            0x44: "bootstrap", 0x45: "kotlin-init", 0x46: "root-render", 0x47: "root-shown",
+        ]
+        return map[last] ?? String(format: "0x%02X", last)
     }
 
     // MARK: - 临时导出清理
