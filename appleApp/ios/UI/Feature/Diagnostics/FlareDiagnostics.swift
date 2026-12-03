@@ -403,6 +403,10 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         lines.append("脱敏: cookie / token / 会话 id 一律替换为 <redacted>，不输出明文。")
         lines.append("存储: 导出文件不含成功响应体，只保留方法 / 路径 / 状态码 / 字节数 / 错误原因；笔记正文不落盘。")
         lines.append("覆盖: 微信读书·小红书·Instagram·微博转发·画中画/系统。")
+        let lastCrash = LaunchCrashTrace.lastCrash
+        lines.append("上次启动崩溃现场: " + (lastCrash.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "无（未崩，或崩在 install() 之前 / dyld / 被 kill）"
+            : "有 · 完整栈在 zip 的 launch.txt，可直接贴回来定位"))
         lines.append("")
 
         for module in Module.allCases {
@@ -615,6 +619,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             ("README.txt", Data(readmeText().utf8)),
             ("report.txt", Data(buildExportText().utf8)),
             ("device.txt", Data(deviceText().utf8)),
+            ("launch.txt", Data(launchText().utf8)),
             ("weread.txt", Data(moduleText(.weread).utf8)),
             ("xhs.txt", Data(moduleText(.xhs).utf8)),
             ("instagram.txt", Data(moduleText(.instagram).utf8)),
@@ -648,6 +653,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         README.txt     本说明
         report.txt     总报告（各模块汇总 + 全量事件）
         device.txt     设备 / 系统 / 画中画并存状态
+        launch.txt     启动崩溃现场（最后阶段 + 装载基址 + 原始调用栈）
         weread.txt     微信读书
         xhs.txt        小红书
         instagram.txt  Instagram
@@ -695,6 +701,30 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             let detail = Redaction.diskSafe(level: event.level, detail: event.detail)
             lines.append("[\(formatter.string(from: event.ts))] \(event.level) \(detail)")
         }
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// 启动崩溃现场（LaunchCrashTrace 自己写的）。
+    ///
+    /// 15PM / LiveContainer 侧载没法连 Mac 抓 .ips 时，这份是唯一能拿到的原始栈：
+    /// 第一行 `image-base` 是本次启动的主二进制装载基址，配合 `atos` 可把栈里的
+    /// 绝对地址还原成符号。没有崩溃时说明「上次没崩，或崩在 install() 之前 /
+    /// dyld 加载失败 / 被系统 jetsam kill」——这三种情况信号处理抢不到，只能靠系统 .ips。
+    private func launchText() -> String {
+        var lines = ["===== 启动崩溃现场（LaunchCrashTrace 自记）====="]
+        let record = LaunchCrashTrace.lastCrash
+        if record.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lines.append("(本次启动没有读到上次崩溃现场：上次没崩，或崩在 install() 之前 / dyld / 被系统 kill)")
+        } else {
+            lines.append("还原方法：用第一行 image-base 作为装载基址还原符号——")
+            lines.append("  atos -o Flare.app/Flare -arch arm64 -l <image-base> 0x<栈里的地址>")
+            lines.append("  （iOS15 的栈里地址是绝对地址，需减 slide 或直接用 -l 基址；见首行 slide）")
+            lines.append("")
+            lines.append(record)
+        }
+        lines.append("")
+        lines.append("当前启动最后到达阶段: \(LaunchCrashTrace.Stage.lastLoggedFromDisk()?.name ?? "读取失败")")
+        lines.append("（阶段含义：app-init→start-launch→state-isolation→bootstrap→kotlin-init→root-render→root-shown）")
         return lines.joined(separator: "\n") + "\n"
     }
 
