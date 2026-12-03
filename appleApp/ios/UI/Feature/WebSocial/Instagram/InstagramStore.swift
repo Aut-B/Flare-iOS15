@@ -62,6 +62,8 @@ final class InstagramStore: ObservableObject {
     /// Bridge 可能从任意线程调 `adopt`，所以计数要加锁。
     private let sessionGenerationLock = NSLock()
     private var sessionGeneration = 0
+    /// 监听「安全模式解除」，解除后补一次首屏刷新（见 `LaunchGuard`）。
+    private var safeModeObserver: NSObjectProtocol?
 
     private init() {
         let loggedOut = defaults.bool(forKey: loggedOutKey)
@@ -95,6 +97,28 @@ final class InstagramStore: ObservableObject {
         pushCredentials()
         if !isLoggedIn {
             recoverFromWebKitIfNeeded()
+        }
+        // 安全模式解除后补首屏：`.task` 早已跑完，解除那一刻如果没人再触发，
+        // IG 会一直停在「登录=是、feed 0、0 请求」直到用户手动下拉。
+        // 这里只补一次「受守卫的刷新」，loaded/refreshing/未登录都会自动跳过。
+        safeModeObserver = NotificationCenter.default.addObserver(
+            forName: .flareLaunchGuardSafeModeCleared,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            FlareDiagnostics.shared.record(
+                .instagram,
+                "STATE",
+                "安全模式解除 · 补刷新触发 · 登录=\(self.isLoggedIn ? "是" : "否") · loaded=\(self.loaded ? "是" : "否") · feed=\(self.feed.count)"
+            )
+            self.refreshAfterRecovery()
+        }
+    }
+
+    deinit {
+        if let safeModeObserver {
+            NotificationCenter.default.removeObserver(safeModeObserver)
         }
     }
 

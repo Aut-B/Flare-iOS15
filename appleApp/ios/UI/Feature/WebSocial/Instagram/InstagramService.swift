@@ -283,11 +283,18 @@ final class InstagramService {
         )
     }
 
-    func comments(mediaId: String) async throws -> [IGComment] {
-        let json = try await request(
+    /// 评论列表（分页）。首屏不带 `min_id`，往下翻传上一页的 `next_min_id`；
+    /// 响应里 `next_min_id` 为空即到底。返回元组让上层能判断还要不要「加载更多」。
+    func comments(mediaId: String, cursor: String? = nil) async throws -> (items: [IGComment], next: String?) {
+        var url =
             "\(base)/api/v1/media/\(Self.mediaID(mediaId))/comments/?can_support_threading=true&permalink_enabled=false"
-        )
-        return IGJSON.array(json["comments"]).compactMap { IGJSON.comment($0) }
+        if let cursor, !cursor.isEmpty {
+            url += "&min_id=\(cursor)"
+        }
+        let json = try await request(url)
+        let items = IGJSON.array(json["comments"]).compactMap { IGJSON.comment($0) }
+        let next = IGJSON.string(json["next_min_id"])
+        return (items, next)
     }
 
     @discardableResult
