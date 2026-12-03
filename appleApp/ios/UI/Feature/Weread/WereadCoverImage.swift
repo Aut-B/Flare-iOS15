@@ -39,7 +39,7 @@ final class WereadCoverCache {
     }
 
     /// 128 像素一档：拼贴(120px)和书格(240px)分开缓存，避免缩略图把大图糊掉。
-    private static func key(_ url: String, _ maxPixel: Int) -> String {
+    private static func key(_ url: String, maxPixel: Int) -> String {
         guard maxPixel > 0 else { return url }
         let bucket = ((maxPixel + 127) / 128) * 128
         return "\(url)|\(bucket)"
