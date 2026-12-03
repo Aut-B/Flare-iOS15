@@ -343,6 +343,17 @@ internal class VVOService private constructor(
     private suspend fun currentCredential(): VVoCredential? = credentialFlow.firstOrNull()
 
     private suspend fun currentChocolate(): String? = currentCredential()?.chocolate
+
+    /// 微博网页版（weibo.com/ajax）要的 XSRF-TOKEN 在同域 cookie 里，
+    /// 不是 m.weibo.cn 的 config.st（6 字符）。从这里解析真实 XSRF-TOKEN；
+    /// cookie 里没有就返回 null（调用方如实记录、不发该 token）。
+    suspend fun webXsrfToken(): String? =
+        currentChocolate()
+            ?.split(';')
+            ?.mapNotNull { it.toCookiePairOrNull() }
+            ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
+            ?.second
+            ?.takeIf { it.isNotBlank() }
 }
 
 private fun VVoCredential.isRefreshedAfter(other: VVoCredential): Boolean {
@@ -620,6 +631,14 @@ private val VVOHeaderPlugin =
                 ensure("Origin", if (isWebRepost) "https://weibo.com" else "https://$vvoHost")
                 val st = request.headers["X-Xsrf-Token"].orEmpty()
                 val cookieLen = request.headers["Cookie"]?.length ?: 0
+                // Xsrf 来源判据：网页版应来自 cookie 的 XSRF-TOKEN；
+                // 若是 6 字符短值，多半是误把 m.weibo.cn 的 st 传给了 weibo.com。
+                val xsrfSource = when {
+                    st.isEmpty() -> "无"
+                    isWebRepost && st.length > 6 -> "cookie(XSRF-TOKEN)"
+                    isWebRepost -> "st(疑误用)"
+                    else -> "st(m.weibo.cn)"
+                }
                 // 用「Xxx长度=N」而不是「Xxx=N字符」：后者会被 Redaction 当成
                 // 敏感值抹成 <redacted>，导致诊断反而看不出真实长度。
                 VVOWriteRequestSnapshot.update(
@@ -632,6 +651,7 @@ private val VVOHeaderPlugin =
                         " · Referer=${if (has("Referer")) "有" else "无"}" +
                         " · Cookie长度=$cookieLen" +
                         " · Xsrf令牌=${if (st.isEmpty()) "无" else "有"}" +
+                        " · Xsrf来源=$xsrfSource" +
                         " · Xsrf长度=${st.length}" +
                         " · Xsrf相对上次=${if (VVOWriteRequestSnapshot.stChanged(st)) "已变" else "未变(复用)"}",
                 )

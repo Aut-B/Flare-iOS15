@@ -494,7 +494,7 @@ internal class VVODataSource(
             val kind = when (composeStatus) {
                 is ComposeStatus.VVOComment -> "comments/reply"
                 is ComposeStatus.Reply -> "comments/create"
-                is ComposeStatus.Quote -> "weibo.com/ajax/statuses/normal_repost[网页版]"
+                is ComposeStatus.Quote -> "weibo.com/ajax/statuses/normal_repost[网页版,cookie XSRF]"
                 else -> "statuses/update"
             }
             if (composeStatus is ComposeStatus.Quote) {
@@ -533,13 +533,19 @@ internal class VVODataSource(
                     picId = mediaId,
                 )
             } else if (composeStatus is ComposeStatus.Quote) {
-                // 真修：走微博网页版转发，body 不含 st/_s/from，鉴权靠 cookie + Xsrf。
+                // 真修：走微博网页版转发，body 不含 st/_s/from。
+                // XSRF 必须用 weibo.com 同域 cookie 的 XSRF-TOKEN，不是 m.weibo.cn 的 6 字符 st。
+                val webXsrf = service.webXsrfToken()
+                VVOWriteRequestSnapshot.update(
+                    "网页版转发 endpoint=https://weibo.com/ajax/statuses/normal_repost" +
+                        " · Xsrf来源=${if (webXsrf == null) "无(cookie无XSRF-TOKEN)" else "cookie(XSRF-TOKEN)"}",
+                )
                 service.repostStatusWeb(
                     url = "https://weibo.com/ajax/statuses/normal_repost",
                     id = composeStatus.statusKey.id,
                     comment = data.content,
                     visible = visible,
-                    xsrfToken = st,
+                    xsrfToken = webXsrf.orEmpty(),
                 )
             } else {
                 service.updateStatus(

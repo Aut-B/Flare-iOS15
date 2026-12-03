@@ -65,7 +65,7 @@ internal interface StatusApi {
     /// 微博网页版转发（真修）：weibo.com/ajax/statuses/normal_repost。
     /// 实锤参考 leonfox28/tidemeld 的 WeiboAPI.repostStatus：网页版 body 只有
     /// id/comment/is_comment/comment_ori/is_repost/visible，不发 st/_s/from；
-    /// 鉴权靠 cookie（SUB/SSOLogin）+ X-Xsrf-Token（st）。
+    /// 鉴权靠 cookie（SUB/SSOLogin）+ X-Xsrf-Token（取 cookie 里的 XSRF-TOKEN，不是 st）。
     /// 之前走 m.weibo.cn/api/statuses/repost + st 被判「操作频繁」，是移动端错路。
     @POST
     @FormUrlEncoded
