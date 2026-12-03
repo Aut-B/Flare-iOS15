@@ -8,11 +8,14 @@ struct WereadShelfSection: Identifiable, Hashable {
 }
 
 /// 书架排序方式。顶部排序 tab 直接绑定它；纯数据变换，可单测。
+/// 顺序 = tab 显示顺序：默认 / 更新 / 进度 / 推荐值 / 书名 / 分类。
 enum WereadShelfSort: String, CaseIterable, Identifiable {
-    case recent = "最近阅读"
-    case updated = "最近更新"
-    case progress = "阅读进度"
+    case recent = "默认"
+    case updated = "更新"
+    case progress = "进度"
+    case recommend = "推荐值"
     case title = "书名"
+    case category = "分类"
 
     var id: String { rawValue }
     var label: String { rawValue }
@@ -54,9 +57,25 @@ enum WereadShelfSections {
                 }
                 return left.element.progress > right.element.progress
             }.map { $0.element }
+        case .recommend:
+            // 推荐值接口不一定下发：没下发时全为 0，退化为书名序，不乱排。
+            return books.sorted { left, right in
+                if left.recommend == right.recommend {
+                    return (left.title as NSString).localizedCompare(right.title) == .orderedAscending
+                }
+                return left.recommend > right.recommend
+            }
         case .title:
             return books.sorted { left, right in
                 (left.title as NSString).localizedCompare(right.title) == .orderedAscending
+            }
+        case .category:
+            // 官方 category（如「文学-外国文学」），分类相同再按书名。
+            return books.sorted { left, right in
+                if left.category != right.category {
+                    return (left.category as NSString).localizedCompare(right.category) == .orderedAscending
+                }
+                return (left.title as NSString).localizedCompare(right.title) == .orderedAscending
             }
         }
     }
