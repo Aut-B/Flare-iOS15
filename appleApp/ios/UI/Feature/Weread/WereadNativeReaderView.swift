@@ -567,6 +567,93 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
             }
         }
+        // 「书架」：旧顶栏设置菜单整合到这里（目录/章节 + 自动翻译/背景/字体等），
+        // 与 上/下/主页 同款圆形风格，位于「上」右侧（原目录位置）。
+        .overlay(alignment: .bottomLeading) {
+            if !isPDF, !chapters.isEmpty {
+                Menu {
+                    Button {
+                        showChapters = true
+                    } label: {
+                        Label("目录 / 章节", systemImage: "list.bullet")
+                    }
+                    Divider()
+                    Button { Task { await reloadChapter() } } label: {
+                        Label("重新加载本章", systemImage: "arrow.clockwise")
+                    }
+                    Button { showWeb = true } label: {
+                        Label("网页版阅读器", systemImage: "safari")
+                    }
+                    Button { showNotes = true } label: {
+                        Label("笔记（\(cloudNoteEntries.count)）", systemImage: "text.quote")
+                    }
+                    Button { showAutoPager = true } label: {
+                        Label("自动翻页", systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                    Menu {
+                        ForEach(WereadReaderBackground.allCases, id: \.rawValue) { item in
+                            Button { selectReaderBackground(item) } label: {
+                                Label(item.title + (readerBackground == item ? " ✓" : ""), systemImage: "circle.fill")
+                            }
+                        }
+                    } label: {
+                        Label("阅读背景（\(readerBackground.title)）", systemImage: "paintpalette")
+                    }
+                    Menu {
+                        ForEach(WereadReaderFont.allCases, id: \.rawValue) { font in
+                            Button { selectReaderFont(font) } label: {
+                                Label(font.title + (readerFont == font ? " ✓" : ""), systemImage: "textformat")
+                            }
+                        }
+                    } label: {
+                        Label("字体（\(readerFont.title)）", systemImage: "textformat")
+                    }
+                    Button {
+                        if let uid = current?.uid, uid > 0 {
+                            lightBookmark = WereadReadingPosition(chapterUid: uid, offset: scrollOffset)
+                        }
+                    } label: {
+                        Label("标记当前位置", systemImage: "bookmark")
+                    }
+                    if let bookmark = lightBookmark {
+                        Button { Task { await jumpToBookmark(bookmark) } } label: {
+                            Label("回到标记位置", systemImage: "bookmark.fill")
+                        }
+                    }
+                    Divider()
+                    Button { startTranslation() } label: {
+                        Label(translationOn ? "翻译已开启" : "开启自动翻译（实验）", systemImage: "character.bubble")
+                    }
+                    .disabled(translationOn || translationBusy)
+                    Button { showTranslation() } label: {
+                        Label("显示译文", systemImage: "text.bubble")
+                    }
+                    .disabled(!translationOn || translationVisible || translationBusy)
+                    Button { translationVisible = false } label: {
+                        Label("只看原文", systemImage: "text.alignleft")
+                    }
+                    .disabled(!translationVisible)
+                    if translationOn {
+                        Button(role: .destructive) { startCancellingTranslation() } label: {
+                            Label("取消翻译", systemImage: "xmark.circle")
+                        }
+                        .disabled(translationBusy)
+                    }
+                } label: {
+                    Image(systemName: "books.vertical")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(pageTurnInk.opacity(0.82))
+                        .frame(width: 48, height: 48)
+                        .background(Circle().fill(pageTurnSurface).frame(width: 44, height: 44))
+                        .overlay(Circle().strokeBorder(pageTurnInk.opacity(0.16), lineWidth: 0.75).frame(width: 44, height: 44))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 72)
+                .padding(.bottom, 12)
+                .accessibilityLabel("书架与阅读设置")
+            }
+        }
         .overlay(alignment: .bottomTrailing) {
             if !isPDF, !chapters.isEmpty {
                 pageTurnButton(
@@ -1416,127 +1503,18 @@ struct WereadNativeReaderView: View {
                     .accessibilityLabel("返回原阅读位置")
                 }
 
+                // 顶栏右侧放大镜 = 搜索本书（原目录按钮的位置）。
                 Button {
-                    showChapters = true
+                    showBookSearch = true
                 } label: {
-                    Image(systemName: "list.bullet")
+                    Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .semibold))
                         .frame(width: 36, height: 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("目录")
+                .accessibilityLabel("搜索本书")
 
-                Menu {
-                    Button {
-                        Task { await reloadChapter() }
-                    } label: {
-                        Label("重新加载本章", systemImage: "arrow.clockwise")
-                    }
-                    Button {
-                        showWeb = true
-                    } label: {
-                        Label("网页版阅读器", systemImage: "safari")
-                    }
-                    Button {
-                        showNotes = true
-                    } label: {
-                        Label("笔记（\(cloudNoteEntries.count)）", systemImage: "text.quote")
-                    }
-                    // 搜索本书：全书内搜关键词，列章节+片段，点击跳转。
-                    Button {
-                        showBookSearch = true
-                    } label: {
-                        Label("搜索本书", systemImage: "magnifyingglass")
-                    }
-                    // 自动翻页/自动阅读：照官方底部浮层（速度档/翻页方式/划线导读）。
-                    Button {
-                        showAutoPager = true
-                    } label: {
-                        Label("自动翻页", systemImage: "text.line.last.and.arrowtriangle.forward")
-                    }
-                    // 阅读背景：只切 CSS 变量，不重排正文。
-                    Menu {
-                        ForEach(WereadReaderBackground.allCases, id: \.rawValue) { item in
-                            Button {
-                                selectReaderBackground(item)
-                            } label: {
-                                Label(
-                                    item.title + (readerBackground == item ? " ✓" : ""),
-                                    systemImage: "circle.fill"
-                                )
-                            }
-                        }
-                    } label: {
-                        Label("阅读背景（\(readerBackground.title)）", systemImage: "paintpalette")
-                    }
-                    // 字体族：只切字体，不动字号/行距；按书记住。
-                    Menu {
-                        ForEach(WereadReaderFont.allCases, id: \.rawValue) { font in
-                            Button {
-                                selectReaderFont(font)
-                            } label: {
-                                Label(
-                                    font.title + (readerFont == font ? " ✓" : ""),
-                                    systemImage: "textformat"
-                                )
-                            }
-                        }
-                    } label: {
-                        Label("字体（\(readerFont.title)）", systemImage: "textformat")
-                    }
-                    // 轻量书签：会话内记住/回到一个位置，解决「没书签不知道看到哪」。
-                    Button {
-                        if let uid = current?.uid, uid > 0 {
-                            lightBookmark = WereadReadingPosition(chapterUid: uid, offset: scrollOffset)
-                        }
-                    } label: {
-                        Label("标记当前位置", systemImage: "bookmark")
-                    }
-                    if let bookmark = lightBookmark {
-                        Button {
-                            Task { await jumpToBookmark(bookmark) }
-                        } label: {
-                            Label("回到标记位置", systemImage: "bookmark.fill")
-                        }
-                    }
-                    Divider()
-                    Button {
-                        startTranslation()
-                    } label: {
-                        Label(
-                            translationOn ? "翻译已开启" : "开启自动翻译（实验）",
-                            systemImage: "character.bubble"
-                        )
-                    }
-                    .disabled(translationOn || translationBusy)
-                    Button {
-                        showTranslation()
-                    } label: {
-                        Label("显示译文", systemImage: "text.bubble")
-                    }
-                    .disabled(!translationOn || translationVisible || translationBusy)
-                    Button {
-                        translationVisible = false
-                    } label: {
-                        Label("只看原文", systemImage: "text.alignleft")
-                    }
-                    .disabled(!translationVisible)
-                    if translationOn {
-                        Button(role: .destructive) {
-                            startCancellingTranslation()
-                        } label: {
-                            Label("取消翻译", systemImage: "xmark.circle")
-                        }
-                        .disabled(translationBusy)
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 36, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
             }
         }
         .padding(.horizontal, 10)
