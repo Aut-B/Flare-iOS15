@@ -309,6 +309,44 @@ final class XhsStore: ObservableObject {
         XhsService.shared.cookie = cookie
     }
 
+    /// 冷启动可能只恢复了 cookie 串里的 `web_session`，丢了 `a1` / `webId`
+    /// （build131 真机诊断 `a1=无, webId=无`）。这两个是 `X-S-Common` 的指纹字段
+    /// （`s5`=a1、`s14`=webId），缺了会让请求指纹和页面实际发出的会话对不上。
+    /// 这里只在本地值不足时，从持久的网页 cookie 仓库里已有的同名值回填：
+    /// 不发任何请求、不伪造，仓库里没有就保持原样交给后续「登录态不完整」提示。
+    /// 回填是否真的解除 461 必须真机验证，这里不预设，只把请求指纹对齐真实会话。
+    private func backfillFingerprintIfNeeded() async {
+        guard isLoggedIn else { return }
+        let current = cookie
+        guard
+            !current.isEmpty,
+            !XhsFingerprint.missingFingerprintKeys(in: current).isEmpty
+        else {
+            // 指纹齐全、或根本没有 cookie，都不需要动。
+            return
+        }
+        let cookies = await webKitCookies()
+        let targets = Self.xhsCookies(from: cookies)
+        var additions: [String: String] = [:]
+        for key in XhsFingerprint.fingerprintKeys {
+            if let value = CookieJar.value(targets, named: key), !value.isEmpty {
+                additions[key] = value
+            }
+        }
+        guard !additions.isEmpty else { return }
+        let merged = XhsFingerprint.merge(additions, into: current)
+        guard merged.changed, merged.header != current else { return }
+        // 只更新本地已保存的 cookie 串；`refresh()` 紧接着的 `pushCredentials()` /
+        // `applyCookies()` 会把回填后的会话灌进签名页和 `X-S-Common`。
+        defaults.set(merged.header, forKey: cookieKey)
+        let stillMissing = XhsFingerprint.missingFingerprintKeys(in: merged.header)
+        FlareDiagnostics.shared.record(
+            .xhs,
+            "STATE",
+            "指纹回填：补入 \(additions.keys.sorted().joined(separator: ","))，仍缺 \(stillMissing.isEmpty ? "无" : stillMissing.joined(separator: ","))"
+        )
+    }
+
     // MARK: - 首页流
 
     func refreshIfNeeded() async {
@@ -339,6 +377,9 @@ final class XhsStore: ObservableObject {
 
     func refresh() async {
         guard isLoggedIn else { return }
+        // 冷启动常只恢复了 web_session，缺 a1/webId 会让 X-S-Common 指纹对不上。
+        // 先尝试用真实网页 cookie 仓库把指纹补回来，再发首页流（纯本地读取）。
+        await backfillFingerprintIfNeeded()
         pushCredentials()
         generation += 1
         let token = generation
