@@ -114,3 +114,78 @@ nonisolated enum XhsFeedState: Equatable {
         }
     }
 }
+
+/// 小红书风控指纹（`a1` / `webId`）与本地 cookie 串的处理。
+///
+/// 背景：build131 真机诊断里请求头是 `a1=无, webId=无`，而 `X-S-Common` 的
+/// `s5`=`a1`、`s14`=`webId` 正是从这段 cookie 串里取的。缺了它们，请求携带的
+/// 设备指纹和页面实际发出的会话对不上，容易被判 461。这里只做纯字符串处理：
+/// 不发请求、不伪造 —— 只在本地 cookie 串缺字段时，把「真实网页 cookie 仓库里
+/// 本来就有的同名值」补回去。回填能否解除 461 必须真机验证，本文件不预设。
+///
+/// 单独放这里、只用 Foundation，是为了能被 `LogicTests` 直接编译进来断言
+/// （`XhsStore` 依赖 `WKWebView`，纯逻辑测试目标拉不动它）。
+nonisolated enum XhsFingerprint {
+    /// 决定 `X-S-Common` 的两个关键指纹字段（顺序固定，便于测试）。
+    static let fingerprintKeys = ["a1", "webId"]
+
+    /// 从 `Cookie:` 串取某个 key 的值（与 `CookieJar.value(inHeader:)` 等价，
+    /// 但不要 UIKit/WebKit 依赖）。
+    static func value(inHeader header: String, named name: String) -> String? {
+        for part in header.split(separator: ";") {
+            let piece = part.trimmingCharacters(in: .whitespaces)
+            guard let index = piece.firstIndex(of: "=") else { continue }
+            if String(piece[piece.startIndex..<index]) == name {
+                let value = String(piece[piece.index(after: index)...])
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                return value
+            }
+        }
+        return nil
+    }
+
+    /// 这段 cookie 串里，指纹字段还缺哪些（空值算缺）。按 `fingerprintKeys` 顺序返回。
+    static func missingFingerprintKeys(in header: String) -> [String] {
+        fingerprintKeys.filter { (value(inHeader: header, named: $0) ?? "").isEmpty }
+    }
+
+    /// 完整的登录态：`web_session`（登录凭据）+ 两个指纹字段都在。
+    static func isSessionComplete(_ header: String) -> Bool {
+        !(value(inHeader: header, named: "web_session") ?? "").isEmpty
+            && missingFingerprintKeys(in: header).isEmpty
+    }
+
+    /// 把 `additions` 里「原串没有、或值为空」的 key 补到末尾；已有的非空值绝不覆盖。
+    /// 返回回填后的串与是否真的改动（`changed` 为 false 时原串原样返回）。
+    static func merge(
+        _ additions: [String: String],
+        into header: String
+    ) -> (header: String, changed: Bool) {
+        var pairs: [(name: String, value: String)] = []
+        for part in header.split(separator: ";") {
+            let piece = part.trimmingCharacters(in: .whitespaces)
+            guard let index = piece.firstIndex(of: "=") else { continue }
+            let key = String(piece[piece.startIndex..<index])
+            guard !key.isEmpty else { continue }
+            let value = String(piece[piece.index(after: index)...])
+            pairs.append((key, value))
+        }
+        var changed = false
+        for (name, raw) in additions.sorted(by: { $0.key < $1.key }) {
+            let newValue = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !newValue.isEmpty else { continue }
+            if let existing = pairs.firstIndex(where: { $0.name == name }) {
+                if pairs[existing].value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    pairs[existing].value = newValue
+                    changed = true
+                }
+            } else {
+                pairs.append((name, newValue))
+                changed = true
+            }
+        }
+        guard changed else { return (header, false) }
+        let out = pairs.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
+        return (out, true)
+    }
+}
