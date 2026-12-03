@@ -80,6 +80,7 @@ internal interface StatusApi {
         @Header("X-Xsrf-Token") xsrfToken: String,
         @Header("User-Agent") userAgent: String = VVO_MOBILE_UA,
         @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
+        @Header("MWeibo-Pwa") mweiboPwa: String = "1",
         @Header("Origin") origin: String = "https://weibo.com",
     ): VVOResponse<Status>
 

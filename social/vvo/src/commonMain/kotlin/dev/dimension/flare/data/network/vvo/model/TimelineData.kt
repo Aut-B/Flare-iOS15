@@ -44,6 +44,8 @@ internal data class VVOResponse<T>(
     val msg: String? = null,
     @SerialName("http_code")
     val httpCode: Long? = null,
+    /// 服务端返回的完整 JSON 原文（诊断用，失败时能看到 msg/code/url 真实原因）。
+    val rawJson: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -56,6 +58,7 @@ internal class VVOResponseSerializer<T>(
             element<Long?>("ok")
             element<String?>("msg")
             element<Long?>("http_code")
+            element<String?>("rawJson")
         }
 
     override fun deserialize(decoder: Decoder): VVOResponse<T> {
@@ -77,7 +80,7 @@ internal class VVOResponseSerializer<T>(
         val msg = (obj["msg"] as? JsonPrimitive)?.contentOrNull
         val httpCode = obj["http_code"]?.jsonPrimitive?.longOrNull
 
-        return VVOResponse(data, ok, msg, httpCode)
+        return VVOResponse(data, ok, msg, httpCode, obj.toString())
     }
 
     override fun serialize(
@@ -95,6 +98,7 @@ internal class VVOResponseSerializer<T>(
                 value.ok?.let { put("ok", JsonPrimitive(it)) }
                 value.msg?.let { put("msg", JsonPrimitive(it)) }
                 value.httpCode?.let { put("http_code", JsonPrimitive(it)) }
+                // rawJson 只用于诊断，不回写进序列化输出。
             }
         jsonEncoder.encodeJsonElement(obj)
     }

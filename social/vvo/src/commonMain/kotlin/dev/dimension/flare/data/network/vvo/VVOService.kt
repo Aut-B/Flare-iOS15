@@ -354,6 +354,40 @@ internal class VVOService private constructor(
             ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
             ?.second
             ?.takeIf { it.isNotBlank() }
+
+    /// 网页版 XSRF-TOKEN 只有访问过 weibo.com 才会由服务端 Set-Cookie 下发；
+    /// m.weibo.cn 登录的 cookie 里通常没有。转发前先 warm-up GET weibo.com，
+    /// 把响应里新下发的 XSRF-TOKEN（以及被刷新的 SUB/SUBP）merge 回 cookie 并落库，
+    /// 返回是否拿到 XSRF-TOKEN。拿不到就返回 null，调用方如实记录、不拿 st 顶替。
+    suspend fun warmupWebXsrf(): String? {
+        val cred = currentCredential() ?: return webXsrfToken()
+        return try {
+            val response =
+                httpClientFactory {
+                    install(VVOHeaderPlugin) {
+                        chocolateProvider = { cred.chocolate }
+                    }
+                }.get("https://weibo.com/")
+            val merged =
+                mergeVvoCookieHeader(
+                    currentCookieHeader = cred.chocolate,
+                    setCookieHeaders = response.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
+                )
+            if (merged != null && merged != cred.chocolate) {
+                val updated = cred.copy(chocolate = merged)
+                onCredentialRefreshed(updated)
+            }
+            merged?.split(';')
+                ?.mapNotNull { it.toCookiePairOrNull() }
+                ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
+                ?.second
+                ?.takeIf { it.isNotBlank() }
+                ?: webXsrfToken()
+        } catch (t: Throwable) {
+            VVOWriteRequestSnapshot.update("warmup失败(${t.message ?: "unknown"})")
+            webXsrfToken()
+        }
+    }
 }
 
 private fun VVoCredential.isRefreshedAfter(other: VVoCredential): Boolean {
@@ -627,7 +661,7 @@ private val VVOHeaderPlugin =
                 }
                 ensure("User-Agent", VVO_MOBILE_UA)
                 ensure("X-Requested-With", "XMLHttpRequest")
-                if (!isWebRepost) ensure("MWeibo-Pwa", "1")
+                ensure("MWeibo-Pwa", "1")
                 ensure("Origin", if (isWebRepost) "https://weibo.com" else "https://$vvoHost")
                 val st = request.headers["X-Xsrf-Token"].orEmpty()
                 val cookieLen = request.headers["Cookie"]?.length ?: 0

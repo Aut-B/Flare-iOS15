@@ -535,17 +535,24 @@ internal class VVODataSource(
             } else if (composeStatus is ComposeStatus.Quote) {
                 // 真修：走微博网页版转发，body 不含 st/_s/from。
                 // XSRF 必须用 weibo.com 同域 cookie 的 XSRF-TOKEN，不是 m.weibo.cn 的 6 字符 st。
-                val webXsrf = service.webXsrfToken()
+                // warm-up：访问 weibo.com 拿服务端下发的 XSRF-TOKEN（m.weibo.cn 登录 cookie 里没有）。
+                val webXsrf = service.warmupWebXsrf()
+                val repostId = composeStatus.statusKey.id
+                val idShape = if (repostId.all { it.isDigit() }) "数字" else "非数字(bid?)"
                 VVOWriteRequestSnapshot.update(
-                    "网页版转发 endpoint=https://weibo.com/ajax/statuses/normal_repost" +
-                        " · Xsrf来源=${if (webXsrf == null) "无(cookie无XSRF-TOKEN)" else "cookie(XSRF-TOKEN)"}",
+                    "warmup=done · XSRF-TOKEN=${if (webXsrf == null) "未拿到(停下不拿st顶替)" else "拿到"}" +
+                        " · id形态=$idShape · id长度=${repostId.length}" +
+                        " · endpoint=https://weibo.com/ajax/statuses/normal_repost",
                 )
+                if (webXsrf == null) {
+                    throw Exception("网页版转发缺少 XSRF-TOKEN（warm-up 未拿到，不拿 st 顶替）")
+                }
                 service.repostStatusWeb(
                     url = "https://weibo.com/ajax/statuses/normal_repost",
-                    id = composeStatus.statusKey.id,
+                    id = repostId,
                     comment = data.content,
                     visible = visible,
-                    xsrfToken = webXsrf.orEmpty(),
+                    xsrfToken = webXsrf,
                 )
             } else {
                 service.updateStatus(
@@ -756,6 +763,7 @@ internal fun VVOResponse<*>.requireOk(requestDetail: String = "") {
     }
     if (ok != null && ok == 0L) {
         val reason = msg?.takeIf { it.isNotBlank() } ?: "请求被微博拒绝（ok=0）"
-        throw Exception("微博接口失败：$reason | http_code=$http ok=$ok$suffix")
+        throw Exception("微博接口失败：$reason | http_code=$http ok=$ok" +
+            (rawJson?.let { " | 服务端原文=$it" } ?: "") + suffix)
     }
 }
