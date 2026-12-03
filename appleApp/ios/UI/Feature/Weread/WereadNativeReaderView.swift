@@ -1869,8 +1869,10 @@ struct WereadNativeReaderView: View {
         let chapterIndex: Int
         let chapterTitle: String
         let snippet: String
+        /// 命中在「章内纯文本」里的绝对偏移（用于点结果后跳到该位置）。
+        let chapterOffset: Int
         let range: NSRange
-        var id: String { "\(chapterUid)-\(range.location)" }
+        var id: String { "\(chapterUid)-\(chapterOffset)" }
     }
 
     /// 从章节 HTML 里剥出可读纯文本（只保留 wr-content 里的正文）。
@@ -1905,6 +1907,10 @@ struct WereadNativeReaderView: View {
         bookSearchResults = []
         let needle = trimmed as NSString
         var hits: [WereadBookSearchHit] = []
+        // 去重集合：同一章同一位置、或完全相同的片段只保留一条，
+        // 避免同一 snippet 重复刷屏（用户截图 6 条全一样就是这个原因）。
+        var seenKeys = Set<String>()
+        var seenSnippets = Set<String>()
         let maxChapters = min(chapters.count, 20)
         for position in 0..<maxChapters {
             if Task.isCancelled { break }
@@ -1927,13 +1933,20 @@ struct WereadNativeReaderView: View {
                 let contextStart = max(0, found.location - 24)
                 let contextLen = min(plain.length - contextStart, needle.length + 48)
                 let snippet = plain.substring(with: NSRange(location: contextStart, length: contextLen))
-                hits.append(WereadBookSearchHit(
-                    chapterUid: chapter.uid,
-                    chapterIndex: chapter.index,
-                    chapterTitle: chapter.title,
-                    snippet: snippet,
-                    range: NSRange(location: found.location - contextStart, length: needle.length)
-                ))
+                let key = "\(chapter.uid)-\(found.location)"
+                let perChapter = hits.filter { $0.chapterUid == chapter.uid }.count
+                if !seenKeys.contains(key), !seenSnippets.contains(snippet), perChapter < 4 {
+                    seenKeys.insert(key)
+                    seenSnippets.insert(snippet)
+                    hits.append(WereadBookSearchHit(
+                        chapterUid: chapter.uid,
+                        chapterIndex: chapter.index,
+                        chapterTitle: chapter.title,
+                        snippet: snippet,
+                        chapterOffset: found.location,
+                        range: NSRange(location: found.location - contextStart, length: needle.length)
+                    ))
+                }
                 searchStart = found.location + needle.length
                 if hits.count >= 40 { break }
             }
@@ -2419,7 +2432,13 @@ struct WereadNativeReaderView: View {
                     List(bookSearchResults) { hit in
                         Button {
                             showBookSearch = false
-                            Task { await open(hit.chapterIndex) }
+                            // 跳到命中位置：先开该章，再按章内字符偏移滚过去。
+                            let chapterIdx = hit.chapterIndex
+                            let hitOffset = hit.chapterOffset
+                            Task {
+                                await open(chapterIdx)
+                                scrollRequest = WereadScrollTarget(offset: hitOffset, fraction: 0)
+                            }
                         } label: {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(hit.chapterTitle.isEmpty ? "第 \(hit.chapterIndex + 1) 章" : hit.chapterTitle)
@@ -7719,8 +7738,8 @@ enum WereadReaderHTML {
             position: fixed;
             display: none;
             z-index: 99999;
-            gap: 2px;
-            padding: 6px 5px;
+            gap: 1px;
+            padding: 6px 4px;
             border-radius: 12px;
             background: rgba(44, 44, 46, 0.96);
             box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
@@ -7730,8 +7749,8 @@ enum WereadReaderHTML {
         #wr-tools button {
             border: 0;
             border-radius: 8px;
-            padding: 5px 4px;
-            min-width: 52px;
+            padding: 5px 3px;
+            min-width: 44px;
             font: 11px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
             color: #fff;
             background: transparent;
@@ -7740,7 +7759,7 @@ enum WereadReaderHTML {
             align-items: center;
             gap: 4px;
         }
-        #wr-tools button svg { width: 19px; height: 19px; stroke: #fff; fill: none; stroke-width: 1.6; }
+        #wr-tools button svg { width: 17px; height: 17px; stroke: #fff; fill: none; stroke-width: 1.6; }
         #wr-tools button:active { background: rgba(255, 255, 255, 0.16); }
         </style>
         </head>
@@ -8163,15 +8182,27 @@ enum WereadReaderHTML {
                     return false;
                 }
                 if (!rect || (rect.width === 0 && rect.height === 0)) return false;
-                var top = rect.top - 46;
+                // 先显示（隐藏可见性）量出工具栏真实宽高，再按实际尺寸定位：
+                // 不再按旧的「4 按钮宽 124px」写死，否则 6 按钮在 6S 窄屏会偏右、
+                // 后两个（翻译/听当前）被挤出屏幕，且错位盖住选区手柄。
+                tools.style.display = 'flex';
+                tools.style.visibility = 'hidden';
+                var tw = tools.offsetWidth || 0;
+                var th = tools.offsetHeight || 0;
+                if (tw <= 0) tw = 300;
+                if (th <= 0) th = 44;
+                // 水平：以选区中心居中，按真实宽度左右夹取，绝不出屏。
+                var left = rect.left + rect.width / 2 - tw / 2;
+                left = Math.max(8, Math.min(left, window.innerWidth - tw - 8));
+                // 垂直：优先选区上方留 8px（不遮字）；上方不够放下方；仍放不下夹取。
+                var top = rect.top - th - 8;
                 if (top < 8) top = rect.bottom + 8;
-                if (top + 40 > window.innerHeight - 8) {
-                    top = Math.max(8, rect.top - 46);
+                if (top + th > window.innerHeight - 8) {
+                    top = Math.max(8, window.innerHeight - th - 8);
                 }
-                var left = Math.min(Math.max(rect.left + rect.width / 2 - 62, 8), window.innerWidth - 132);
                 tools.style.top = top + 'px';
                 tools.style.left = left + 'px';
-                tools.style.display = 'flex';
+                tools.style.visibility = 'visible';
                 toolsShown = true;
                 return true;
             }
