@@ -851,9 +851,11 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let sheet = StatusShareSheet(
             statusKey: data.statusKey,
             accountType: data.accountType,
-            shareUrl: data.shareUrl,
-            fxShareUrl: data.fxShareUrl,
-            fixvxShareUrl: data.fixvxShareUrl,
+            // 长截图渲染只依赖 statusKey/accountType；UiTimelineV2.Post 没有 shareUrl 字段，
+            // 这里传空字符串（复制链接/分享文案会为空，截图+保存不受影响）。
+            shareUrl: "",
+            fxShareUrl: nil,
+            fixvxShareUrl: nil,
             onCrossPost: { _ in }
         )
         let controller = UIHostingController(rootView: sheet)
