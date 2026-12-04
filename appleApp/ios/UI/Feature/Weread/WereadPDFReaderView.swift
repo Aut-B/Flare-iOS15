@@ -38,6 +38,12 @@ struct WereadPDFReaderView: View {
     @State private var showNotes = false
     @State private var notes: [Int: [WereadBookmark]] = [:]
     @State private var loadToken = 0
+    /// 章内页码恢复：进章时若与已存页码对得上才回跳（页数可能变，对不上就老实回章首）。
+    @State private var savedPageInChapter = 0
+
+    /// 本机进度键：bookId → {chapterUid, pageIndex, savedAt}。几十字节，UserDefaults 足够，
+    /// 不占 6S 存储；与 EPUB 阅读页的本机进度（chapterUid+offset）互不冲突。
+    private static let progressKey = "weread.pdfReader.progress"
 
     private var current: WereadChapter? {
         chapters.indices.contains(index) ? chapters[index] : nil
@@ -53,6 +59,10 @@ struct WereadPDFReaderView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { bottomBar }
         .statusBar(hidden: true)
         .task { await initialLoad() }
+        .onDisappear {
+            // 退出 PDF 阅读页兜底落一次（翻页时已实时落，这里防最后几页没触发）。
+            saveLocalProgress()
+        }
         .sheet(isPresented: $showChapters) { chapterSheet }
         .sheet(isPresented: $showNotes) { notesSheet }
     }
@@ -89,6 +99,9 @@ struct WereadPDFReaderView: View {
                 )
                 .tag(i)
             }
+        }
+        .onChange(of: pageIndex) { _ in
+            saveLocalProgress()
         }
         .tabViewStyle(.page(indexDisplayMode: .never))
         .overlay(alignment: .bottom) {
@@ -335,6 +348,13 @@ struct WereadPDFReaderView: View {
                let position = list.firstIndex(where: { $0.uid == progress.chapterUid }) {
                 start = position
             }
+            // 本机 PDF 进度优先于云端（云端只精确到章，本机精确到页）：
+            // 同一章且本机更新就用本机页码，否则仍按云端章定位。
+            if let saved = Self.loadLocalProgress(bookId: book.id),
+               let position = list.firstIndex(where: { $0.uid == saved.chapterUid }) {
+                start = position
+                savedPageInChapter = saved.pageIndex
+            }
             await loadChapter(at: start, token: token)
             Task { await loadNotes(token: token) }
         } catch {
@@ -351,6 +371,31 @@ struct WereadPDFReaderView: View {
         await loadChapter(at: position, token: token)
     }
 
+    // MARK: - 本机进度（章内页码）
+
+    /// 翻页/进章/离开时落本机：几十字节，UserDefaults 原子写，6S 无压力。
+    private func saveLocalProgress() {
+        guard let chapter = current, renderer != nil else { return }
+        let defaults = UserDefaults.standard
+        var all = defaults.dictionary(forKey: Self.progressKey) as? [String: [String: Any]] ?? [:]
+        all[book.id] = [
+            "chapterUid": chapter.uid,
+            "pageIndex": pageIndex,
+            "savedAt": Date().timeIntervalSince1970
+        ]
+        defaults.set(all, forKey: Self.progressKey)
+    }
+
+    /// 进书时取上次本机进度；跨书不串。
+    private static func loadLocalProgress(bookId: String) -> (chapterUid: Int, pageIndex: Int)? {
+        let defaults = UserDefaults.standard
+        guard let all = defaults.dictionary(forKey: progressKey) as? [String: [String: Any]],
+              let entry = all[bookId],
+              let chapterUid = entry["chapterUid"] as? Int,
+              let pageIndex = entry["pageIndex"] as? Int else { return nil }
+        return (chapterUid, pageIndex)
+    }
+
     @MainActor
     private func reloadCurrent() async {
         let token = nextToken()
@@ -363,7 +408,14 @@ struct WereadPDFReaderView: View {
         let chapter = chapters[position]
         loading = true
         errorMessage = nil
-        pageIndex = 0
+        // 章内恢复：只有「刚进书时的初始章」才回跳到上次页码；
+        // 用户主动翻章回 0。页数对不上（文档分页可能变）就老实回章首。
+        if position == index, savedPageInChapter > 0 {
+            pageIndex = savedPageInChapter
+            savedPageInChapter = 0
+        } else {
+            pageIndex = 0
+        }
         do {
             let payload = try await store.pdfChapterPayload(bookId: book.id, chapterUid: chapter.uid)
             guard token == loadToken else { return }
@@ -376,6 +428,10 @@ struct WereadPDFReaderView: View {
             case .pdfDocument, .pages:
                 renderer?.purge()
                 renderer = WereadPDFPageRenderer(payload: payload)
+                // 页数可能因文档分页变化：已存页码超出当前页数就老实回章首。
+                if pageIndex >= max(renderer?.pageCount ?? 1, 1) {
+                    pageIndex = 0
+                }
                 loading = false
                 if let renderer, renderer.pageCount == 0 {
                     errorMessage = "这一页没有可渲染的内容"
