@@ -624,12 +624,12 @@ extension View {
         // 超高长图（多图/长贴）：单次 drawHierarchy 会整张变黑且峰值内存爆。
         // 改为逐块把 layer 平移后画进小画布，最后竖向拼成一张长图。
         let pixelHeight = targetSize.height * scale
-        if pixelHeight > Self.maxBandPixels {
+        if pixelHeight > BandMetrics.maxBandPixels {
             if let stitched = Self.renderChunked(
                 view: view,
                 size: targetSize,
                 scale: scale,
-                maxBandPx: Self.maxBandPixels
+                maxBandPx: BandMetrics.maxBandPixels
             ) {
                 return stitched
             }
@@ -652,7 +652,9 @@ extension View {
     }
 
     /// 单块画布的最大像素高度；超过就分块渲染再拼接，避免单张超高画布爆内存/变黑。
-    private static let maxBandPixels: CGFloat = 12000
+    private enum BandMetrics {
+        static let maxBandPixels: CGFloat = 12000
+    }
 
     /// 把超高视图分块渲染并竖直拼成一张长图。每块把 layer 平移到对应位置后画进小画布，
     /// 峰值内存只与单块大小相关；最终再合成长图（长图本身的大小不可免，但绘制不再一次性 drawHierarchy）。
