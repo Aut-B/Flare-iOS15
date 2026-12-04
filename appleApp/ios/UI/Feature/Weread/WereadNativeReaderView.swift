@@ -45,6 +45,11 @@ struct WereadNativeReaderView: View {
     @State private var errorMessage: String?
     /// PDF 不能走原生 chapter 分片；置 true 后只显示跳转网页版的提示页。
     @State private var isPDF = false
+    /// 纯 PDF 书的原生按页阅读页是否呈现（用全屏 cover，不重建本视图的 WebView）。
+    @State private var showPDFReader = false
+    /// 用户在 PDF 阅读页点了「切换为电子书」后置 true，强制走可重排文本路径，
+    /// 不再被 `isPDFBook` 分流回 PDF。
+    @State private var forceTextMode = false
     /// 沉浸阅读：点正文空白处切换，隐藏上下栏。
     @State private var immersive = false
     /// 正文字号。切章时视图本身不重建，所以会保持；不写 UserDefaults。
@@ -396,6 +401,26 @@ struct WereadNativeReaderView: View {
         }
         .fullScreenCover(isPresented: $showWeb) {
             WereadReaderView(target: webReaderTarget)
+        }
+        .fullScreenCover(isPresented: $showPDFReader) {
+            WereadPDFReaderView(
+                book: target.book,
+                onClose: {
+                    showPDFReader = false
+                    Task { await saveProgress() }
+                    dismiss()
+                },
+                onSwitchToEbook: {
+                    // PDF 阅读页「切换为电子书」：关掉 PDF 页，强制走可重排文本。
+                    showPDFReader = false
+                    forceTextMode = true
+                    Task { await load(force: true) }
+                },
+                onOpenWeb: {
+                    showPDFReader = false
+                    showWeb = true
+                }
+            )
         }
         .onDisappear {
             stopReadingTimer()
@@ -1423,7 +1448,7 @@ struct WereadNativeReaderView: View {
     private func load(force: Bool = false) async {
         if !force, !chapters.isEmpty { return }
         let service = WereadService.shared
-        if service.isPDFBook(id: target.book.id) {
+        if !forceTextMode, service.isPDFBook(id: target.book.id) {
             loadToken += 1
             notesToken += 1
             chapters = []
@@ -1437,9 +1462,9 @@ struct WereadNativeReaderView: View {
             isPDF = true
             loading = false
             errorMessage = nil
-            // PDF 直接用微读官方阅读页打开：那个页面原生支持高亮 / 写想法 /
-            // 服务端笔记（用户真机已确认能正常读）。不再显示中间提示页拦一道。
-            showWeb = true
+            // 纯 PDF 书走原生按页渲染（PDFKit/页图），不再甩给官方网页阅读器：
+            // 那个页面在 6S 上又慢又容易白屏。网页版仍留在 PDF 阅读页的菜单里兜底。
+            showPDFReader = true
             return
         }
         isPDF = false

@@ -203,17 +203,33 @@ enum WereadCrypto {
     /// 末尾可能没有 `=`。`Data(base64Encoded:)` 不认这两个字符，
     /// 以前遇到会整段解码失败并把密文原样返回（用户说的「内容不对」）。
     private static func base64Decode(_ value: String) -> String {
+        guard let data = base64DecodeData(value) else { return value }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// 把微信读书的 base64-url 文本还原成 **原始字节**（不解成 UTF-8 字符串）。
+    ///
+    /// PDF 书的章节正文是一张/多张 PDF 页图，经过「字符换位 + base64」这一层后
+    /// 就是二进制（JPEG/PNG/PDF）。用 `String(decoding:)` 解析会损坏这些字节，
+    /// 所以 PDF 路径必须走这里拿到 `Data`，再按魔数判断是 PDF 还是图片。
+    private static func base64DecodeData(_ value: String) -> Data? {
         var text = value.trimmingCharacters(in: .whitespacesAndNewlines)
         text = text.replacingOccurrences(of: "-", with: "+")
         text = text.replacingOccurrences(of: "_", with: "/")
-        // 补齐到 4 的倍数；不足时补 `=`。
         let remainder = text.count % 4
         if remainder > 0, remainder != 1 {
             text += String(repeating: "=", count: 4 - remainder)
         }
-        guard let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters) else {
-            return value
-        }
-        return String(decoding: data, as: UTF8.self)
+        return Data(base64Encoded: text, options: .ignoreUnknownCharacters)
+    }
+
+    /// 与 `decrypt(_:)` 同一套「去首字符 → 两两换位 → base64 解码」，
+    /// 但返回原始 `Data`，供 PDF/图片这类二进制正文使用。
+    static func decryptToData(_ data: String) -> Data? {
+        guard data.count > 1 else { return nil }
+        var result = String(data.dropFirst())
+        let positions = swapPositions(result)
+        result = swapCharacters(result, positions)
+        return base64DecodeData(result)
     }
 }
