@@ -191,6 +191,9 @@ struct WereadNativeReaderView: View {
     @State private var ownReviewsError: String?
     /// 点了笔记面板里的条目后先收起面板，等 `onDismiss` 再弹编辑器。
     @State private var pendingEdit: WereadCloudNote?
+    /// 点条目=跳到书里对应位置：先收面板，再在 onDismiss 里定位。
+    /// 与 `pendingEdit` 分开，避免「点条目」和「编辑想法」互相顶掉。
+    @State private var pendingJump: WereadCloudNote?
     /// PDF 笔记没有可定位的文本层，点条目后只按章节跳官方阅读器，
     /// 不进入原生编辑器。和 `pendingEdit` 分开，避免误弹编辑浮层。
     @State private var pendingPDFNoteJump: WereadCloudNote?
@@ -599,15 +602,8 @@ struct WereadNativeReaderView: View {
                     } label: {
                         Label("阅读背景（\(readerBackground.title)）", systemImage: "paintpalette")
                     }
-                    Menu {
-                        ForEach(WereadReaderFont.allCases, id: \.rawValue) { font in
-                            Button { selectReaderFont(font) } label: {
-                                Label(font.title + (readerFont == font ? " ✓" : ""), systemImage: "textformat")
-                            }
-                        }
-                    } label: {
-                        Label("字体（\(readerFont.title)）", systemImage: "textformat")
-                    }
+                    // 字体族切换已按用户要求移除：ios WebView 换中文字体不可靠，
+                    // 不再暴露宋体/黑体/系统入口；字号 A-/A+ 仍然保留。
                     Button {
                         if let uid = current?.uid, uid > 0 {
                             lightBookmark = WereadReadingPosition(chapterUid: uid, offset: scrollOffset)
@@ -716,7 +712,6 @@ struct WereadNativeReaderView: View {
         .onAppear {
             readingClock.start(bookId: target.book.id)
             applyInitialReaderBackground()
-            restoreReaderFont()
         }
         .onChange(of: colorScheme) { _ in
             // 系统切深/浅色时，只有用户没手动锁定背景才跟着切。
@@ -969,8 +964,15 @@ struct WereadNativeReaderView: View {
         }
         .sheet(isPresented: $showNotes, onDismiss: {
             noteSearchText = ""
-            // PDF 没有文本层：点条目只跳章节，不能进原生编辑器，
-            // 也不能把 range 偏移交给不存在的 #wr-content。
+            // 点条目 = 跳到书中该划线/想法所在位置（不改内容）；
+            // PDF 没有文本层时只按章节跳官方阅读器。
+            if let entry = pendingJump {
+                pendingJump = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                    Task { await jumpToNote(entry) }
+                }
+                return
+            }
             if let entry = pendingPDFNoteJump {
                 pendingPDFNoteJump = nil
                 // sheet 完全收起后再重新呈现 PDF 全屏 cover，避免两个
@@ -1974,20 +1976,6 @@ struct WereadNativeReaderView: View {
         UserDefaults.standard.set(true, forKey: Self.backgroundLockedKey)
     }
 
-    // MARK: - 字体族（按书记住）
-
-    private func readerFontKey(_ bookId: String) -> String { "weread.readerFont.\(bookId)" }
-
-    private func restoreReaderFont() {
-        let raw = UserDefaults.standard.integer(forKey: readerFontKey(target.book.id))
-        readerFont = WereadReaderFont(rawValue: raw) ?? .system
-    }
-
-    private func selectReaderFont(_ value: WereadReaderFont) {
-        readerFont = value
-        UserDefaults.standard.set(value.rawValue, forKey: readerFontKey(target.book.id))
-    }
-
     // MARK: - 阅读进度
 
     /// 全书总字数（按章字数累加；缺失按 1 算，避免除零）。
@@ -2638,12 +2626,13 @@ struct WereadNativeReaderView: View {
                             }
                             ForEach(filteredCloudNoteEntries) { item in
                                 Button {
-                                    // 面板还开着时主视图的编辑浮层会被盖住，先收起面板。
+                                    // 点一条 = 跳到书里对应位置并保留原位置返回；
+                                    // 编辑/补想法是另一个动作（左滑或长按），不再互相顶掉。
                                     guard deletingNoteID == nil else { return }
                                     if isPDF {
                                         pendingPDFNoteJump = item
                                     } else {
-                                        pendingEdit = item
+                                        pendingJump = item
                                     }
                                     showNotes = false
                                 } label: {
@@ -2657,7 +2646,28 @@ struct WereadNativeReaderView: View {
                                         Label("删除", systemImage: "trash")
                                     }
                                 }
+                                .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                                    Button {
+                                        pendingEdit = item
+                                        showNotes = false
+                                    } label: {
+                                        Label(
+                                            item.kind == .highlight ? "补想法" : "编辑",
+                                            systemImage: "square.and.pencil"
+                                        )
+                                    }
+                                    .tint(.blue)
+                                }
                                 .contextMenu {
+                                    Button {
+                                        pendingEdit = item
+                                        showNotes = false
+                                    } label: {
+                                        Label(
+                                            item.kind == .highlight ? "补想法" : "编辑想法",
+                                            systemImage: "square.and.pencil"
+                                        )
+                                    }
                                     Button {
                                         saveHighlightAsImage(
                                             text: item.text,
@@ -2690,14 +2700,24 @@ struct WereadNativeReaderView: View {
                                         ? (
                                             isPDF
                                                 ? "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条定位到所在章节，左滑 / 长按删除。"
-                                                : "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条编辑或补想法，左滑 / 长按删除。"
+                                                : "全书 \(cloudNoteEntries.count) 条，来自微信读书云端。点一条跳到原文，左滑/长按可编辑或补想法。"
                                         )
                                         : (
                                             isPDF
                                                 ? "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条定位到所在章节。"
-                                                : "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条编辑或补想法。"
+                                                : "找到 \(filteredCloudNoteEntries.count) / \(cloudNoteEntries.count) 条。点一条跳到原文。"
                                         )
                                 )
+                                if serverNotesLoaded || ownReviewsLoaded {
+                                    // 区分「接口返回空」和「被过滤掉」：面板 0 条时
+                                    // 这行能直接看出云端到底给了多少条。
+                                    Text(
+                                        "同步明细：云端返回 " +
+                                            "\(serverNotes.values.reduce(0) { $0 + $1.count }) 条，" +
+                                            "想法索引 \(ownReviews.count) 条。"
+                                    )
+                                    .foregroundStyle(.secondary)
+                                }
                                 if !ownReviewsLoaded, !store.cookie.isEmpty {
                                     Text("想法索引未同步，编辑/删除可能暂不可用；点左上角刷新或稍后重试。")
                                         .foregroundStyle(.orange)
@@ -2811,7 +2831,7 @@ struct WereadNativeReaderView: View {
                             .multilineTextAlignment(.leading)
                     }
                 } else {
-                    Text(isPDF ? "点一下定位到章节" : "点一下写想法")
+                    Text(isPDF ? "点一下定位到章节" : "点一下跳到原文；左滑/长按可补想法")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
