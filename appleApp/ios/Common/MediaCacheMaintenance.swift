@@ -108,28 +108,6 @@ enum MediaCacheMaintenance {
             }
         }
     }
-}
-
-@MainActor
-private final class CacheCleanupBackgroundTask {
-    private var identifier: UIBackgroundTaskIdentifier = .invalid
-
-    init() {
-        identifier = UIApplication.shared.beginBackgroundTask(
-            withName: "MediaCacheMaintenance"
-        ) { [weak self] in
-            Task { @MainActor in
-                self?.end()
-            }
-        }
-    }
-
-    func end() {
-        guard identifier != .invalid else { return }
-        UIApplication.shared.endBackgroundTask(identifier)
-        identifier = .invalid
-    }
-
     // MARK: - 网页数据清理 / 分项统计（存储页用）
 
     /// 分项统计：网页数据（Library/WebKit）、图片缓存（Kingfisher + URLCache）、其他（Caches 余量）。
@@ -177,5 +155,28 @@ private final class CacheCleanupBackgroundTask {
         URLCache.shared.removeAllCachedResponses()
         KingfisherManager.shared.cache.clearMemoryCache()
     }
+
+
+}
+@MainActor
+private final class CacheCleanupBackgroundTask {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init() {
+        identifier = UIApplication.shared.beginBackgroundTask(
+            withName: "MediaCacheMaintenance"
+        ) { [weak self] in
+            Task { @MainActor in
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+
 
 }
