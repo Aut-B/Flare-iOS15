@@ -877,6 +877,22 @@ final class WereadStore: ObservableObject {
         }
         setEntryRecoveryState(.recovering)
         defer { endEntryProbe() }
+        // 兜底看门狗：15PM / LiveContainer 上续期可能连续超时（-2012 后
+        // /web/login/renewal 反复 transient），用户会对着「正在恢复登录状态…」
+        // 转圈几分钟、且遮罩把重试/登录按钮全挡住——这就是「重试没用」。
+        // 最多等 12s，还没进门就放开遮罩成可操作态（重试 + 重新登录），
+        // 绝不无限转圈空转。后台恢复若随后成功，acceptShelfLoad 会把状态改回 restored。
+        let watchdog = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 12_000_000_000)
+            guard let self, !Task.isCancelled else { return }
+            guard self.books.isEmpty,
+                  !self.defaults.bool(forKey: self.userLoggedOutKey)
+            else { return }
+            NSLog("[weread-entry] watchdog timeout books=0 -> drop mask")
+            self.setEntryRecoveryState(.unreachable)
+            self.isLoading = false
+        }
+        defer { watchdog.cancel() }
         // 有限自动重试：首屏失败通常只是 6S 上单次请求慢/超时，不让用户手切 tab 2-3 次。
         // 最多重试 2 次（共 3 次尝试），短退避；只针对"还没进书架"的场景，成功即停。
         NSLog("[weread-entry] start recover force=%d state=%@", force ? 1 : 0, String(describing: entryRecoveryState))
@@ -913,15 +929,14 @@ final class WereadStore: ObservableObject {
         sessionLock.lock()
         defer { sessionLock.unlock() }
         let now = Date().timeIntervalSince1970
-        // 失败态 / 书架空 / 明确 force（切 tab 或点重试）一律绕过 30s 冷却，
-        // 改用短退避；只有已成功恢复过、用户频繁进出才吃长冷却省 CPU。
+        // 失败态 / 书架空 / 明确 force（切 tab 或点重试）一律绕过冷却。
+        // force 时连「已有探测在飞」也不拦：万一上一次恢复卡死，用户点「重试」
+        // 必须能真正再发起一次，而不是被 inFlight 挡成假按钮（refresh 任务本身
+        // 仍按 generation 去重，不会重复打接口）。
         let needsRetry = entryRecoveryState != .restored || books.isEmpty
         let cooldown = needsRetry ? entryRetryBackoff : entryProbeCooldown
-        guard !entryProbeInFlight,
-              force || now - lastEntryProbeAt >= cooldown
-        else {
-            return false
-        }
+        guard force || !entryProbeInFlight else { return false }
+        guard force || now - lastEntryProbeAt >= cooldown else { return false }
         entryProbeInFlight = true
         lastEntryProbeAt = now
         return true
