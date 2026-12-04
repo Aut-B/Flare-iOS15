@@ -4,6 +4,7 @@ import Kingfisher
 import KotlinSharedUI
 import SwiftUI
 import UIKit
+import WebKit
 
 @MainActor
 enum MediaCacheMaintenance {
@@ -21,11 +22,65 @@ enum MediaCacheMaintenance {
         cache.diskStorage.config.expiration = .days(retentionDays)
         ImageTranslationCachePolicy.shared.configure(ordinaryRetentionSeconds: Double(retentionDays) * 24 * 60 * 60)
         cache.cleanExpiredDiskCache()
+        // 给 WebView 的 URLCache 设上限：内存 50MB / 磁盘 200MB，避免微读/XHS/IG 的
+        // WebView 缓存无限增长把 6S 的 16G 撑满。（只设上限，不清 cookie / 登录态。）
+        URLCache.shared = URLCache(
+            memoryCapacity: 50 * 1024 * 1024,
+            diskCapacity: 200 * 1024 * 1024,
+            diskPath: nil
+        )
+        // 启动时若网页/图片缓存已超阈值，静默清一次（保 cookie / 登录态）。
+        Task { await autoTrimWebCacheIfNeeded() }
+    }
+
+    /// 当前磁盘缓存占用（Library/Caches 目录，含 URLCache / Kingfisher / WebView 缓存）。
+    /// 只统计缓存目录，不含 cookie / 登录态。
+    static func currentCacheSize() -> UInt64 {
+        let fm = FileManager.default
+        guard let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first else { return 0 }
+        return directorySize(caches, fm: fm)
+    }
+
+    /// 人类可读大小，例如 "632.2 MB"。
+    static func format(_ bytes: UInt64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB, .useKB]
+        formatter.countStyle = .file
+        return formatter.string(fromByteCount: Int64(bytes))
+    }
+
+    private static func directorySize(_ url: URL, fm: FileManager) -> UInt64 {
+        guard let enumerator = fm.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey],
+            options: [.skipsHiddenFiles],
+            errorHandler: nil
+        ) else { return 0 }
+        var total: UInt64 = 0
+        for case let fileURL as URL in enumerator {
+            guard let values = try? fileURL.resourceValues(
+                forKeys: [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey, .fileSizeKey]
+            ) else { continue }
+            guard values.isRegularFile == true else { continue }
+            if let allocated = values.totalFileAllocatedSize ?? values.fileAllocatedSize {
+                total += UInt64(allocated)
+            } else if let size = values.fileSize {
+                total += UInt64(size)
+            }
+        }
+        return total
     }
 
     static func handleScenePhase(_ phase: ScenePhase) {
-        guard phase == .background else { return }
-        trimVideoCacheIfNeeded()
+        switch phase {
+        case .background:
+            trimVideoCacheIfNeeded()
+        case .active:
+            // 回前台：网页/图片缓存超过 150MB 自动清一次（保 cookie / 登录态）。
+            Task { await autoTrimWebCacheIfNeeded() }
+        default:
+            break
+        }
     }
 
     private static func trimVideoCacheIfNeeded(now: Date = .now) {
@@ -74,4 +129,53 @@ private final class CacheCleanupBackgroundTask {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
     }
+
+    // MARK: - 网页数据清理 / 分项统计（存储页用）
+
+    /// 分项统计：网页数据（Library/WebKit）、图片缓存（Kingfisher + URLCache）、其他（Caches 余量）。
+    /// 只用于展示，帮助用户看清 558MB 的组成。
+    static func cacheBreakdown() -> (web: UInt64, image: UInt64, other: UInt64) {
+        let fm = FileManager.default
+        var web: UInt64 = 0
+        if let lib = fm.urls(for: .libraryDirectory, in: .userDomainMask).first {
+            web = directorySize(lib.appendingPathComponent("WebKit"), fm: fm)
+        }
+        let kf = UInt64(KingfisherManager.shared.cache.diskStorage.totalSize)
+        let url = UInt64(max(URLCache.shared.currentDiskUsage, 0))
+        let image = kf &+ url
+        let cachesTotal = currentCacheSize()
+        let other = cachesTotal > image ? cachesTotal - image : 0
+        return (web, image, other)
+    }
+
+    /// 清 WKWebView 网站数据缓存：disk/memory cache、IndexedDB、ServiceWorker、离线 web 缓存、fetch 缓存。
+    /// **保留 cookie 与 localStorage**（登录态/令牌常在这两处，清了会掉登录）。
+    static func clearWebCaches() async {
+        let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeOfflineWebApplicationCache,
+            WKWebsiteDataTypeFetchCache,
+            WKWebsiteDataTypeServiceWorkerRegistrations,
+            WKWebsiteDataTypeIndexedDBDatabases,
+        ]
+        let store = WKWebsiteDataStore.default()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                continuation.resume()
+            }
+        }
+    }
+
+    /// 网页 + 图片缓存超阈值（默认 150MB）就自动清一次，防止 16G 机器被内置网页缓存撑满。
+    /// 只清缓存，保留 cookie / localStorage 登录态。
+    static func autoTrimWebCacheIfNeeded(threshold: UInt64 = 150 * 1024 * 1024) async {
+        let breakdown = cacheBreakdown()
+        let webAndImage = breakdown.web &+ breakdown.image
+        guard webAndImage > threshold else { return }
+        await clearWebCaches()
+        URLCache.shared.removeAllCachedResponses()
+        KingfisherManager.shared.cache.clearMemoryCache()
+    }
+
 }

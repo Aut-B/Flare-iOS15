@@ -22,11 +22,24 @@ struct StorageScreen: View {
     @State private var jsonFile: JSONFile?
     @State private var isClearingImageCache = false
     @State private var isClearingDatabaseCache = false
+    @State private var cacheSizeBytes: UInt64 = 0
+    @State private var webDataBytes: UInt64 = 0
+    @State private var imageCacheBytes: UInt64 = 0
+    @State private var otherBytes: UInt64 = 0
 
     init() {
         let storagePresenter = StoragePresenter()
         self.storagePresenter = storagePresenter
         _presenter = StateObject(wrappedValue: KotlinPresenter(presenter: storagePresenter))
+    }
+
+    private func breakdownRow(_ title: String, _ bytes: UInt64) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            Text(MediaCacheMaintenance.format(bytes))
+                .foregroundStyle(.secondary)
+        }
     }
 
     private var isClearingStorage: Bool {
@@ -36,12 +49,26 @@ struct StorageScreen: View {
     var body: some View {
         ZStack {
             List {
+                Section {
+                    breakdownRow("网页数据", webDataBytes)
+                    breakdownRow("图片缓存", imageCacheBytes)
+                    breakdownRow("其他缓存", otherBytes)
+                } header: {
+                    Text("缓存明细（共 \(MediaCacheMaintenance.format(cacheSizeBytes))）")
+                }
                 Button(role: .destructive) {
                     guard !isClearingStorage else { return }
                     showImageClearAlert = true
                 } label: {
                     Label {
-                        Text("storage_clear_image_cache")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("storage_clear_image_cache")
+                            if cacheSizeBytes > 0 {
+                                Text("当前缓存 \(MediaCacheMaintenance.format(cacheSizeBytes))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     } icon: {
                         Image(fontAwesome: .image)
                     }
@@ -67,10 +94,25 @@ struct StorageScreen: View {
                             modifiedSince: .distantPast
                         ) {
                         }
-                        KingfisherManager.shared.cache.clearDiskCache {
-                            Task { @MainActor in
-                                try? await storagePresenter.clearMediaCache()
-                                isClearingImageCache = false
+                        let freedBefore = cacheSizeBytes
+                        Task { @MainActor in
+                            // 清 WKWebView 网站数据缓存（保留 cookie / localStorage 登录态）。
+                            await MediaCacheMaintenance.clearWebCaches()
+                            KingfisherManager.shared.cache.clearMemoryCache()
+                            URLCache.shared.removeAllCachedResponses()
+                            KingfisherManager.shared.cache.clearDiskCache {
+                                Task { @MainActor in
+                                    try? await storagePresenter.clearMediaCache()
+                                    let now = MediaCacheMaintenance.currentCacheSize()
+                                    let breakdown = MediaCacheMaintenance.cacheBreakdown()
+                                    cacheSizeBytes = now
+                                    webDataBytes = breakdown.web
+                                    imageCacheBytes = breakdown.image
+                                    otherBytes = breakdown.other
+                                    let freed = freedBefore > now ? freedBefore - now : 0
+                                    Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(freed))"))
+                                    isClearingImageCache = false
+                                }
                             }
                         }
                     }
@@ -195,6 +237,13 @@ struct StorageScreen: View {
                 }
             }
             .disabled(isClearingStorage)
+            .task {
+                cacheSizeBytes = MediaCacheMaintenance.currentCacheSize()
+                let b = MediaCacheMaintenance.cacheBreakdown()
+                webDataBytes = b.web
+                imageCacheBytes = b.image
+                otherBytes = b.other
+            }
             if isClearingStorage {
                 Color.black.opacity(0.2)
                     .ignoresSafeArea()

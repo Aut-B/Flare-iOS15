@@ -27,7 +27,7 @@ enum ScreenshotImageLoader {
     /// 截图是按满宽（约 358pt）显示的，最终输出宽度按 1080px 起算，所以这里
     /// 留 1.3 倍余量取 1400 —— 二次缩放不会糊。之前取 1200 是按九宫格单格
     /// 大小定的，改成满宽铺排后就不够了。
-    private static let maxPixelWidth: CGFloat = 1400
+    private static let maxPixelWidth: CGFloat = 2880
 
     /// 单张图的高度上限。只对超长竖图（长截图、漫画条）生效，避免一张图
     /// 就吃掉几十 MB。
@@ -328,15 +328,10 @@ private struct ScreenshotMediaStack: View {
         }
     }
 
-    /// 正常情况就是满宽。只有总高爆掉时才整体缩窄，保证还能画出来。
+    /// 一律满宽：所有配图原画幅、原清晰度铺开，绝不因图多/图长而整体缩窄。
+    /// 超高画布问题改由 StatusShareSheet 的分块竖直拼接渲染解决，不再牺牲画质。
     private var itemWidth: CGFloat {
-        guard images.count > 1 else { return width }
-        let total =
-            images.reduce(CGFloat(0)) { partial, media in
-                partial + width / displayRatio(media, source: sourceOf(media))
-            } + spacing * CGFloat(images.count - 1)
-        guard total.isFinite, total > Self.maxTotalHeight else { return width }
-        return max(width * (Self.maxTotalHeight / total), 40)
+        width
     }
 
     private func tile(_ media: any UiMedia, width: CGFloat, corner: CGFloat) -> some View {
