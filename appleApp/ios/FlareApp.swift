@@ -39,6 +39,9 @@ struct FlareApp: App {
         // main 队列上挂 specific：LiveContainer 下主队列可能跑在非 main 线程，
         // 桥接层判断「是否已在 main 队列」要靠它，避免对已持有的 main 队列 sync。
         MainQueueProbe.install()
+        // 内置官方小红书插件：启动时装一次，让「设置→插件（Beta）」不再是空页。
+        // 纯异步、不阻塞首屏；资源缺失/校验失败会静默降级，不影响启动。
+        BundledPluginBootstrap.installIfNeeded()
     }
 
     var body: some Scene {
