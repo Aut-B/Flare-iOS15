@@ -526,7 +526,7 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
 private enum ScreenshotRenderMetrics {
     /// 目标输出宽度（像素）。1080 是社交平台通用的清晰度门槛，
     /// 低于这个数在原尺寸下看就会觉得糊。
-    private static let targetWidthPixels: CGFloat = 1080
+    private static let targetWidthPixels: CGFloat = 1440
 
     /// 位图内存预算。9 张图的 3:4 长截图按 2.8x 渲染约 120MB，这里给到
     /// 160MB 留余量；6s 这类 2GB 内存的机器也不至于被系统杀掉。
@@ -621,6 +621,20 @@ extension View {
         // 真正该限制的是位图内存，不是高度 —— 长图本来就该长。
         let scale = scaleOverride ?? ScreenshotRenderMetrics.scale(for: targetSize)
 
+        // 超高长图（多图/长贴）：单次 drawHierarchy 会整张变黑且峰值内存爆。
+        // 改为逐块把 layer 平移后画进小画布，最后竖向拼成一张长图。
+        let pixelHeight = targetSize.height * scale
+        if pixelHeight > Self.maxBandPixels {
+            if let stitched = Self.renderChunked(
+                view: view,
+                size: targetSize,
+                scale: scale,
+                maxBandPx: Self.maxBandPixels
+            ) {
+                return stitched
+            }
+        }
+
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
@@ -635,6 +649,57 @@ extension View {
             view.layer.render(in: context.cgContext)
         }
         return Self.isBlank(layered) ? drawn : layered
+    }
+
+    /// 单块画布的最大像素高度；超过就分块渲染再拼接，避免单张超高画布爆内存/变黑。
+    private static let maxBandPixels: CGFloat = 12000
+
+    /// 把超高视图分块渲染并竖直拼成一张长图。每块把 layer 平移到对应位置后画进小画布，
+    /// 峰值内存只与单块大小相关；最终再合成长图（长图本身的大小不可免，但绘制不再一次性 drawHierarchy）。
+    static func renderChunked(
+        view: UIView,
+        size: CGSize,
+        scale: CGFloat,
+        maxBandPx: CGFloat
+    ) -> UIImage? {
+        let pxW = size.width * scale
+        let pxH = size.height * scale
+        guard pxW >= 1, pxH >= 1, maxBandPx >= 1 else { return nil }
+        let bandCount = Int(ceil(pxH / maxBandPx))
+        guard bandCount > 0 else { return nil }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+
+        var bands: [UIImage] = []
+        bands.reserveCapacity(bandCount)
+        for index in 0..<bandCount {
+            let yPx = CGFloat(index) * maxBandPx
+            let hPx = min(maxBandPx, pxH - yPx)
+            guard hPx >= 1 else { break }
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: pxW, height: hPx), format: format)
+            let image = renderer.image { ctx in
+                ctx.cgContext.saveGState()
+                // 先按 scale 放大坐标系（pt -> px），再把整层上移，让第 index 块顶部对齐画布顶部。
+                ctx.cgContext.scaleBy(x: scale, y: scale)
+                ctx.cgContext.translateBy(x: 0, y: -(yPx / scale))
+                view.layer.render(in: ctx.cgContext)
+                ctx.cgContext.restoreGState()
+            }
+            bands.append(image)
+        }
+        guard !bands.isEmpty else { return nil }
+
+        let total = CGSize(width: pxW, height: pxH)
+        let stitched = UIGraphicsImageRenderer(size: total, format: format).image { _ in
+            var y: CGFloat = 0
+            for band in bands {
+                band.draw(in: CGRect(x: 0, y: y, width: pxW, height: band.size.height))
+                y += band.size.height
+            }
+        }
+        return Self.isBlank(stitched) ? nil : stitched
     }
 
     /// 采样几个点判断是不是整张黑（drawHierarchy 失败时的典型表现）。
