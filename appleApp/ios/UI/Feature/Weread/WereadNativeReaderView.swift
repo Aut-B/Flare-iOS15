@@ -4674,10 +4674,27 @@ struct WereadNativeReaderView: View {
             || (format?.current != .epub && pdfMarker))
             && !hasReadableEpubAlternate
         if isPDFNow {
-            // 服务端确认是 PDF、且没有可切换的 epub 版，才用官方网页页；
-            // 有 epub 版就走下面原生章节阅读器，复用现成的
-            // onHighlight → uploadHighlight → review/add 同步链。
-            enterOfficialReaderPage(bookId: bookId)
+            // 纯 PDF（无可切的 epub 版）首开直接走原生按页渲染（WereadPDFReaderView，
+            // PDFKit/页图 + 翻页 + 划线想法 +「切换为电子书」入口），不再甩官方网页页
+            // ——官方 /web/reader 在 6S 上 canvas 探针为 0（白屏）且慢。网页版仍留在
+            // PDF 阅读页菜单里兜底（build201 修复：合并把首开接线丢回官方页了）。
+            loadToken += 1
+            notesToken += 1
+            chapters = []
+            html = ""
+            cache = [:]
+            cacheOrder = []
+            highlights = [:]
+            serverNotes = [:]
+            ownReviews = []
+            ownReviewsLoaded = false
+            isPDF = true
+            loading = false
+            errorMessage = nil
+            WereadService.screenDiag(
+                "book/info book=\(bookId) 纯PDF首开走原生按页渲染"
+            )
+            showPDFReader = true
             return
         }
         if hasReadableEpubAlternate, format?.current == .pdf {
