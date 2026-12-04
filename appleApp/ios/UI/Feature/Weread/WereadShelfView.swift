@@ -142,12 +142,18 @@ struct WereadShelfView: View {
                         .font(.footnote)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
-                    Button("重试") {
-                        // force 复用进页的有界重试（最多 3 次、0.6s 退避），
-                        // 不新增另一条无限重试路径。
-                        Task { await store.recoverSessionOnEntry(force: true) }
+                    HStack(spacing: 12) {
+                        Button("重试") {
+                            // force 复用进页的有界重试（最多 3 次、0.6s 退避），
+                            // 不新增另一条无限重试路径。
+                            Task { await store.recoverSessionOnEntry(force: true) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        // 登录态已失效（-2012 续期也救不回）时，重试只会一直失败；
+                        // 给一个明确的重新登录出口，别让用户卡在「重试没用」。
+                        Button("重新登录") { showLogin = true }
+                            .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(32)
             } else if store.books.isEmpty, store.shelfSyncedEmpty {
@@ -179,17 +185,23 @@ struct WereadShelfView: View {
                 }
                 .padding(32)
             } else if store.books.isEmpty {
-                // 兜底：已登录、书架空、又没有任何状态提示时不许留白屏。
-                // 显示加载态并给重试入口，.task 会尝试拉取，用户也能手动点。
+                // 兜底：书架空、又没有任何明确状态时也不许无限转圈。
+                // 给可操作出口：重试 + 重新登录。
                 VStack(spacing: 14) {
-                    ProgressView()
-                    Text("正在加载书架…")
+                    Image(systemName: "book.closed")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.secondary)
+                    Text("书架暂时没有内容。")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                    Button("重试") {
-                        Task { await store.recoverSessionOnEntry(force: true) }
+                    HStack(spacing: 12) {
+                        Button("重试") {
+                            Task { await store.recoverSessionOnEntry(force: true) }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        Button("重新登录") { showLogin = true }
+                            .buttonStyle(.bordered)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(32)
             } else {
