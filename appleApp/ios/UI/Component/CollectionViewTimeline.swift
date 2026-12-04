@@ -1,8 +1,11 @@
 import SwiftUI
+import os
 import FlareAppleCore
 import FlareAppleUI
 import KotlinSharedUI
 import CHTCollectionViewWaterfallLayoutObjC
+
+private let timelinePagingLog = Logger(subsystem: "dev.dimension.flare", category: "TimelinePaging")
 
 enum TimelineUIKitLayoutMetrics {
     static let horizontalInset: CGFloat = 16
@@ -2089,11 +2092,18 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     private func accessVisiblePagingItems() {
         // Estimated frames during a prepend or restore can briefly expose the
         // wrong end of the list. Only the settled viewport may advance Paging.
-        guard isViewLoaded, !isApplyingSnapshot, pendingInput == nil,
-              pendingReloadPosition == nil,
-              !collectionView.hasReadingPosition,
-              collectionView.bounds.width > 1, collectionView.bounds.height > 1,
-              isReadingLayoutReady(at: collectionView.indexPathsForVisibleItems.first) else { return }
+        let layoutReady = isReadingLayoutReady(at: collectionView.indexPathsForVisibleItems.first)
+        let ready = isViewLoaded && !isApplyingSnapshot && pendingInput == nil
+            && pendingReloadPosition == nil && !collectionView.hasReadingPosition
+            && collectionView.bounds.width > 1 && collectionView.bounds.height > 1
+            && layoutReady
+        if !ready {
+            // 诊断（不改行为）：定位「刷新后翻不了页/列表锁死」究竟是哪个门控条件卡住。
+            timelinePagingLog.debug(
+                "paging blocked loaded=\(self.isViewLoaded) applying=\(self.isApplyingSnapshot) pendingInput=\(self.pendingInput != nil) pendingReload=\(self.pendingReloadPosition != nil) hasReadingPos=\(self.collectionView.hasReadingPosition) size=\(self.collectionView.bounds.width)x\(self.collectionView.bounds.height) layoutReady=\(layoutReady)"
+            )
+            return
+        }
         if let target = reading?.restorePosition {
             guard target === restoredBookmark else { return }
             // Launch refresh must not reveal its spinner before the native bookmark settles.
