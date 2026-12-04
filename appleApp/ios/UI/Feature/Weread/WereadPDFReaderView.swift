@@ -257,7 +257,7 @@ struct WereadPDFReaderView: View {
     // MARK: - 目录 / 笔记
 
     private var chapterSheet: some View {
-        NavigationStack {
+        NavigationView {
             List {
                 ForEach(chapters.indices, id: \.self) { offset in
                     let chapter = chapters[offset]
@@ -282,7 +282,7 @@ struct WereadPDFReaderView: View {
     }
 
     private var notesSheet: some View {
-        NavigationStack {
+        NavigationView {
             List {
                 if notes.isEmpty {
                     Text("这本书还没有笔记").foregroundStyle(.secondary)
