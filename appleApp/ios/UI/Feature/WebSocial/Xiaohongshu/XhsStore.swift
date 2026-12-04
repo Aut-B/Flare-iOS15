@@ -122,6 +122,18 @@ final class XhsStore: ObservableObject {
         return false
     }
 
+    /// Kotlin 桥接用的 nonisolated 入口：纯校验 + 把落库丢到 main 异步执行，
+    /// 不同步触达 @MainActor 的 XhsStore 实例（否则在 LiveContainer 下
+    /// assumeIsolated 校验失败 → SIGTRAP）。
+    nonisolated static func acceptCookieHeader(_ raw: String) -> Bool {
+        let header = sanitizeHeader(raw)
+        guard hasSession(inHeader: header) else { return false }
+        DispatchQueue.main.async {
+            _ = XhsStore.shared.adopt(cookieHeader: raw)
+        }
+        return true
+    }
+
     nonisolated private static func xhsCookies(from cookies: [HTTPCookie]) -> [HTTPCookie] {
         cookies.filter { $0.domain.lowercased().contains("xiaohongshu.com") }
     }

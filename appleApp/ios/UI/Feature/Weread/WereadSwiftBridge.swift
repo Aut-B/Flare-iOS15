@@ -1,25 +1,11 @@
 import Foundation
 import KotlinSharedUI
 
-/// 判断「当前线程是否正在执行 `DispatchQueue.main` 上的任务」。
-///
-/// `Thread.isMainThread` 只看 pthread 主线程；在 LiveContainer 这类侧载环境里，
-/// guest App 的主队列可能被绑定到非 main 线程——此时 `Thread.isMainThread` 为
-/// false，但当前队列其实就是 main，再去做 `DispatchQueue.main.sync` 会命中
-/// libdispatch「对已持有队列做 sync」的重入断言，直接 SIGTRAP（15PM 主页
-/// root-render 崩溃即此）。在 main 队列上挂一个 specific，用 `getSpecific`
-/// 就能可靠认出「已在 main 队列」，从而走直接调用、不再做同步等待。
+/// main 队列探针（保留：FlareApp.init 会 install；本身无害，供需要判断“已在 main 队列”处使用）。
 enum MainQueueProbe {
     private static let key = DispatchSpecificKey<Bool>()
-
-    /// 必须在主队列上（`FlareApp.init`）调用一次。
-    static func install() {
-        DispatchQueue.main.setSpecific(key: key, value: true)
-    }
-
-    static var isOnMainQueue: Bool {
-        DispatchQueue.getSpecific(key: key) == true
-    }
+    static func install() { DispatchQueue.main.setSpecific(key: key, value: true) }
+    static var isOnMainQueue: Bool { DispatchQueue.getSpecific(key: key) == true }
 }
 
 /// 把「设置 → 账号 → 添加」里登录到的微信读书 cookie 交给 `WereadStore`。
@@ -27,17 +13,42 @@ enum MainQueueProbe {
 /// 微信读书的书架是原生页面，Kotlin 侧只负责让它能在实例列表里被搜到、
 /// 能走完登录流程。登录成功后 cookie 落到 `WereadStore` 存的同一个 key 上，
 /// 书架页立刻就能用 —— 和走 `WereadLoginView` 扫码的效果完全一致。
+///
+/// 关键：本方法是 ObjC 协议 `WeReadBridge` 的实现，Kotlin 会从任意线程/协程上下文
+/// 直接调用它。工程开着 `-default-isolation=MainActor`，若在此**同步**触达
+/// `WereadStore`（@MainActor），编译器会插入 `MainActor.assumeIsolated`；在
+/// LiveContainer 下主 dispatch 队列不绑定进程 main 线程时该校验失败 →
+/// libswift_Concurrency → libdispatch 断言 → SIGTRAP（15PM 主页 root-render 崩溃即此）。
+/// 所以这里把方法标 `nonisolated`，只做纯字符串校验，真正的落库丢到 main 异步执行，
+/// 不同步触达任何 @MainActor 成员。
 final class WereadSwiftBridge: NSObject, WeReadBridge {
-    func adopt(cookie: String) -> Bool {
-        // 只要当前已经在 main 队列上（main 线程，或 LiveContainer 的等效主队列线程），
-        // 就直接调；绝不对「本线程已持有」的 main 队列再做一次 sync。
-        if Thread.isMainThread || MainQueueProbe.isOnMainQueue {
-            return WereadStore.shared.adopt(cookieHeader: cookie)
+    nonisolated func adopt(cookie: String) -> Bool {
+        var text = cookie.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.lowercased().hasPrefix("cookie:") {
+            text = String(text.dropFirst("cookie:".count))
         }
-        var accepted = false
-        DispatchQueue.main.sync {
-            accepted = WereadStore.shared.adopt(cookieHeader: cookie)
+        let header = text
+            .replacingOccurrences(of: "\r\n", with: "; ")
+            .replacingOccurrences(of: "\n", with: "; ")
+            .replacingOccurrences(of: "\r", with: "; ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "; "))
+        // 纯校验：wr_vid（账号）与 wr_skey（会话）都必须有非空值才认。
+        var hasUserId = false
+        var hasSession = false
+        for part in header.split(separator: ";") {
+            let pieces = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pieces.count == 2 else { continue }
+            let name = pieces[0].trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = pieces[1].trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty else { continue }
+            if name == "wr_vid" { hasUserId = true }
+            if name == "wr_skey" { hasSession = true }
         }
-        return accepted
+        guard hasUserId && hasSession else { return false }
+        // 落库在主线程做（@Published 刷新需要主线程）；这里只异步派发，不同步等待。
+        DispatchQueue.main.async {
+            _ = WereadStore.shared.adopt(cookieHeader: cookie)
+        }
+        return true
     }
 }
