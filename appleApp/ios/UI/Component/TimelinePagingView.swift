@@ -16,6 +16,8 @@ struct UITimelinePagingView: View {
     let suppressInitialRefreshIndicator: Bool
     let columnPolicy: TimelineColumnPolicy
     let onIsAtTopChanged: (Bool) -> Void
+    // 仅主页时间线开启：滚动时联动隐藏/显示顶栏+底栏。
+    let autoHideChrome: Bool
 
     init(
         data: PagingState<UiTimelineV2>,
@@ -26,7 +28,8 @@ struct UITimelinePagingView: View {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         columnPolicy: TimelineColumnPolicy = .adaptive,
-        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in }
+        onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
+        autoHideChrome: Bool = false
     ) {
         self.data = data
         self.detailStatusKey = detailStatusKey
@@ -37,6 +40,7 @@ struct UITimelinePagingView: View {
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.columnPolicy = columnPolicy
         self.onIsAtTopChanged = onIsAtTopChanged
+        self.autoHideChrome = autoHideChrome
     }
 
     var body: some View {
@@ -44,7 +48,8 @@ struct UITimelinePagingView: View {
             UIGalleryTimelinePagingView(
                 data: data,
                 suppressInitialRefreshIndicator: suppressInitialRefreshIndicator,
-                onIsAtTopChanged: onIsAtTopChanged
+                onIsAtTopChanged: onIsAtTopChanged,
+                autoHideChrome: autoHideChrome
             )
                 .id("\(accountID):\(key)")
                 .ignoresSafeArea(edges: .vertical)
@@ -57,7 +62,8 @@ struct UITimelinePagingView: View {
                     columnCount: columnPolicy.columnCount(for: proxy.size.width),
                     accessoryItems: accessoryItems,
                     suppressInitialRefreshIndicator: suppressInitialRefreshIndicator,
-                    onIsAtTopChanged: onIsAtTopChanged
+                    onIsAtTopChanged: onIsAtTopChanged,
+                    autoHideChrome: autoHideChrome
                 )
                 .id("\(accountID):\(key)")
                 .ignoresSafeArea(edges: .vertical)
