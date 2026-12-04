@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import PDFKit
 import Combine
+import NavigationBackport
 import os
 
 /// 微信读书「纯 PDF 书」的原生按页阅读页。
@@ -257,7 +258,7 @@ struct WereadPDFReaderView: View {
     // MARK: - 目录 / 笔记
 
     private var chapterSheet: some View {
-        NavigationView {
+        NBNavigationStack {
             List {
                 ForEach(chapters.indices, id: \.self) { offset in
                     let chapter = chapters[offset]
@@ -282,7 +283,7 @@ struct WereadPDFReaderView: View {
     }
 
     private var notesSheet: some View {
-        NavigationView {
+        NBNavigationStack {
             List {
                 if notes.isEmpty {
                     Text("这本书还没有笔记").foregroundStyle(.secondary)
