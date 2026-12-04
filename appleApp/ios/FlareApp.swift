@@ -36,6 +36,9 @@ struct FlareApp: App {
         LaunchGuard.begin()
         // 紧接着装崩溃现场记录：LaunchGuard 只知道「上次没走完」，不知道崩在哪。
         LaunchCrashTrace.install()
+        // main 队列上挂 specific：LiveContainer 下主队列可能跑在非 main 线程，
+        // 桥接层判断「是否已在 main 队列」要靠它，避免对已持有的 main 队列 sync。
+        MainQueueProbe.install()
     }
 
     var body: some Scene {

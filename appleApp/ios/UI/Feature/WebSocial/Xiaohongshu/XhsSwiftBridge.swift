@@ -13,11 +13,10 @@ import KotlinSharedUI
 /// `async throws` 形式（Kotlin/Native 同时生成了 completionHandler 版本）。
 final class XhsSwiftBridge: NSObject, XhsBridge {
     func adoptCookie(cookie: String) -> Bool {
-        // Kotlin 侧可能在 suspend 的后台线程调用本方法，而 XhsStore 是
-        // ObservableObject（写 @Published 属 @MainActor 隔离）。直接在后台线程
-        // 调用会触发 Swift 并发的 data race 告警并可能偶发卡顿/崩溃。这里兜一层
-        // 主线程；已经在前台时直接走，避免 main.sync 自锁。
-        if Thread.isMainThread {
+        // 与 WereadSwiftBridge.adopt 同因同修：已在 main 队列（含 LiveContainer 的
+        // 等效主队列线程）就直接调，避免对已持有的 main 队列再做 sync、命中
+        // libdispatch 重入断言 → SIGTRAP。
+        if Thread.isMainThread || MainQueueProbe.isOnMainQueue {
             return XhsStore.shared.adopt(cookieHeader: cookie)
         }
         var accepted = false
