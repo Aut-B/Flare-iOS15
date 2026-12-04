@@ -844,6 +844,23 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         host.present(sheet, animated: true)
     }
 
+    /// 右上角「截图」入口：直接对该帖弹出长截图面板（离屏全帖渲染 + 保存/分享），
+    /// 所有平台通用。用 hosting controller 直接 present，复用现有 StatusShareSheet。
+    private func presentScreenshot(for data: UiTimelineV2.Post) {
+        guard let host = hostViewController else { return }
+        let sheet = StatusShareSheet(
+            statusKey: data.statusKey,
+            accountType: data.accountType,
+            shareUrl: data.shareUrl,
+            fxShareUrl: data.fxShareUrl,
+            fixvxShareUrl: data.fixvxShareUrl,
+            onCrossPost: { _ in }
+        )
+        let controller = UIHostingController(rootView: sheet)
+        controller.modalPresentationStyle = .pageSheet
+        host.present(controller, animated: true)
+    }
+
     /// 置顶都是网络请求，成败都要让用户看见：
     /// 成功给个轻提示（列表要下拉刷新才会变），失败把微博返回的原因原样带出来。
     private static func showManageResult(_ error: String?, success: String) {
@@ -919,6 +936,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             },
             onManageTapped: { [weak self] in
                 self?.presentManageMenu(for: data)
+            },
+            onScreenshotTapped: { [weak self] in
+                self?.presentScreenshot(for: data)
             }
         )
         let onClicked: () -> Void = { [weak self] in self?.onUserTapped() }
