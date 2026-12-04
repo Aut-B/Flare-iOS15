@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import PDFKit
+import Combine
 import os
 
 /// 微信读书「纯 PDF 书」的原生按页阅读页。
@@ -467,6 +468,9 @@ private struct WereadPDFPageCell: View {
 /// - `NSCache` 上限 4 张 / 48MB，`purge()` 在切章、离开时清空。
 @MainActor
 final class WereadPDFPageRenderer: ObservableObject {
+    // 本类无 @Published，ObservableObject 合成不出 objectWillChange，显式提供以满足协议
+    // （视图用 @ObservedObject 观察它，实际刷新由翻页状态驱动）。
+    let objectWillChange = ObservableObjectPublisher()
     private let payload: WereadPDFPayload
     private var document: PDFDocument?
     /// deinit（非隔离）里要删临时文件，用 nonisolated(unsafe) 让析构可读。
