@@ -532,6 +532,9 @@ private enum ScreenshotRenderMetrics {
     /// 160MB 留余量；6s 这类 2GB 内存的机器也不至于被系统杀掉。
     private static let pixelBudget: CGFloat = 160 * 1024 * 1024 / 4
 
+    /// 超高画布分块渲染的单块像素高度上限（防单张超长画布爆内存/变黑）
+    static let maxBandPixels: CGFloat = 12000
+
     static func scale(for size: CGSize) -> CGFloat {
         guard size.width > 0, size.height > 0 else { return 2 }
         // 390pt 宽 → 1080/390 ≈ 2.77，和屏幕 3x 基本一致，最锐利。
@@ -624,12 +627,12 @@ extension View {
         // 超高长图（多图/长贴）：单次 drawHierarchy 会整张变黑且峰值内存爆。
         // 改为逐块把 layer 平移后画进小画布，最后竖向拼成一张长图。
         let pixelHeight = targetSize.height * scale
-        if pixelHeight > BandMetrics.maxBandPixels {
+        if pixelHeight > ScreenshotRenderMetrics.maxBandPixels {
             if let stitched = Self.renderChunked(
                 view: view,
                 size: targetSize,
                 scale: scale,
-                maxBandPx: BandMetrics.maxBandPixels
+                maxBandPx: ScreenshotRenderMetrics.maxBandPixels
             ) {
                 return stitched
             }
@@ -649,11 +652,6 @@ extension View {
             view.layer.render(in: context.cgContext)
         }
         return Self.isBlank(layered) ? drawn : layered
-    }
-
-    /// 单块画布的最大像素高度；超过就分块渲染再拼接，避免单张超高画布爆内存/变黑。
-    private enum BandMetrics {
-        static let maxBandPixels: CGFloat = 12000
     }
 
     /// 把超高视图分块渲染并竖直拼成一张长图。每块把 layer 平移到对应位置后画进小画布，
