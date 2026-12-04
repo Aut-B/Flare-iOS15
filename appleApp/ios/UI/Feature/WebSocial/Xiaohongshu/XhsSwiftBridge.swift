@@ -12,18 +12,12 @@ import KotlinSharedUI
 /// 注意方法名：Kotlin 的 `suspend fun` 导出到 Swift 会带 `__` 前缀，并且是
 /// `async throws` 形式（Kotlin/Native 同时生成了 completionHandler 版本）。
 final class XhsSwiftBridge: NSObject, XhsBridge {
-    func adoptCookie(cookie: String) -> Bool {
-        // 与 WereadSwiftBridge.adopt 同因同修：已在 main 队列（含 LiveContainer 的
-        // 等效主队列线程）就直接调，避免对已持有的 main 队列再做 sync、命中
-        // libdispatch 重入断言 → SIGTRAP。
-        if Thread.isMainThread || MainQueueProbe.isOnMainQueue {
-            return XhsStore.shared.adopt(cookieHeader: cookie)
-        }
-        var accepted = false
-        DispatchQueue.main.sync {
-            accepted = XhsStore.shared.adopt(cookieHeader: cookie)
-        }
-        return accepted
+    /// 同 WereadSwiftBridge.adopt 同因同修：Kotlin 从任意线程调 ObjC 协议方法，
+    /// 若在 nonisolated 上下文同步触达 @MainActor 的 XhsStore 会触发 assumeIsolated
+    /// 校验 → SIGTRAP。这里标 nonisolated，纯校验 + 落库全部丢给 store 的
+    /// nonisolated 静态方法（内部 main.async）。
+    nonisolated func adoptCookie(cookie: String) -> Bool {
+        XhsStore.acceptCookieHeader(cookie)
     }
 
     func __homeFeed(
