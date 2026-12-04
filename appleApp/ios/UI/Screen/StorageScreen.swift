@@ -22,6 +22,7 @@ struct StorageScreen: View {
     @State private var jsonFile: JSONFile?
     @State private var isClearingImageCache = false
     @State private var isClearingDatabaseCache = false
+    @State private var cacheSizeBytes: UInt64 = 0
 
     init() {
         let storagePresenter = StoragePresenter()
@@ -41,7 +42,14 @@ struct StorageScreen: View {
                     showImageClearAlert = true
                 } label: {
                     Label {
-                        Text("storage_clear_image_cache")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("storage_clear_image_cache")
+                            if cacheSizeBytes > 0 {
+                                Text("当前缓存 \(MediaCacheMaintenance.format(cacheSizeBytes))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                     } icon: {
                         Image(fontAwesome: .image)
                     }
@@ -67,9 +75,15 @@ struct StorageScreen: View {
                             modifiedSince: .distantPast
                         ) {
                         }
+                        let freedBefore = cacheSizeBytes
                         KingfisherManager.shared.cache.clearDiskCache {
                             Task { @MainActor in
                                 try? await storagePresenter.clearMediaCache()
+                                URLCache.shared.removeAllCachedResponses()
+                                let now = MediaCacheMaintenance.currentCacheSize()
+                                cacheSizeBytes = now
+                                let freed = freedBefore > now ? freedBefore - now : 0
+                                Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(freed))"))
                                 isClearingImageCache = false
                             }
                         }
@@ -195,6 +209,7 @@ struct StorageScreen: View {
                 }
             }
             .disabled(isClearingStorage)
+            .task { cacheSizeBytes = MediaCacheMaintenance.currentCacheSize() }
             if isClearingStorage {
                 Color.black.opacity(0.2)
                     .ignoresSafeArea()
