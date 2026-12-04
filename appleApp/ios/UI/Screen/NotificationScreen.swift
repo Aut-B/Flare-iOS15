@@ -11,11 +11,22 @@ struct NotificationScreen: View {
     @State private var selectedAccountStableKey: String?
     @State private var selectedFilter: NotificationFilter?
     @State private var filterSegmentsHeight: CGFloat = 0
+    /// 顶部「按账号未读横条 + 筛选分段」整块高度，用于补偿列表顶部 inset。
+    @State private var notificationHeaderHeight: CGFloat = 0
     @State private var isAtTop = true
     @State private var isTabRefreshInFlight = false
 
     private var notificationItems: [NotificationAccountItem] {
         presenter.state.notifications
+    }
+
+    /// 有未读的账号：把底栏铃铛那个「N」拆到具体账号上。
+    private var unreadAccounts: [NotificationAccountItem] {
+        notificationItems.filter { $0.badge > 0 }
+    }
+
+    private var totalUnreadCount: Int {
+        unreadAccounts.reduce(0) { $0 + Int($1.badge) }
     }
 
     private var supportedFilters: [NotificationFilter] {
@@ -76,12 +87,74 @@ struct NotificationScreen: View {
         }
     }
 
+    /// 「未读按账号」横条：底栏铃铛的 N 拆成 @账号 · N，点一下切到该账号。
+    /// 纯横向滚动 + 小头像，不轮询、不整屏重绘，6S 可承受。
+    @ViewBuilder
+    private var unreadAccountStrip: some View {
+        if totalUnreadCount > 0 {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("未读 \(totalUnreadCount) · 按账号")
+                    .font(.caption2)
+                    .flareSecondaryText()
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(unreadAccounts, id: \.stableKey) { item in
+                            Button {
+                                selectedAccountStableKey = item.stableKey
+                            } label: {
+                                HStack(spacing: 5) {
+                                    AvatarView(data: item.profile.avatar)
+                                        .frame(width: 18, height: 18)
+                                    Text(item.profile.handle.display)
+                                        .font(.caption2)
+                                        .lineLimit(1)
+                                    Text("\(item.badge)")
+                                        .font(.caption2.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(
+                                            Capsule().fill(Color.accentColor)
+                                        )
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(Color.secondary.opacity(0.12))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    /// 顶部整块：未读按账号横条 + 筛选分段；统一量高度给列表补偿 inset。
+    private var notificationHeader: some View {
+        VStack(spacing: 6) {
+            unreadAccountStrip
+            filterSegments
+        }
+        .background {
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { notificationHeaderHeight = proxy.size.height }
+                    .backportOnChange(of: proxy.size.height) { height in
+                        notificationHeaderHeight = height
+                    }
+            }
+        }
+    }
+
     var body: some View {
         UITimelinePagingView(
             data: presenter.state.timeline,
             detailStatusKey: nil,
             key: timelineKey,
-            topContentInset: horizontalSizeClass == .compact && !isSyncingAccountSelection ? filterSegmentsHeight + 8 : 0,
+            topContentInset: horizontalSizeClass == .compact && !isSyncingAccountSelection ? notificationHeaderHeight + 8 : 0,
             onIsAtTopChanged: { isAtTop = $0 }
         )
             .id(timelineKey)
@@ -103,7 +176,7 @@ struct NotificationScreen: View {
             .if(!notificationItems.isEmpty && horizontalSizeClass == .compact && !isSyncingAccountSelection) { view in
                 view
                     .safeAreaInset(edge: .top) {
-                        filterSegments
+                        notificationHeader
                     }
             }
             .toolbar {
