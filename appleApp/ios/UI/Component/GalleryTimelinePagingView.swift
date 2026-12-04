@@ -259,6 +259,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         updateReadingBookmark()
         scheduleVisiblePagingAccess()
         reportIsAtTop()
+        if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
     }
 
     // MARK: - Setup
@@ -903,10 +904,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         }
         restorePendingScrollAnchorIfNeeded()
         reportIsAtTop()
-        // 仅在用户拖拽/惯性滚动时联动顶/底栏。
-        if autoHidesChrome, collectionView.isDragging || collectionView.isDecelerating {
-            ScrollChromeHider.shared.update(offsetY: effectiveViewportTop)
-        }
+        // 顶栏由原生 hidesBarsOnSwipe 自行隐藏；这里只同步底栏可见性。
+        if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

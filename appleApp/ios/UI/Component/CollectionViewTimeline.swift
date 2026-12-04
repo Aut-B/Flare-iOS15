@@ -521,6 +521,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             rememberProfileMediaScrollAnchor()
         }
         reportIsAtTop()
+        // 原生 hidesBarsOnSwipe 触发的顶栏显隐会引发一次布局；在这里兜底同步底栏可见性。
+        if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
         restoreBookmarkIfReady()
         updateReadingBookmark()
         revealRefreshControlIfNeeded()
@@ -2169,10 +2171,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             rememberProfileMediaScrollAnchor()
         }
         reportIsAtTop()
-        // 仅在用户拖拽/惯性滚动时联动顶/底栏，程序化复原（刷新、恢复位置）不触发隐藏。
-        if autoHidesChrome, collectionView.isDragging || collectionView.isDecelerating {
-            ScrollChromeHider.shared.update(offsetY: effectiveContentOffsetY)
-        }
+        // 顶栏由原生 hidesBarsOnSwipe 自行隐藏；这里只把底栏可见性同步过去（只在变化时改一次）。
+        if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
         onContentOffsetChanged?(effectiveContentOffsetY)
         autoplay.didScroll()
     }
