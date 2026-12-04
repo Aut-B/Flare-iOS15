@@ -118,7 +118,7 @@ enum MediaCacheMaintenance {
         if let lib = fm.urls(for: .libraryDirectory, in: .userDomainMask).first {
             web = directorySize(lib.appendingPathComponent("WebKit"), fm: fm)
         }
-        let kf = UInt64(KingfisherManager.shared.cache.diskStorage.totalSize)
+        let kf = UInt64((try? KingfisherManager.shared.cache.diskStorage.totalSize()) ?? 0)
         let url = UInt64(max(URLCache.shared.currentDiskUsage, 0))
         let image = kf &+ url
         let cachesTotal = currentCacheSize()
