@@ -3658,6 +3658,216 @@ final class WereadService: @unchecked Sendable {
     }
 }
 
+// MARK: - PDF 章节载荷
+//
+// 微信读书「纯 PDF 书」（`isPDFBook==true`，即没有可重排的 epub 备选）的
+// 章节正文和电子书一样走 `/web/book/chapter/e_0..e_3` + 同一套解密，
+// 但解出来的不是可重排 HTML 文本，而是**原始页**：可能是一段 PDF 字节、
+// 也可能是一张/多张页图（JPEG/PNG，通常以 `<img src="data:....;base64,...">`
+// 或 CDN `data-src` 的形式出现）。这里把四种分片取回来，按魔数/HTML 多路
+// 嗅探出真实形态，交给原生按页渲染，并把识别结果落进诊断。
+//
+// 只有拿到真实样本才能百分百确认腾讯当前用哪一种；所以这里**不赌单一格式**，
+// 四种都认，并把 kind/字节数/页数/尺寸写进诊断，首个真机包就能核对。
+
+/// 一张原始页的数据来源。
+nonisolated struct WereadPDFPageData: Sendable, Equatable {
+    enum Source: String, Sendable {
+        case inlineData   // base64 内联（`data:` 里的字节）
+        case remoteURL    // CDN 直链（需带 cookie 下载）
+    }
+    var source: Source
+    /// 内联页图字节（source == .inlineData 时有值）。
+    var data: Data?
+    /// 远端页图地址（source == .remoteURL 时有值）。
+    var url: String?
+    /// HTML 里声明的像素宽高（拿不到就是 0，由渲染层用 UIImage 实测兜底）。
+    var declaredWidth: CGFloat
+    var declaredHeight: CGFloat
+}
+
+nonisolated enum WereadPDFPayloadKind: String, Sendable {
+    case pdfDocument   // 解出的是整段 PDF 字节（%PDF）
+    case pages         // 解出的是若干张页图（JPEG/PNG 内联或 CDN）
+    case textHTML      // 解出的是可重排文本（其实是电子书形态，不是纯 PDF 页）
+    case empty
+}
+
+nonisolated struct WereadPDFPayload: Sendable {
+    var kind: WereadPDFPayloadKind
+    var pdfData: Data?
+    var pages: [WereadPDFPageData]
+    var style: String
+    /// 诊断键值（会并入 screenDiag / 诊断包）。
+    var diag: [String: String]
+}
+
+extension WereadService {
+    /// 取某章 PDF 书正文，识别真实形态。
+    ///
+    /// - 与 `content()` 完全相同的信标/分片获取方式，只是解密时**保留二进制**。
+    func pdfChapterPayload(
+        bookId: String,
+        chapterUid: Int,
+        cookie: String
+    ) async throws -> WereadPDFPayload {
+        var beaconOpt = await readerSession(bookId: bookId, chapterUid: chapterUid, cookie: cookie)
+        if beaconOpt?.ps(for: chapterUid) == nil { beaconOpt = nil }
+        // 并发闭包（async let）只能捕获不可变值，这里固化成 let 再发分片请求。
+        let beacon = beaconOpt
+
+        let uid = String(chapterUid)
+        async let raw0: String? = try? fragment("/web/book/chapter/e_0", bookId: bookId, chapterUid: uid, st: 0, cookie: cookie, beacon: beacon)
+        async let raw1: String? = try? fragment("/web/book/chapter/e_1", bookId: bookId, chapterUid: uid, st: 0, cookie: cookie, beacon: beacon)
+        async let raw2: String? = try? fragment("/web/book/chapter/e_2", bookId: bookId, chapterUid: uid, st: 1, cookie: cookie, beacon: beacon)
+        async let raw3: String? = try? fragment("/web/book/chapter/e_3", bookId: bookId, chapterUid: uid, st: 0, cookie: cookie, beacon: beacon)
+        let (p0, p1, p2, p3) = await (raw0 ?? "", raw1 ?? "", raw2 ?? "", raw3 ?? "")
+
+        var diag: [String: String] = [
+            "chapter": String(chapterUid),
+            "part0": String(p0.count),
+            "part1": String(p1.count),
+            "part2": String(p2.count),
+            "part3": String(p3.count),
+            "beacon": beacon == nil ? "no" : "yes",
+        ]
+
+        guard !(p0.isEmpty && p1.isEmpty && p3.isEmpty) else {
+            diag["result"] = "empty"
+            Self.screenDiag("PDF载荷 book=\(bookId) chapter=\(chapterUid) 四分片全空")
+            return WereadPDFPayload(kind: .empty, pdfData: nil, pages: [], style: "", diag: diag)
+        }
+
+        let style = WereadCrypto.decrypt(p2)
+        let body = p0 + p1 + p3
+
+        // ① 二进制优先：PDF / JPEG / PNG 直接命中。
+        if let rawBytes = WereadCrypto.decryptToData(body), rawBytes.count > 8 {
+            diag["binaryBytes"] = String(rawBytes.count)
+            diag["binaryHead"] = Self.hexHead(rawBytes, 8)
+            if let kind = Self.sniffPageBinary(rawBytes) {
+                diag["result"] = kind.rawValue
+                diag["sniff"] = "direct:\(kind.rawValue)"
+                Self.screenDiag(
+                    "PDF载荷 book=\(bookId) chapter=\(chapterUid) kind=\(kind.rawValue) bytes=\(rawBytes.count) head=\(Self.hexHead(rawBytes, 8))"
+                )
+                if kind == .pdfDocument {
+                    return WereadPDFPayload(kind: .pdfDocument, pdfData: rawBytes, pages: [], style: style, diag: diag)
+                }
+                let page = WereadPDFPageData(source: .inlineData, data: rawBytes, url: nil, declaredWidth: 0, declaredHeight: 0)
+                return WereadPDFPayload(kind: .pages, pdfData: nil, pages: [page], style: style, diag: diag)
+            }
+            // ①b 二次 base64：明文本身是一串 base64（"base64 的 PDF 页数据"），解一层再嗅。
+            if !rawBytes.contains(0x3C), let inner = Self.decodeBase64Bytes(rawBytes), inner.count > 8,
+               let kind = Self.sniffPageBinary(inner) {
+                diag["result"] = kind.rawValue
+                diag["sniff"] = "double-base64:\(kind.rawValue)"
+                diag["binaryBytes2"] = String(inner.count)
+                Self.screenDiag(
+                    "PDF载荷 book=\(bookId) chapter=\(chapterUid) doubleBase64 kind=\(kind.rawValue) bytes=\(inner.count)"
+                )
+                if kind == .pdfDocument {
+                    return WereadPDFPayload(kind: .pdfDocument, pdfData: inner, pages: [], style: style, diag: diag)
+                }
+                let page = WereadPDFPageData(source: .inlineData, data: inner, url: nil, declaredWidth: 0, declaredHeight: 0)
+                return WereadPDFPayload(kind: .pages, pdfData: nil, pages: [page], style: style, diag: diag)
+            }
+        }
+
+        // ② HTML：解析其中的 `<img>` 页图（data: 内联或 CDN 直链）。
+        let html = WereadCrypto.decrypt(body)
+        let images = Self.extractPageImages(from: html)
+        diag["htmlLen"] = String(html.count)
+        diag["imgTags"] = String(images.count)
+        if images.contains(where: { ($0.data?.count ?? 0) >= 8 * 1024 || $0.declaredWidth >= 480 || $0.url != nil }) {
+            diag["result"] = "pages"
+            diag["sniff"] = "html-images"
+            Self.screenDiag(
+                "PDF载荷 book=\(bookId) chapter=\(chapterUid) kind=pages imgs=\(images.count) htmlLen=\(html.count)"
+            )
+            return WereadPDFPayload(kind: .pages, pdfData: nil, pages: images, style: style, diag: diag)
+        }
+
+        // ③ 落回可重排文本（说明这本其实能当电子书读）。
+        diag["result"] = html.isEmpty ? "empty" : "textHTML"
+        diag["sniff"] = "html-text"
+        Self.screenDiag(
+            "PDF载荷 book=\(bookId) chapter=\(chapterUid) kind=textHTML htmlLen=\(html.count) imgs=\(images.count)"
+        )
+        let kind: WereadPDFPayloadKind = html.isEmpty ? .empty : .textHTML
+        return WereadPDFPayload(kind: kind, pdfData: nil, pages: [], style: style, diag: diag)
+    }
+
+    private static func hexHead(_ data: Data, _ n: Int) -> String {
+        data.prefix(n).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 页二进制魔数嗅探：`%PDF` / JPEG / PNG。
+    private static func sniffPageBinary(_ data: Data) -> WereadPDFPayloadKind? {
+        let bytes = [UInt8](data.prefix(8))
+        guard bytes.count >= 4 else { return nil }
+        if bytes[0] == 0x25, bytes[1] == 0x50, bytes[2] == 0x44, bytes[3] == 0x46 { // %PDF
+            return .pdfDocument
+        }
+        if bytes[0] == 0xFF, bytes[1] == 0xD8, bytes[2] == 0xFF { // JPEG
+            return .pages
+        }
+        if bytes[0] == 0x89, bytes[1] == 0x50, bytes[2] == 0x4E, bytes[3] == 0x47 { // PNG
+            return .pages
+        }
+        return nil
+    }
+
+    /// 把一段 ASCII base64（可含 base64-url 字符与空白）解成字节。
+    private static func decodeBase64Bytes(_ data: Data) -> Data? {
+        guard let text = String(data: data, encoding: .utf8) else { return nil }
+        var t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        t = t.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let rem = t.count % 4
+        if rem > 0, rem != 1 { t += String(repeating: "=", count: 4 - rem) }
+        guard t.count > 32, t.allSatisfy({ $0.isLetter || $0.isNumber || "+/=".contains($0) }) else { return nil }
+        return Data(base64Encoded: t, options: .ignoreUnknownCharacters)
+    }
+
+    /// 从章节 HTML 里抽出所有 `<img>`，把内联 `data:` 图解码成字节、CDN 直链保留 URL。
+    private static func extractPageImages(from html: String) -> [WereadPDFPageData] {
+        guard !html.isEmpty else { return [] }
+        let pattern = "<img\\b[^>]*>"
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let ns = html as NSString
+        var result: [WereadPDFPageData] = []
+        for match in regex.matches(in: html, options: [], range: NSRange(location: 0, length: ns.length)) {
+            let tag = ns.substring(with: match.range)
+            let w = attr("data-w", in: tag) ?? attr("data-w-new", in: tag) ?? attr("width", in: tag)
+            let h = attr("data-ratio", in: tag) // 常配合 data-w 用，仅作提示
+            let width = CGFloat(Double(w ?? "") ?? 0)
+            let height = CGFloat(Double(h ?? "") ?? 0)
+            if let src = attr("src", in: tag), src.hasPrefix("data:") {
+                if let comma = src.firstIndex(of: ",") {
+                    let b64 = String(src[src.index(after: comma)...])
+                    if let bytes = Data(base64Encoded: b64, options: .ignoreUnknownCharacters), !bytes.isEmpty {
+                        result.append(WereadPDFPageData(source: .inlineData, data: bytes, url: nil, declaredWidth: width, declaredHeight: height))
+                        continue
+                    }
+                }
+            }
+            if let remote = attr("data-src", in: tag) ?? attr("src", in: tag), !remote.isEmpty, !remote.hasPrefix("data:") {
+                result.append(WereadPDFPageData(source: .remoteURL, data: nil, url: remote, declaredWidth: width, declaredHeight: height))
+            }
+        }
+        return result
+    }
+
+    /// 读取 HTML 标签内某个属性的值。
+    private static func attr(_ name: String, in tag: String) -> String? {
+        let pattern = "\\b\(NSRegularExpression.escapedPattern(for: name))\\s*=\\s*\"([^\"]*)\""
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let ns = tag as NSString
+        guard let m = regex.firstMatch(in: tag, options: [], range: NSRange(location: 0, length: ns.length)), m.numberOfRanges >= 2 else { return nil }
+        return ns.substring(with: m.range(at: 1))
+    }
+}
+
 /// 同一个源 cookie 的续期请求合并成一次，避免 prefetch / 当前章
 /// 同时过期时各发一遍 renewal，拿到不同结果后互相覆盖。
 private actor WereadRenewalCoordinator {

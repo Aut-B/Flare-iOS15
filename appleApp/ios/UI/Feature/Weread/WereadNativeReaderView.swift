@@ -60,6 +60,11 @@ struct WereadNativeReaderView: View {
     /// PDF 画布缩放倍数。只对官方网页阅读器的 canvas 整页做 GPU 缩放，
     /// 文字书仍走 `fontSize` 重排。纯内存状态，不写 UserDefaults。
     @State private var pdfZoomScale: CGFloat = 1
+    /// 纯 PDF 书的原生按页阅读页是否呈现（用全屏 cover，不重建本视图的 WebView）。
+    @State private var showPDFReader = false
+    /// 用户在 PDF 阅读页点了「切换为电子书」后置 true，强制走可重排文本路径，
+    /// 不再被 `isPDFBook` 分流回 PDF。
+    @State private var forceTextMode = false
     /// 沉浸阅读：点正文空白处切换，隐藏上下栏。
     @State private var immersive = false
     /// 正文字号。切章时视图本身不重建，所以会保持；退出重进时由
@@ -1053,6 +1058,26 @@ struct WereadNativeReaderView: View {
             if scenePhase == .active, !showWeb {
                 isLeavingReader = false
             }
+        }
+        .fullScreenCover(isPresented: $showPDFReader) {
+            WereadPDFReaderView(
+                book: target.book,
+                onClose: {
+                    showPDFReader = false
+                    Task { await saveProgress() }
+                    dismiss()
+                },
+                onSwitchToEbook: {
+                    // PDF 阅读页「切换为电子书」：关掉 PDF 页，强制走可重排文本。
+                    showPDFReader = false
+                    forceTextMode = true
+                    Task { await load(force: true) }
+                },
+                onOpenWeb: {
+                    showPDFReader = false
+                    showWeb = true
+                }
+            )
         }
         .onDisappear {
             handleReaderDisappear()
@@ -4312,6 +4337,24 @@ struct WereadNativeReaderView: View {
 
         let bookId = target.book.id
         let service = WereadService.shared
+        // 纯 PDF 书且用户没点「切换为电子书」：直接走原生按页渲染（不甩网页版）。
+        if !forceTextMode, service.isPDFBook(id: target.book.id) {
+            loadToken += 1
+            notesToken += 1
+            chapters = []
+            html = ""
+            cache = [:]
+            cacheOrder = []
+            highlights = [:]
+            serverNotes = [:]
+            ownReviews = []
+            ownReviewsLoaded = false
+            isPDF = true
+            loading = false
+            errorMessage = nil
+            showPDFReader = true
+            return
+        }
         // 过期 cookie 会让详情接口拿不到格式；先走和首开相同的会话恢复，
         // 再以详情接口为准，避免拿旧缓存直接点出 404。
         await prepareSessionForFormat()
