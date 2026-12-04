@@ -52,7 +52,7 @@ final class ScrollChromeHider {
         navController?.hidesBarsOnSwipe = false
         navController?.setNavigationBarHidden(false, animated: false)
         tabBar?.isHidden = false
-        owner = nil
+        self.owner = nil
         navController = nil
         tabBar = nil
     }
