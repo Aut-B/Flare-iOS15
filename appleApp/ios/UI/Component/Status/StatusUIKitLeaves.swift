@@ -500,9 +500,11 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     private let insightButton = UIButton(type: .system)
     private let editButton = UIButton(type: .system)
     private let manageButton = UIButton(type: .system)
+    private let screenshotButton = UIButton(type: .system)
     private var onInsightTapped: (() -> Void)?
     private var onEditTapped: (() -> Void)?
     private var onManageTapped: (() -> Void)?
+    private var onScreenshotTapped: (() -> Void)?
 
     private func setPlatformIcon(_ icon: IconType?) {
         guard platformIcon != icon else { return }
@@ -580,6 +582,19 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         manageButton.setContentHuggingPriority(.required, for: .horizontal)
         manageButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         manageButton.isHidden = true
+        // 右上角「截图」小图标：点它直接对该帖生成并保存长图（所有平台通用）。
+        screenshotButton.tintColor = .secondaryLabel
+        screenshotButton.setImage(UIImage(systemName: "camera"), for: .normal)
+        screenshotButton.imageView?.contentMode = .scaleAspectFit
+        screenshotButton.accessibilityLabel = String(localized: "截图")
+        screenshotButton.addAction(
+            UIAction { [weak self] _ in
+                self?.onScreenshotTapped?()
+            },
+            for: .touchUpInside
+        )
+        screenshotButton.setContentHuggingPriority(.required, for: .horizontal)
+        screenshotButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(visibility)
         addSubview(translation)
         addSubview(platformLogo)
@@ -587,6 +602,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         addSubview(insightButton)
         addSubview(editButton)
         addSubview(manageButton)
+        addSubview(screenshotButton)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
@@ -633,6 +649,9 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         if !manageButton.isHidden {
             height = max(height, 18)
         }
+        if !screenshotButton.isHidden {
+            height = max(height, 18)
+        }
         return ceil(height)
     }
 
@@ -658,11 +677,15 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         showManageButton: Bool = false,
         onInsightTapped: (() -> Void)?,
         onEditTapped: (() -> Void)? = nil,
-        onManageTapped: (() -> Void)? = nil
+        onManageTapped: (() -> Void)? = nil,
+        showScreenshotButton: Bool = true,
+        onScreenshotTapped: (() -> Void)? = nil
     ) {
         self.onInsightTapped = onInsightTapped
         self.onEditTapped = onEditTapped
         self.onManageTapped = onManageTapped
+        self.onScreenshotTapped = onScreenshotTapped
+        screenshotButton.isHidden = !showScreenshotButton
         if let v = post.visibility {
             visibility.isHidden = false
             visibility.set(visibility: v)
@@ -743,6 +766,10 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         }
         if !platformLogo.isHidden {
             items.append((platformLogo, CGSize(width: 14, height: 14)))
+        }
+        if !screenshotButton.isHidden {
+            // 热区 28×18，图标在 14pt 内居中，方便点中。
+            items.append((screenshotButton, CGSize(width: 28, height: 18)))
         }
         if !time.isHidden {
             let size = time.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
