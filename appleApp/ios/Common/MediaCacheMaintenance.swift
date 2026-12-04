@@ -29,6 +29,8 @@ enum MediaCacheMaintenance {
             diskCapacity: 200 * 1024 * 1024,
             diskPath: nil
         )
+        // 启动时若网页/图片缓存已超阈值，静默清一次（保 cookie / 登录态）。
+        Task { await autoTrimWebCacheIfNeeded() }
     }
 
     /// 当前磁盘缓存占用（Library/Caches 目录，含 URLCache / Kingfisher / WebView 缓存）。
@@ -70,8 +72,15 @@ enum MediaCacheMaintenance {
     }
 
     static func handleScenePhase(_ phase: ScenePhase) {
-        guard phase == .background else { return }
-        trimVideoCacheIfNeeded()
+        switch phase {
+        case .background:
+            trimVideoCacheIfNeeded()
+        case .active:
+            // 回前台：网页/图片缓存超过 150MB 自动清一次（保 cookie / 登录态）。
+            Task { await autoTrimWebCacheIfNeeded() }
+        default:
+            break
+        }
     }
 
     private static func trimVideoCacheIfNeeded(now: Date = .now) {
@@ -156,6 +165,17 @@ private final class CacheCleanupBackgroundTask {
                 continuation.resume()
             }
         }
+    }
+
+    /// 网页 + 图片缓存超阈值（默认 150MB）就自动清一次，防止 16G 机器被内置网页缓存撑满。
+    /// 只清缓存，保留 cookie / localStorage 登录态。
+    static func autoTrimWebCacheIfNeeded(threshold: UInt64 = 150 * 1024 * 1024) async {
+        let breakdown = cacheBreakdown()
+        let webAndImage = breakdown.web &+ breakdown.image
+        guard webAndImage > threshold else { return }
+        await clearWebCaches()
+        URLCache.shared.removeAllCachedResponses()
+        KingfisherManager.shared.cache.clearMemoryCache()
     }
 
 }
