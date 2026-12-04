@@ -1874,38 +1874,68 @@ final class WereadService: @unchecked Sendable {
 
     private func fetchBookmarks(bookId: String, cookie: String) async throws -> [WereadBookmark] {
         guard !cookie.isEmpty else { throw WereadError.notLoggedIn }
-        var components = URLComponents(string: "\(base)/web/book/bookmarklist")
-        components?.queryItems = [URLQueryItem(name: "bookId", value: bookId)]
-        guard let url = components?.url else {
-            throw WereadError.server("笔记接口地址无效")
+        // 单次 bookmarklist 请求：统一带桌面 UA（手机 UA 下该接口常回空）。
+        func requestBookmarkList(
+            items: [URLQueryItem], cookie: String
+        ) async throws -> [String: Any] {
+            var components = URLComponents(string: "\(base)/web/book/bookmarklist")
+            components?.queryItems = items
+            guard let url = components?.url else {
+                throw WereadError.server("笔记接口地址无效")
+            }
+            var request = URLRequest(url: url)
+            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+            request.setValue(Self.readerUserAgent, forHTTPHeaderField: "User-Agent")
+            let data = try await send(request)
+            let json = try parseObject(data)
+            try checkError(json)
+            return json
         }
 
-        var request = URLRequest(url: url)
-        request.setValue(cookie, forHTTPHeaderField: "Cookie")
-        // 微读 web 接口按 UA 区别对待：默认 iPhone UA 下 bookmarklist 常返 200·{}（空），
-        // 与 review/list 一样改用桌面 UA，才能拉到真实划线（否则笔记面板显示 0）。
-        request.setValue(Self.readerUserAgent, forHTTPHeaderField: "User-Agent")
-        let data = try await send(request)
-        let json = try parseObject(data)
-        try checkError(json)
-
-        let updated: [[String: Any]]
-        if let list = json["updated"] as? [[String: Any]] {
-            updated = list
-        } else if !json.keys.contains("updated") {
-            // 这本书在服务端没有划线时，接口返回 200 + `{}`，不是坏响应。
-            updated = []
-            let message = "bookmarklist book=\(bookId) 无 updated[]，按无服务端笔记处理"
-            Self.screenDiag(message)
-            FlareDiagnostics.shared.record(.weread, "RES", message)
-        } else {
-            Self.screenDiag("bookmarklist book=\(bookId) updated[] 类型错误")
+        // bookmarklist 在不同书 / 不同会话下会只回 200·{}。先按标准参数打，
+        // 空时再补 syncKey 两种大小写；三种都空才认定为「云端确实没有划线」，
+        // 避免把接口口径差异误判成没笔记（用户看到 0 条却没有报错）。
+        var updated: [[String: Any]] = []
+        let bookmarkVariants: [(String, [URLQueryItem])] = [
+            ("仅bookId", [URLQueryItem(name: "bookId", value: bookId)]),
+            ("+syncKey", [
+                URLQueryItem(name: "bookId", value: bookId),
+                URLQueryItem(name: "syncKey", value: "0"),
+            ]),
+            ("+synckey", [
+                URLQueryItem(name: "bookId", value: bookId),
+                URLQueryItem(name: "synckey", value: "0"),
+            ]),
+        ]
+        var bookmarkSummary = ""
+        for (label, items) in bookmarkVariants {
+            let json = try await requestBookmarkList(items: items, cookie: cookie)
+            // 不同版本/UA 下列表键名可能是 updated 或 bookmarks；都读，
+            // 不能因为键名不一致就把云端划线当成空。
+            let list =
+                (json["updated"] as? [[String: Any]])
+                ?? (json["bookmarks"] as? [[String: Any]])
+                ?? []
+            let keys = json.keys.sorted().joined(separator: ",")
+            bookmarkSummary += "\(label)=\(list.count){\(keys)} "
+            Self.screenDiag(
+                "bookmarklist book=\(bookId) \(label) updated=\(list.count) keys={\(keys)}"
+            )
             FlareDiagnostics.shared.record(
                 .weread,
-                "ERR",
-                "bookmarklist book=\(bookId) updated[] 类型错误"
+                "RES",
+                "bookmarklist book=\(bookId) \(label) updated=\(list.count) keys={\(keys)}"
             )
-            throw WereadError.decodeFailed
+            if !list.isEmpty {
+                updated = list
+                break
+            }
+        }
+        if updated.isEmpty {
+            // 三种参数都空：明确记「按无服务端划线处理」，与接口失败区分开。
+            let message = "bookmarklist book=\(bookId) 三组参数均 updated=0，按无服务端划线处理"
+            Self.screenDiag(message)
+            FlareDiagnostics.shared.record(.weread, "RES", message)
         }
         let thoughtFetch = await fetchThoughts(bookId: bookId, cookie: cookie)
         let thoughts = thoughtFetch.thoughts
@@ -1946,8 +1976,14 @@ final class WereadService: @unchecked Sendable {
         var seen = Set<String>()
         for (index, item) in updated.enumerated() {
             guard let chapterUid = intValue(item["chapterUid"]) else { continue }
-            let markText = ((item["markText"] as? String) ?? "")
-                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let markText = (
+                (item["markText"] as? String)
+                    ?? (item["text"] as? String)
+                    ?? (item["content"] as? String)
+                    ?? (item["abstract"] as? String)
+                    ?? ""
+            )
+            .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !markText.isEmpty else { continue }
 
             let range = stringValue(item["range"])
@@ -2003,7 +2039,7 @@ final class WereadService: @unchecked Sendable {
         }
 
         let summary =
-            "bookmarklist book=\(bookId) updated=\(updated.count) reviews=\(thoughtFetch.reviewCount) total=\(thoughtFetch.totalCount) more=\(thoughtFetch.hasMore ? 1 : 0) type1=\(thoughtFetch.type1Count) type4=\(thoughtFetch.type4Count) vid=\(thoughtFetch.hasUserVid ? 1 : 0) thoughts=\(thoughts.count) parsed=\(result.count)"
+            "bookmarklist book=\(bookId) updated=\(updated.count) 参数[\(bookmarkSummary)] reviews=\(thoughtFetch.reviewCount) total=\(thoughtFetch.totalCount) more=\(thoughtFetch.hasMore ? 1 : 0) type1=\(thoughtFetch.type1Count) type4=\(thoughtFetch.type4Count) vid=\(thoughtFetch.hasUserVid ? 1 : 0) thoughts=\(thoughts.count) parsed=\(result.count)"
         Self.screenDiag(summary)
         FlareDiagnostics.shared.record(.weread, "RES", summary)
         return result
@@ -2036,29 +2072,27 @@ final class WereadService: @unchecked Sendable {
     ///
     /// `type == 1` 是划线想法，`type == 4` 是整章想法（官方也会展示），
     /// 两种都收；整章想法不按 range 挂到某条划线上。
-    private func fetchThoughts(bookId: String, cookie: String) async -> ThoughtFetchResult {
-        var result = ThoughtFetchResult()
-        // 11-25 真机对照坐实（flare-diagnostic-20261125-133336.txt）：同一 cookie 同一本书，
-        // review/list 在手机 UA 下三组参数（Flare 现用 / 官方 reader / wereadx 极简）全回
-        // 41B 空；只有「官方 reader 参数 + 桌面 UA」回 12780B / 8 条想法。
-        // 微读 review/list 按 User-Agent 区别对待，手机 UA 一律返回空。
-        // 所以这里照成功那组原样发：listMode=3 + syncKey=0（去掉 maxIdx/count），桌面 UA。
-        let userVid = cookieValue(named: "wr_vid", in: cookie)
-        result.hasUserVid = userVid != nil
-        var components = URLComponents(string: "\(base)/web/review/list")
-        var queryItems = [
-            URLQueryItem(name: "bookId", value: bookId),
-            URLQueryItem(name: "listType", value: "11"),
-            URLQueryItem(name: "listMode", value: "3"),
-            URLQueryItem(name: "syncKey", value: "0"),
-            URLQueryItem(name: "mine", value: "1"),
-        ]
-        if let userVid {
-            queryItems.append(URLQueryItem(name: "userVid", value: userVid))
-        }
-        components?.queryItems = queryItems
-        guard let url = components?.url else { return result }
+    /// 单次 review/list 的原始结果（未解析），供多组参数/兜底共用。
+    private struct ThoughtPage {
+        var reviews: [[String: Any]] = []
+        var totalCount = 0
+        var hasMore = false
+        var authRejected = false
+        var failed = false
+    }
 
+    /// 发一次 review/list。桌面 UA；鉴权失败与其它失败分开标记，
+    /// 让调用方决定续期还是报错（不能把失败当成「没有想法」）。
+    private func requestThoughts(
+        bookId: String, items: [URLQueryItem], cookie: String
+    ) async -> ThoughtPage {
+        var page = ThoughtPage()
+        var components = URLComponents(string: "\(base)/web/review/list")
+        components?.queryItems = items
+        guard let url = components?.url else {
+            page.failed = true
+            return page
+        }
         var request = URLRequest(url: url)
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.setValue(Self.readerUserAgent, forHTTPHeaderField: "User-Agent")
@@ -2067,62 +2101,21 @@ final class WereadService: @unchecked Sendable {
             let json = try parseObject(data)
             try checkError(json)
             let reviews = json["reviews"] as? [[String: Any]] ?? []
-            result.reviewCount = reviews.count
-            result.totalCount = intValue(json["totalCount"]) ?? reviews.count
-            result.hasMore = intValue(json["hasMore"]) == 1
-            for (index, item) in reviews.enumerated() {
-                // 标准回包把想法放在 `review` 里；个别版本会平铺到条目上，
-                // 兜底读外层，避免 totalCount/thoughts 有值却一条都解析不出。
-                let review = item["review"] as? [String: Any] ?? item
-                guard
-                    let chapterUid =
-                        intValue(review["chapterUid"]) ?? intValue(item["chapterUid"]),
-                    chapterUid > 0
-                else {
-                    continue
-                }
-                let type = intValue(review["type"]) ?? intValue(item["type"]) ?? 0
-                if type == 1 { result.type1Count += 1 }
-                if type == 4 { result.type4Count += 1 }
-                guard type == 1 || type == 4 else { continue }
-                let content = ((review["content"] as? String) ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !content.isEmpty else { continue }
-                let abstract = ((review["abstract"] as? String) ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                let range = type == 1 ? stringValue(review["range"]) : ""
-                // 服务端可能把 reviewId 序列化成数字或数组；这里必须宽读，
-                // 否则 id 变空后会被 `thought-...` 合成 id 替代，列表能显示
-                // 但编辑/删除找不到真实想法。
-                let nestedReviewId = identifierString(review["reviewId"])
-                let rawId =
-                    nestedReviewId.isEmpty
-                    ? identifierString(item["reviewId"])
-                    : nestedReviewId
-                let id = rawId.isEmpty ? "thought-\(chapterUid)-\(range)-\(index)" : rawId
-                result.thoughts.append(
-                    ServerThought(
-                        id: id,
-                        chapterUid: chapterUid,
-                        range: range,
-                        abstract: abstract,
-                        content: content,
-                        createTime: TimeInterval(intValue(review["createTime"]) ?? 0)
-                    )
-                )
-            }
-            return result
+            page.reviews = reviews
+            page.totalCount = intValue(json["totalCount"]) ?? reviews.count
+            page.hasMore = intValue(json["hasMore"]) == 1
+            return page
         } catch WereadError.notLoggedIn {
-            result.authRejected = true
+            page.authRejected = true
             log.notice("weread diag: review/list rejected the session")
             FlareDiagnostics.shared.record(
                 .weread,
                 "ERR",
                 "review/list book=\(bookId) 登录态被拒绝，等待会话恢复"
             )
-            return result
+            return page
         } catch {
-            result.failed = true
+            page.failed = true
             log.notice(
                 "weread diag: review/list failed: \(String(describing: error), privacy: .public)"
             )
@@ -2131,8 +2124,118 @@ final class WereadService: @unchecked Sendable {
                 "ERR",
                 "review/list book=\(bookId) 失败: \(error.localizedDescription)"
             )
-            return result
+            return page
         }
+    }
+
+    /// 拉取自己的「想法」。失败只记日志并返回空数组，不影响划线；
+    /// 非鉴权失败用 `failed` 标出，登录态被拒绝时用 `authRejected` 标出，
+    /// 由 caller 决定是否续期或把空数组当成「确实没有想法」。
+    ///
+    /// `type == 1` 是划线想法，`type == 4` 是整章想法（官方也会展示），
+    /// 两种都收；带 range 的其它类型也收，避免类型号差异把合法想法滤掉。
+    private func fetchThoughts(bookId: String, cookie: String) async -> ThoughtFetchResult {
+        var result = ThoughtFetchResult()
+        // 11-25 真机对照坐实（flare-diagnostic-20261125-133336.txt）：同一 cookie 同一本书，
+        // review/list 在手机 UA 下三组参数（Flare 现用 / 官方 reader / wereadx 极简）全回
+        // 41B 空；只有「官方 reader 参数 + 桌面 UA」回 12780B / 8 条想法。
+        // 微读 review/list 按 User-Agent 区别对待，手机 UA 一律返回空。
+        let userVid = cookieValue(named: "wr_vid", in: cookie)
+        result.hasUserVid = userVid != nil
+        let vidItems = userVid.map { [URLQueryItem(name: "userVid", value: $0)] } ?? []
+        let baseItems: [URLQueryItem] = [
+            URLQueryItem(name: "bookId", value: bookId),
+            URLQueryItem(name: "listType", value: "11"),
+            URLQueryItem(name: "mine", value: "1"),
+        ]
+        // 官方 reader 成功组：listMode=3 + syncKey=0 + 桌面 UA。
+        let officialItems = baseItems + [
+            URLQueryItem(name: "listMode", value: "3"),
+            URLQueryItem(name: "syncKey", value: "0"),
+        ] + vidItems
+        var chosen = await requestThoughts(
+            bookId: bookId, items: officialItems, cookie: cookie
+        )
+        var usedVariant = "listMode=3"
+        // 官方组回空且不是鉴权/网络失败时，用 obsidian-weread-plugin 同款分页参数
+        // 兜底（listMode=2 + synckey=0 + maxIdx=0 + count=100）：不同书服务端命中
+        // 的口径不同，不能只试一组就把空当成「确实没有想法」。
+        if chosen.reviews.isEmpty, !chosen.authRejected, !chosen.failed {
+            let pagedItems = baseItems + [
+                URLQueryItem(name: "listMode", value: "2"),
+                URLQueryItem(name: "synckey", value: "0"),
+                URLQueryItem(name: "maxIdx", value: "0"),
+                URLQueryItem(name: "count", value: "100"),
+            ] + vidItems
+            let fallback = await requestThoughts(
+                bookId: bookId, items: pagedItems, cookie: cookie
+            )
+            if fallback.authRejected || fallback.failed {
+                // 两组都没拿到：标记失败，让调用方报错而不是显示「没有笔记」。
+                result.authRejected = fallback.authRejected
+                result.failed = fallback.failed
+            } else {
+                chosen = fallback
+                usedVariant = "listMode=2"
+            }
+        } else {
+            result.authRejected = chosen.authRejected
+            result.failed = chosen.failed
+        }
+        result.reviewCount = chosen.reviews.count
+        result.totalCount = chosen.totalCount
+        result.hasMore = chosen.hasMore
+        for (index, item) in chosen.reviews.enumerated() {
+            // 标准回包把想法放在 `review` 里；个别版本会平铺到条目上，
+            // 兜底读外层，避免 totalCount/thoughts 有值却一条都解析不出。
+            let review = item["review"] as? [String: Any] ?? item
+            guard
+                let chapterUid =
+                    intValue(review["chapterUid"]) ?? intValue(item["chapterUid"]),
+                chapterUid > 0
+            else {
+                continue
+            }
+            let type = intValue(review["type"]) ?? intValue(item["type"]) ?? 0
+            if type == 1 { result.type1Count += 1 }
+            if type == 4 { result.type4Count += 1 }
+            let rangeRaw = stringValue(review["range"])
+            // type=1 划线想法 / type=4 整章想法；另有些书把带想法的划线标成
+            // 其它类型号但仍带 range，只要 range 在也收，避免误滤。
+            guard type == 1 || type == 4 || !rangeRaw.isEmpty else { continue }
+            let content = ((review["content"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !content.isEmpty else { continue }
+            let abstract = ((review["abstract"] as? String) ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let range = rangeRaw
+            // 服务端可能把 reviewId 序列化成数字或数组；这里必须宽读，
+            // 否则 id 变空后会被 `thought-...` 合成 id 替代，列表能显示
+            // 但编辑/删除找不到真实想法。
+            let nestedReviewId = identifierString(review["reviewId"])
+            let rawId =
+                nestedReviewId.isEmpty
+                ? identifierString(item["reviewId"])
+                : nestedReviewId
+            let id = rawId.isEmpty ? "thought-\(chapterUid)-\(range)-\(index)" : rawId
+            result.thoughts.append(
+                ServerThought(
+                    id: id,
+                    chapterUid: chapterUid,
+                    range: range,
+                    abstract: abstract,
+                    content: content,
+                    createTime: TimeInterval(intValue(review["createTime"]) ?? 0)
+                )
+            )
+        }
+        let summary =
+            "review/list book=\(bookId) 参数=\(usedVariant) reviews=\(chosen.reviews.count) " +
+            "total=\(chosen.totalCount) more=\(chosen.hasMore ? 1 : 0) " +
+            "type1=\(result.type1Count) type4=\(result.type4Count) parsed=\(result.thoughts.count)"
+        Self.screenDiag(summary)
+        FlareDiagnostics.shared.record(.weread, "RES", summary)
+        return result
     }
 
     /// 拉取「我的想法」，给编辑入口定位 `reviewId`。
