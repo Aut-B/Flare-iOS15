@@ -4,6 +4,7 @@ import Kingfisher
 import KotlinSharedUI
 import SwiftUI
 import UIKit
+import WebKit
 
 @MainActor
 enum MediaCacheMaintenance {
@@ -119,4 +120,42 @@ private final class CacheCleanupBackgroundTask {
         UIApplication.shared.endBackgroundTask(identifier)
         identifier = .invalid
     }
+
+    // MARK: - 网页数据清理 / 分项统计（存储页用）
+
+    /// 分项统计：网页数据（Library/WebKit）、图片缓存（Kingfisher + URLCache）、其他（Caches 余量）。
+    /// 只用于展示，帮助用户看清 558MB 的组成。
+    static func cacheBreakdown() -> (web: UInt64, image: UInt64, other: UInt64) {
+        let fm = FileManager.default
+        var web: UInt64 = 0
+        if let lib = fm.urls(for: .libraryDirectory, in: .userDomainMask).first {
+            web = directorySize(lib.appendingPathComponent("WebKit"), fm: fm)
+        }
+        let kf = UInt64(KingfisherManager.shared.cache.diskStorage.totalSize)
+        let url = UInt64(max(URLCache.shared.currentDiskUsage, 0))
+        let image = kf &+ url
+        let cachesTotal = currentCacheSize()
+        let other = cachesTotal > image ? cachesTotal - image : 0
+        return (web, image, other)
+    }
+
+    /// 清 WKWebView 网站数据缓存：disk/memory cache、IndexedDB、ServiceWorker、离线 web 缓存、fetch 缓存。
+    /// **保留 cookie 与 localStorage**（登录态/令牌常在这两处，清了会掉登录）。
+    static func clearWebCaches() async {
+        let types: Set<String> = [
+            WKWebsiteDataTypeDiskCache,
+            WKWebsiteDataTypeMemoryCache,
+            WKWebsiteDataTypeOfflineWebApplicationCache,
+            WKWebsiteDataTypeFetchCache,
+            WKWebsiteDataTypeServiceWorkerRegistrations,
+            WKWebsiteDataTypeIndexedDBDatabases,
+        ]
+        let store = WKWebsiteDataStore.default()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                continuation.resume()
+            }
+        }
+    }
+
 }
