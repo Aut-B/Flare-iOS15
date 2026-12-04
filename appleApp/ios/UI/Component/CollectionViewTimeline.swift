@@ -1,8 +1,11 @@
 import SwiftUI
+import os
 import FlareAppleCore
 import FlareAppleUI
 import KotlinSharedUI
 import CHTCollectionViewWaterfallLayoutObjC
+
+private let timelinePagingLog = Logger(subsystem: "dev.dimension.flare", category: "TimelinePaging")
 
 enum TimelineUIKitLayoutMetrics {
     static let horizontalInset: CGFloat = 16
@@ -1488,6 +1491,11 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
                 self.updateAutoplayConfiguration()
                 if wasRefreshing && !plan.isRefreshing { self.schedulePostRefreshPoolCleanup() }
                 self.isApplyingSnapshot = false
+                if wasRefreshing && !plan.isRefreshing {
+                    // 刷新完成：清掉可能残留的阅读位置锚点，防止刷新后 accessVisiblePagingItems
+                    // 被 hasReadingPosition 永久挡住 → 翻不了页 / 列表锁死。
+                    self.collectionView.resetReadingPosition()
+                }
                 self.scheduleHeightCorrectionFlush()
                 self.restoreBookmarkIfReady()
                 self.scheduleVisiblePagingAccess()
@@ -2078,24 +2086,36 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
     private var isPagingAccessScheduled = false
 
-    private func scheduleVisiblePagingAccess() {
+    private var pagingAccessIgnoreReadingPosition = false
+
+    private func scheduleVisiblePagingAccess(ignoreReadingPosition: Bool = false) {
+        if ignoreReadingPosition { pagingAccessIgnoreReadingPosition = true }
         guard !isPagingAccessScheduled else { return }
         isPagingAccessScheduled = true
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            let ignore = self.pagingAccessIgnoreReadingPosition
+            self.pagingAccessIgnoreReadingPosition = false
             self.isPagingAccessScheduled = false
-            self.accessVisiblePagingItems()
+            self.accessVisiblePagingItems(ignoreReadingPosition: ignore)
         }
     }
 
-    private func accessVisiblePagingItems() {
+    private func accessVisiblePagingItems(ignoreReadingPosition: Bool = false) {
         // Estimated frames during a prepend or restore can briefly expose the
         // wrong end of the list. Only the settled viewport may advance Paging.
-        guard isViewLoaded, !isApplyingSnapshot, pendingInput == nil,
-              pendingReloadPosition == nil,
-              !collectionView.hasReadingPosition,
-              collectionView.bounds.width > 1, collectionView.bounds.height > 1,
-              isReadingLayoutReady(at: collectionView.indexPathsForVisibleItems.first) else { return }
+        let layoutReady = isReadingLayoutReady(at: collectionView.indexPathsForVisibleItems.first)
+        let ready = isViewLoaded && !isApplyingSnapshot && pendingInput == nil
+            && pendingReloadPosition == nil && (ignoreReadingPosition || !collectionView.hasReadingPosition)
+            && collectionView.bounds.width > 1 && collectionView.bounds.height > 1
+            && layoutReady
+        if !ready {
+            // 诊断（不改行为）：定位「刷新后翻不了页/列表锁死」究竟是哪个门控条件卡住。
+            timelinePagingLog.debug(
+                "paging blocked loaded=\(self.isViewLoaded) applying=\(self.isApplyingSnapshot) pendingInput=\(self.pendingInput != nil) pendingReload=\(self.pendingReloadPosition != nil) hasReadingPos=\(self.collectionView.hasReadingPosition) size=\(self.collectionView.bounds.width)x\(self.collectionView.bounds.height) layoutReady=\(layoutReady)"
+            )
+            return
+        }
         if let target = reading?.restorePosition {
             guard target === restoredBookmark else { return }
             // Launch refresh must not reveal its spinner before the native bookmark settles.
@@ -2175,6 +2195,14 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
         onContentOffsetChanged?(effectiveContentOffsetY)
         autoplay.didScroll()
+        // 接近底部时主动触发加载更多；即使有残留 hasReadingPosition 也放行，避免「刷新后滑到底不加载」。
+        // 只在非刷新/非应用快照、内容可滚动时触发（其余门控仍由 accessVisiblePagingItems 判断）。
+        if !isApplyingSnapshot, !currentPagingIsRefreshing,
+           scrollView.contentSize.height > scrollView.bounds.height,
+           scrollView.contentOffset.y + scrollView.bounds.height
+               >= scrollView.contentSize.height - 480 {
+            scheduleVisiblePagingAccess(ignoreReadingPosition: true)
+        }
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {

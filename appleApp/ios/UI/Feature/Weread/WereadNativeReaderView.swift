@@ -527,7 +527,7 @@ struct WereadNativeReaderView: View {
 
     var body: some View {
         ZStack {
-            Color(.systemBackground).ignoresSafeArea()
+            readerBackground.swiftUIColor.ignoresSafeArea()
 
             // 章节 WebView 必须常驻：一旦从视图树里拿掉，WKWebView 就被销毁，
             // 再挂回来又要重新加载一次 HTML，白屏时间翻倍。
@@ -6959,6 +6959,17 @@ enum WereadReaderBackground: Int, CaseIterable {
         case .sepia: return ("#f5ecd9", "#3a3327")
         case .green: return ("#dcecdc", "#20301f")
         case .night: return ("#111111", "#c9c9cc")
+        }
+    }
+
+    /// 阅读页容器底色：必须和正文底色一致，否则安全区/内容未铺满处会露出
+    /// 系统白底，在 15PM 这类大安全区机型上表现为上下白边。
+    var swiftUIColor: Color {
+        switch self {
+        case .paper: return Color(red: 1.0, green: 1.0, blue: 1.0)
+        case .sepia: return Color(red: 0xF5 / 255.0, green: 0xEC / 255.0, blue: 0xD9 / 255.0)
+        case .green: return Color(red: 0xDC / 255.0, green: 0xEC / 255.0, blue: 0xDC / 255.0)
+        case .night: return Color(red: 0x11 / 255.0, green: 0x11 / 255.0, blue: 0x11 / 255.0)
         }
     }
 }
