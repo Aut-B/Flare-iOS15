@@ -555,7 +555,7 @@ private enum ScreenshotRenderMetrics {
     /// 长图整张位图的内存预算。分块只压「单块」峰值，拼合图还要再占一份整图像素；
     /// 6S 只有 2GB 内存，超过这个预算就整体降采样（内容完整保留，只降清晰度），
     /// 绝不截断——截断才是真丢内容。
-    static let outputByteBudget: CGFloat = 48 * 1024 * 1024
+    static let outputByteBudget: CGFloat = 64 * 1024 * 1024
 
     /// 超过这个高度(pt)就强制分块渲染（不再只看 12000px 像素阈值），
     /// 防「12000px 以下但超出 hosting 容器」的长文本被一次性截断。
@@ -661,7 +661,7 @@ extension View {
         // 最多 5 轮（≈0.3s），避免长图尾部被裁。
         var finalSize = targetSize
         var stableRounds = 0
-        for attempt in 0..<5 {
+        for attempt in 0..<8 {
             let remeasured = controller.sizeThatFits(
                 in: CGSize(width: finalSize.width, height: .greatestFiniteMagnitude)
             )
@@ -682,7 +682,7 @@ extension View {
                 stableRounds += 1
                 if stableRounds >= 2 { break }
             }
-            try? await Task.sleep(nanoseconds: 60_000_000)
+            try? await Task.sleep(nanoseconds: 80_000_000)
         }
         targetSize = finalSize
 

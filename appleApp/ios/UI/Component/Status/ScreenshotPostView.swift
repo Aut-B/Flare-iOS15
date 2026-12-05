@@ -163,17 +163,36 @@ struct ScreenshotPostView: View {
     var showsCard: Bool = true
 
     var body: some View {
-        if showsCard {
-            // 只出卡片本身：去掉卡片外的 18pt 页边距（那圈「框框」/空出的页面留白
-            // 就是它）。保留圆角裁切，圆角外那几像素垫页面底色——与样图一致，
-            // 圆角外是页面底色而非整块留白。
-            content
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .background(Color(.systemGroupedBackground))
-        } else {
-            content
-                .background(Color(.systemBackground))
+        Group {
+            if showsCard {
+                // 只出卡片本身：去掉卡片外的 18pt 页边距（那圈「框框」/空出的页面留白
+                // 就是它）。保留圆角裁切，圆角外那几像素垫页面底色——与样图一致，
+                // 圆角外是页面底色而非整块留白。
+                content
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .background(Color(.systemGroupedBackground))
+            } else {
+                content
+                    .background(Color(.systemBackground))
+            }
         }
+        // 关键修法：强制按「内容真实理想高度」布局，忽略宿主给过来的有限高度提案。
+        // 否则 hosting view 的 bounds 一旦被锁到偏小的「测得高度」，SwiftUI 会把
+        // VStack 底部卡片压缩后裁掉——长帖「少截几张」的典型表现。
+        .fixedSize(horizontal: false, vertical: true)
+        // 诊断埋点：记录 SwiftUI 内容的真实布局高度，与 snapshot() 测得高度对照，
+        // 供真机确认「height vs contentHeight」。
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear {
+                        FlareDiagnostics.shared.record(
+                            .pip, "screenshot_render",
+                            "content_height=\(Int(proxy.size.height))"
+                        )
+                    }
+            }
+        )
     }
 
     private var content: some View {
