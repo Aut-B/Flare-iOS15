@@ -44,6 +44,11 @@ final class ScrollChromeHider {
         tabBar?.isHidden = false
         // 原生「滚动隐藏导航栏」：UIKit 内部处理，零自绘、零每帧布局。
         nav?.hidesBarsOnSwipe = true
+        // 首次进入：布局尚未完成时若立刻发生滚动，可能被 hidesBarsOnSwipe 抓住而定格在
+        // 隐藏态（用户报「第一次进去上滑就卡死，重进又好了」）。下一拍强制复位为可见。
+        DispatchQueue.main.async { [weak self] in
+            self?.showChrome()
+        }
     }
 
     /// 离开主页（push 详情、切 tab、消失）：关闭自动隐藏并把顶/底栏复位为可见。
@@ -60,6 +65,13 @@ final class ScrollChromeHider {
     /// 旋转等布局变化：复位为可见（避免残留隐藏态）。
     func reset(owner: UIViewController) {
         guard activeOwner() === owner else { return }
+        navController?.setNavigationBarHidden(false, animated: false)
+        tabBar?.isHidden = false
+    }
+
+    /// 强制顶/底栏复位为可见：回顶、刷新完成时调用，不依赖 hidesBarsOnSwipe 当前状态，
+    /// 避免「回顶/刷新后卡在隐藏态、什么都点不了」。
+    func showChrome() {
         navController?.setNavigationBarHidden(false, animated: false)
         tabBar?.isHidden = false
     }

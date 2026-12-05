@@ -1011,6 +1011,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     // 该通知时滚回顶部（仅在当前可见的时间线上执行，避免误滚后台 tab）。
     private func scrollToTop(animated: Bool) {
         guard let collectionView, view.window != nil else { return }
+        if autoHidesChrome { ScrollChromeHider.shared.showChrome() }
         collectionView.beginProgrammaticScrolling()
         let topOffset = -collectionView.restingAdjustedTopInset
         collectionView.setContentOffset(
@@ -1244,6 +1245,16 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             collectionView.beginRefreshing(revealingIndicator: false)
         }
         let generation = refreshRequestGeneration
+        // 6S：刷新超时上限（8s）——到时无论分页/图片有没有全回来，都强制收指示器并恢复交互，
+        // 绝不允许「刷新转死、什么都点不了」（用户 ④）。
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 8 * 1_000_000_000)
+            guard let self, generation == self.refreshRequestGeneration, self.isUserRefreshing else { return }
+            self.isUserRefreshing = false
+            self.pendingRefreshEnd = true
+            self.finishPendingRefreshIfReady()
+            if self.autoHidesChrome { ScrollChromeHider.shared.showChrome() }
+        }
         Task { @MainActor [refreshCallback] in
             guard generation == refreshRequestGeneration else { return }
             if let refreshCallback {
@@ -1257,6 +1268,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
                 pendingRefreshEnd = true
                 finishPendingRefreshIfReady()
             }
+            // 刷新完成恢复顶/底栏，避免「回顶刷新后卡在隐藏态、什么都点不了」（用户 ①②③）。
+            if autoHidesChrome { ScrollChromeHider.shared.showChrome() }
         }
     }
 
@@ -2226,6 +2239,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             reading.showLatest()
             return false
         }
+        // 回顶即让顶/底栏自动出现，不依赖刷新完成（用户 ③）。
+        if autoHidesChrome { ScrollChromeHider.shared.showChrome() }
         if abs(scrollView.contentOffset.y + scrollView.adjustedContentInset.top) > 0.5 {
             collectionView.beginProgrammaticScrolling()
         } else {
