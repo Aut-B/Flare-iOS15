@@ -432,6 +432,9 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
     @Published private(set) var isFinal = false
 
     private var task: Task<Void, Never>?
+    /// 上一次成功出图时的请求指纹。store 重发同一条数据（onSuccess 反复触发）时
+    /// 不必再取消并重画一遍：6S 上每次重画都要重新解码一遍配图，白费内存。
+    private var lastRequestKey: String?
 
     func render(
         item: UiTimelineV2,
@@ -441,6 +444,21 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
         urls: [URL],
         headers: [String: [String: String]] = [:]
     ) {
+        let postTextLength = StatusShareSheet.postOf(item)?.content.original.utf16.count ?? 0
+        let commentSignature = comments
+            .map { "\(StatusShareSheet.postOf($0)?.content.original.utf16.count ?? 0)" }
+            .joined(separator: ",")
+        let requestKey = [
+            "\(showsCard)",
+            "\(colorScheme)",
+            "\(postTextLength)",
+            commentSignature,
+            urls.map(\.absoluteString).joined(separator: "|"),
+        ].joined(separator: "#")
+        if requestKey == lastRequestKey, isFinal, image != nil {
+            return
+        }
+        lastRequestKey = requestKey
         task?.cancel()
         isFinal = false
 
@@ -592,6 +610,11 @@ extension View {
         view.bounds = CGRect(origin: .zero, size: targetSize)
         view.backgroundColor = .systemGroupedBackground
         view.layoutIfNeeded()
+        FlareDiagnostics.shared.record(
+            .pip,
+            "screenshot_render",
+            "stage=measure_initial heightPt=\(Int(targetSize.height)) widthPt=\(Int(targetSize.width))"
+        )
 
         // SwiftUI 的 onAppear 只有在 view 真正挂进 window 后才会触发，
         // 而 KFImage / AsyncImage 是在 onAppear 里才去取图的。离屏的
@@ -626,6 +649,38 @@ extension View {
         view.layoutIfNeeded()
         CATransaction.flush()
 
+        // 只测一次高不够：富文本里的内联图/表情、异步配图会在挂进 window 之后
+        // 继续把内容撑高。按旧高度出图，尾部就被裁掉——这正是 208 里
+        // 「有的截图全、带图的 X/微博却不全」的来源。这里做「布局 → 重量 →
+        // 收敛」循环：高度还在长就扩大画布再量；连续两轮不再长才定稿，
+        // 最多 5 轮（≈0.3s），避免长图尾部被裁。
+        var finalSize = targetSize
+        var stableRounds = 0
+        for attempt in 0..<5 {
+            let remeasured = controller.sizeThatFits(
+                in: CGSize(width: finalSize.width, height: .greatestFiniteMagnitude)
+            )
+            if remeasured.height.isFinite, remeasured.height > finalSize.height + 0.5 {
+                stableRounds = 0
+                finalSize.height = remeasured.height
+                view.bounds = CGRect(origin: .zero, size: finalSize)
+                window.frame = CGRect(origin: .zero, size: finalSize)
+                view.setNeedsLayout()
+                window.layoutIfNeeded()
+                CATransaction.flush()
+                FlareDiagnostics.shared.record(
+                    .pip,
+                    "screenshot_render",
+                    "stage=settle attempt=\(attempt + 1) heightPt=\(Int(finalSize.height))"
+                )
+            } else {
+                stableRounds += 1
+                if stableRounds >= 2 { break }
+            }
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
+        targetSize = finalSize
+
         // 输出倍率：先保宽度清晰度，再按位图内存预算退让。
         //
         // 之前是按「像素高度超过 12000 就降倍率」砍的，9 张 3:4 竖图铺开约
@@ -652,6 +707,23 @@ extension View {
                 maxBandPx: ScreenshotRenderMetrics.maxBandPixels
             ) {
                 return stitched
+            }
+            // 分块仍没出图（大画布分配失败 / 整张变黑）：降倍率再拼一次。
+            // 宁可略糊也不能退回单次 drawHierarchy——那条路在超高视图上
+            // 会画黑或只画出一部分，正是「保存出来不全」的来源之一。
+            let retryScale = max(scale * 0.6, 1)
+            FlareDiagnostics.shared.record(
+                .pip,
+                "screenshot_render",
+                "stage=chunk_retry scale=\(String(format: "%.2f", retryScale)) heightPt=\(Int(targetSize.height))"
+            )
+            if let retried = Self.renderChunked(
+                view: view,
+                size: targetSize,
+                scale: retryScale,
+                maxBandPx: ScreenshotRenderMetrics.maxBandPixels
+            ) {
+                return retried
             }
         }
 
