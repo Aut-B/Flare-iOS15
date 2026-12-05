@@ -26,6 +26,9 @@ struct StorageScreen: View {
     @State private var webDataBytes: UInt64 = 0
     @State private var imageCacheBytes: UInt64 = 0
     @State private var otherBytes: UInt64 = 0
+    @State private var urlCacheBytes: UInt64 = 0
+    @State private var videoBytes: UInt64 = 0
+    @State private var cookieCount: Int = 0
 
     init() {
         let storagePresenter = StoragePresenter()
@@ -52,6 +55,14 @@ struct StorageScreen: View {
                 Section {
                     breakdownRow("网页数据", webDataBytes)
                     breakdownRow("图片缓存", imageCacheBytes)
+                    breakdownRow("URLCache", urlCacheBytes)
+                    breakdownRow("视频缓存", videoBytes)
+                    HStack {
+                        Text("Cookie（登录态，不清理）")
+                        Spacer()
+                        Text("\(cookieCount) 条")
+                            .foregroundStyle(.secondary)
+                    }
                     breakdownRow("其他缓存", otherBytes)
                 } header: {
                     Text("缓存明细（共 \(MediaCacheMaintenance.format(cacheSizeBytes))）")
@@ -108,6 +119,9 @@ struct StorageScreen: View {
                                     cacheSizeBytes = now
                                     webDataBytes = breakdown.web
                                     imageCacheBytes = breakdown.image
+                                    urlCacheBytes = breakdown.urlCache
+                                    videoBytes = breakdown.video
+                                    cookieCount = breakdown.cookieCount
                                     otherBytes = breakdown.other
                                     let freed = freedBefore > now ? freedBefore - now : 0
                                     Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(freed))"))
@@ -242,6 +256,9 @@ struct StorageScreen: View {
                 let b = MediaCacheMaintenance.cacheBreakdown()
                 webDataBytes = b.web
                 imageCacheBytes = b.image
+                urlCacheBytes = b.urlCache
+                videoBytes = b.video
+                cookieCount = b.cookieCount
                 otherBytes = b.other
             }
             if isClearingStorage {

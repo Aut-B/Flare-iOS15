@@ -134,18 +134,22 @@ enum MediaCacheMaintenance {
 
     /// 分项统计：网页数据（Library/WebKit）、图片缓存（Kingfisher + URLCache）、其他（Caches 余量）。
     /// 只用于展示，帮助用户看清 558MB 的组成。
-    static func cacheBreakdown() -> (web: UInt64, image: UInt64, other: UInt64) {
+    /// 存储分项明细：网页数据(WebKit) / 图片(Kingfisher) / URLCache / 视频(GSPlayer) / Cookie(条数) / 其他。
+    /// 让用户一眼看清 818MB 花在哪；只读统计，不触碰 cookie/localStorage。
+    static func cacheBreakdown() -> (web: UInt64, image: UInt64, urlCache: UInt64, video: UInt64, cookieCount: Int, other: UInt64) {
         let fm = FileManager.default
         var web: UInt64 = 0
         if let lib = fm.urls(for: .libraryDirectory, in: .userDomainMask).first {
             web = directorySize(lib.appendingPathComponent("WebKit"), fm: fm)
         }
-        let kf = UInt64((try? KingfisherManager.shared.cache.diskStorage.totalSize()) ?? 0)
-        let url = UInt64(max(URLCache.shared.currentDiskUsage, 0))
-        let image = kf &+ url
+        let image = UInt64((try? KingfisherManager.shared.cache.diskStorage.totalSize()) ?? 0)
+        let urlCache = UInt64(max(URLCache.shared.currentDiskUsage, 0))
+        let video = UInt64(VideoCacheManager.calculateCachedSize())
+        let cookieCount = HTTPCookieStorage.shared.cookies?.count ?? 0
         let cachesTotal = currentCacheSize()
-        let other = cachesTotal > image ? cachesTotal - image : 0
-        return (web, image, other)
+        let accounted = image &+ urlCache
+        let other = cachesTotal > accounted ? cachesTotal - accounted : 0
+        return (web, image, urlCache, video, cookieCount, other)
     }
 
     /// 清 WKWebView 网站数据缓存：disk/memory cache、IndexedDB、ServiceWorker、离线 web 缓存、fetch 缓存。
