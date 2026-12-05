@@ -12,7 +12,7 @@ struct NotificationScreen: View {
     @State private var selectedFilter: NotificationFilter?
     @State private var filterSegmentsHeight: CGFloat = 0
     /// 顶部「按账号未读横条 + 筛选分段」整块高度，用于补偿列表顶部 inset。
-    @State private var notificationHeaderHeight: CGFloat = 0
+    @State private var stripHeight: CGFloat = 0
     @State private var isAtTop = true
     @State private var isTabRefreshInFlight = false
 
@@ -129,23 +129,30 @@ struct NotificationScreen: View {
                 }
             }
             .padding(.horizontal)
+            .background {
+                GeometryReader { proxy in
+                    Color.clear
+                        .onAppear { stripHeight = proxy.size.height }
+                        .backportOnChange(of: proxy.size.height) { height in
+                            stripHeight = height
+                        }
+                }
+            }
         }
     }
 
-    /// 顶部整块：未读按账号横条 + 筛选分段；统一量高度给列表补偿 inset。
+    /// 顶部整块高度：由「分段高度 + (有未读时)横条高度」确定性计算，不再依赖对整块 header
+    /// 的动态测量——整块 header 在未读清零收缩时 onChange 不一定触发，旧的大高度残留在
+    /// topContentInset 里，就会在标题行下留一块空白（用户截图 6fb3da48）。
+    private var computedHeaderHeight: CGFloat {
+        filterSegmentsHeight + (totalUnreadCount > 0 ? stripHeight + 6 : 0)
+    }
+
+    /// 顶部整块：未读按账号横条 + 筛选分段。
     private var notificationHeader: some View {
         VStack(spacing: 6) {
             unreadAccountStrip
             filterSegments
-        }
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear { notificationHeaderHeight = proxy.size.height }
-                    .backportOnChange(of: proxy.size.height) { height in
-                        notificationHeaderHeight = height
-                    }
-            }
         }
     }
 
@@ -154,7 +161,7 @@ struct NotificationScreen: View {
             data: presenter.state.timeline,
             detailStatusKey: nil,
             key: timelineKey,
-            topContentInset: horizontalSizeClass == .compact && !isSyncingAccountSelection ? notificationHeaderHeight + 8 : 0,
+            topContentInset: horizontalSizeClass == .compact && !isSyncingAccountSelection ? computedHeaderHeight + 8 : 0,
             onIsAtTopChanged: { isAtTop = $0 }
         )
             .id(timelineKey)
