@@ -353,7 +353,7 @@ internal class VVOService private constructor(
             ?.mapNotNull { it.toCookiePairOrNull() }
             ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
             ?.second
-            ?.takeIf { it.isNotBlank() }
+            ?.takeIf { isValidWebXsrfToken(it) }
 
     /// 网页版 XSRF-TOKEN 只有访问过 weibo.com 才会由服务端 Set-Cookie 下发；
     /// m.weibo.cn 登录的 cookie 里通常没有。转发前先 warm-up GET weibo.com，
@@ -367,7 +367,11 @@ internal class VVOService private constructor(
                     install(VVOHeaderPlugin) {
                         chocolateProvider = { cred.chocolate }
                     }
-                }.get("https://weibo.com/")
+                }.get("https://weibo.com/") {
+                    // weibo.com 反爬：不带浏览器 UA 可能回反爬页、根本不下发 XSRF-TOKEN Set-Cookie。
+                    header(HttpHeaders.UserAgent, VVO_WEB_BROWSER_UA)
+                    header(HttpHeaders.Accept, "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                }
             val merged =
                 mergeVvoCookieHeader(
                     currentCookieHeader = cred.chocolate,
@@ -381,7 +385,7 @@ internal class VVOService private constructor(
                 ?.mapNotNull { it.toCookiePairOrNull() }
                 ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
                 ?.second
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { isValidWebXsrfToken(it) }
                 ?: webXsrfToken()
         } catch (t: Throwable) {
             VVOWriteRequestSnapshot.update("warmup失败(${t.message ?: "unknown"})")
@@ -449,6 +453,16 @@ internal fun isVvoSessionExpired(
     val expiry = vvoSessionExpiryEpochMillis(cookieHeader) ?: return false
     return nowEpochMillis >= expiry
 }
+
+/// 网页版 XSRF-TOKEN 合法性门槛：weibo.com Set-Cookie 下发的是 32 位；
+/// m.weibo.cn 登录时种下的 6 位 XSRF-TOKEN 属短值残留，判废、不发。
+internal const val VVO_MIN_XSRF_LENGTH: Int = 20
+
+private const val VVO_WEB_BROWSER_UA: String =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+internal fun isValidWebXsrfToken(token: String?): Boolean =
+    token != null && token.length >= VVO_MIN_XSRF_LENGTH
 
 internal fun mergeVvoCookieHeader(
     currentCookieHeader: String,
@@ -669,8 +683,8 @@ private val VVOHeaderPlugin =
                 // 若是 6 字符短值，多半是误把 m.weibo.cn 的 st 传给了 weibo.com。
                 val xsrfSource = when {
                     st.isEmpty() -> "无"
-                    isWebRepost && st.length > 6 -> "cookie(XSRF-TOKEN)"
-                    isWebRepost -> "st(疑误用)"
+                    isWebRepost && st.length >= VVO_MIN_XSRF_LENGTH -> "cookie(XSRF-TOKEN)"
+                    isWebRepost -> "短值判废未发送"
                     else -> "st(m.weibo.cn)"
                 }
                 // 用「Xxx长度=N」而不是「Xxx=N字符」：后者会被 Redaction 当成
