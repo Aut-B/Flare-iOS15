@@ -344,51 +344,90 @@ internal class VVOService private constructor(
 
     private suspend fun currentChocolate(): String? = currentCredential()?.chocolate
 
-    /// 微博网页版（weibo.com/ajax）要的 XSRF-TOKEN 在同域 cookie 里，
-    /// 不是 m.weibo.cn 的 config.st（6 字符）。从这里解析真实 XSRF-TOKEN；
-    /// cookie 里没有就返回 null（调用方如实记录、不发该 token）。
+    /// 微博网页版（weibo.com/ajax）要的 XSRF-TOKEN 在 cookie 里。
+    /// **不再按长度判废**：208 的「6 位短值判废」只是假设（认为 6 位是
+    /// m.weibo.cn 的 st 残留），但从没有服务端报文证明短值一定无效；
+    /// 本地直接判废等于把「可能可用」变成「一定失败」（诊断里 REQ=0 就是这么来的）。
+    /// 这里改为：同类 cookie 有多份时取**最长**（同域真值通常更长），任何非空值都返回。
     suspend fun webXsrfToken(): String? =
-        currentChocolate()
-            ?.split(';')
-            ?.mapNotNull { it.toCookiePairOrNull() }
-            ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
-            ?.second
-            ?.takeIf { it.isNotBlank() }
+        pickWebXsrfToken(
+            currentChocolate()
+                ?.split(';')
+                ?.mapNotNull { it.toCookiePairOrNull() }
+                .orEmpty()
+        )
 
     /// 网页版 XSRF-TOKEN 只有访问过 weibo.com 才会由服务端 Set-Cookie 下发；
     /// m.weibo.cn 登录的 cookie 里通常没有。转发前先 warm-up GET weibo.com，
-    /// 把响应里新下发的 XSRF-TOKEN（以及被刷新的 SUB/SUBP）merge 回 cookie 并落库，
-    /// 返回是否拿到 XSRF-TOKEN。拿不到就返回 null，调用方如实记录、不拿 st 顶替。
+    /// 把响应里新下发的 XSRF-TOKEN（以及被刷新的 SUB/SUBP）merge 回 cookie 并落库。
+    /// 拿不到返回 null，由调用方决定兜底（不再在这里直接判死）。
     suspend fun warmupWebXsrf(): String? {
         val cred = currentCredential() ?: return webXsrfToken()
         return try {
-            val response =
-                httpClientFactory {
-                    install(VVOHeaderPlugin) {
-                        chocolateProvider = { cred.chocolate }
-                    }
-                }.get("https://weibo.com/")
-            val merged =
-                mergeVvoCookieHeader(
-                    currentCookieHeader = cred.chocolate,
-                    setCookieHeaders = response.headers.getAll(HttpHeaders.SetCookie).orEmpty(),
-                )
-            if (merged != null && merged != cred.chocolate) {
-                val updated = cred.copy(chocolate = merged)
-                onCredentialRefreshed(updated)
+            val client = httpClientFactory {
+                install(VVOHeaderPlugin) {
+                    chocolateProvider = { cred.chocolate }
+                }
             }
-            merged?.split(';')
-                ?.mapNotNull { it.toCookiePairOrNull() }
-                ?.firstOrNull { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
-                ?.second
-                ?.takeIf { it.isNotBlank() }
-                ?: webXsrfToken()
+            // 两次尝试：第一次没拿到 token 时立刻再 GET 一次——服务端有时第一次
+            // 只回 302/登录跳转并顺手种 cookie，第二次才带上完整 Set-Cookie。
+            var token: String? = null
+            var mergedCookie: String? = null
+            repeat(2) { attempt ->
+                if (token != null) return@repeat
+                val response =
+                    client.get("https://weibo.com/") {
+                        // weibo.com 反爬：不带浏览器 UA 可能回反爬页、根本不下发 XSRF-TOKEN Set-Cookie。
+                        header(HttpHeaders.UserAgent, VVO_WEB_BROWSER_UA)
+                        header(
+                            HttpHeaders.Accept,
+                            "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                        )
+                        header("Accept-Language", "zh-CN,zh;q=0.9")
+                        if (attempt > 0) header("Referer", "https://weibo.com/")
+                    }
+                val setCookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+                if (setCookies.isNotEmpty()) {
+                    mergeVvoCookieHeader(
+                        currentCookieHeader = mergedCookie ?: cred.chocolate,
+                        setCookieHeaders = setCookies,
+                    )?.let { mergedCookie = it }
+                }
+                // 只认这次响应自己下发的 token；短值也收——由服务端判定，不在本地拦。
+                token =
+                    pickWebXsrfToken(
+                        setCookies.mapNotNull { it.toSetCookiePairOrNull() }
+                    )
+                if (token == null) {
+                    VVOWriteRequestSnapshot.update(
+                        "warmup第${attempt + 1}次：Set-Cookie=${setCookies.size}条 · 无XSRF-TOKEN",
+                    )
+                }
+            }
+            if (mergedCookie != null && mergedCookie != cred.chocolate) {
+                onCredentialRefreshed(cred.copy(chocolate = mergedCookie!!))
+            }
+            // 响应没给就用 cookie 里现有的（可能是 6 位短值）：照样发送并在诊断里标长度。
+            val resolved = token ?: webXsrfToken()
+            VVOWriteRequestSnapshot.update(
+                "warmup=done · 来源=${if (token != null) "Set-Cookie" else if (resolved != null) "cookie(未刷新)" else "无"}" +
+                    " · 长度=${resolved?.length ?: 0}" +
+                    " · 短值=${resolved != null && resolved.length < VVO_MIN_XSRF_LENGTH}",
+            )
+            resolved
         } catch (t: Throwable) {
             VVOWriteRequestSnapshot.update("warmup失败(${t.message ?: "unknown"})")
             webXsrfToken()
         }
     }
 }
+
+/// 从 cookie 对里挑 XSRF-TOKEN：同名多份取最长，空值忽略（顶层函数，便于单测）。
+internal fun pickWebXsrfToken(pairs: List<Pair<String, String>>): String? =
+    pairs
+        .filter { it.first.equals("XSRF-TOKEN", ignoreCase = true) }
+        .mapNotNull { it.second.takeIf { value -> value.isNotBlank() } }
+        .maxByOrNull { it.length }
 
 private fun VVoCredential.isRefreshedAfter(other: VVoCredential): Boolean {
     val lastRefresh = lastCookieRefreshEpochMillis ?: return false
@@ -449,6 +488,20 @@ internal fun isVvoSessionExpired(
     val expiry = vvoSessionExpiryEpochMillis(cookieHeader) ?: return false
     return nowEpochMillis >= expiry
 }
+
+/// 网页版 XSRF-TOKEN 的**参考**长度：weibo.com 常见的是 32 位。
+/// 2026-12-05 真机诊断纠正：把它当「合法门槛」（<20 判废）是错的——没有任何
+/// 服务端报文证明短值一定无效，本地拦下只会把「可能可用」变成「一定失败」
+/// （诊断里 REQ=0 就是被这道本地校验拦出来的）。现在长度只用于诊断标记。
+internal const val VVO_MIN_XSRF_LENGTH: Int = 20
+
+/// weibo.com 桌面端 UA：网页版文章/转发接口用它，别用 m 站 UA（会被反爬页挡）。
+internal const val VVO_WEB_BROWSER_UA: String =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+/// 非空即可发送；空/null 才是真的没有。是否有效由服务端判定。
+internal fun isValidWebXsrfToken(token: String?): Boolean =
+    token != null && token.isNotBlank()
 
 internal fun mergeVvoCookieHeader(
     currentCookieHeader: String,
@@ -665,12 +718,12 @@ private val VVOHeaderPlugin =
                 ensure("Origin", if (isWebRepost) "https://weibo.com" else "https://$vvoHost")
                 val st = request.headers["X-Xsrf-Token"].orEmpty()
                 val cookieLen = request.headers["Cookie"]?.length ?: 0
-                // Xsrf 来源判据：网页版应来自 cookie 的 XSRF-TOKEN；
-                // 若是 6 字符短值，多半是误把 m.weibo.cn 的 st 传给了 weibo.com。
+                // Xsrf 来源判据：网页版来自 cookie 的 XSRF-TOKEN；**短值也照发**，
+                // 只在诊断里标出来，不再本地判废（判废=请求根本发不出去）。
                 val xsrfSource = when {
                     st.isEmpty() -> "无"
-                    isWebRepost && st.length > 6 -> "cookie(XSRF-TOKEN)"
-                    isWebRepost -> "st(疑误用)"
+                    isWebRepost && st.length >= VVO_MIN_XSRF_LENGTH -> "cookie(XSRF-TOKEN)"
+                    isWebRepost -> "cookie(XSRF-TOKEN,短值已发)"
                     else -> "st(m.weibo.cn)"
                 }
                 // 用「Xxx长度=N」而不是「Xxx=N字符」：后者会被 Redaction 当成
