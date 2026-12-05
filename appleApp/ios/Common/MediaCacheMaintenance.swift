@@ -9,7 +9,12 @@ import WebKit
 @MainActor
 enum MediaCacheMaintenance {
     private static let mebibyte: UInt = 1024 * 1024
-    private static let kingfisherDiskLimit = 250 * mebibyte
+    /// 图片磁盘上限：受限设备（6S 等 ≤2GB 内存）150MB，其它设备 250MB。
+    /// 6S 的 16G 存储只剩几百 MB，图片缓存是仅次于网页缓存的第二大头。
+    private static var kingfisherDiskLimit: UInt {
+        let constrained = ProcessInfo.processInfo.physicalMemory <= 2 * 1024 * 1024 * 1024
+        return UInt(constrained ? 150 : 250) * mebibyte
+    }
     private static var videoCacheLimit: UInt {
         let constrained = ProcessInfo.processInfo.physicalMemory <= 2 * 1024 * 1024 * 1024
         return UInt(constrained ? 256 : 512) * mebibyte
@@ -182,6 +187,30 @@ enum MediaCacheMaintenance {
         KingfisherManager.shared.cache.clearMemoryCache()
     }
 
+    private static let lastWebTrimKey = "mediaCacheMaintenance.lastWebTrim"
+    private static var isWebTrimRunning = false
+
+    /// 退出微读阅读页后回收网页缓存（书页图片/字体，每章渲染都进 cache）。
+    /// WK 的公开 API 没有「只清某一个 origin」的入口，只能按数据类型整体清
+    /// （disk/memory/ServiceWorker/IndexedDB/fetch）；**绝不动 cookie 与 localStorage**。
+    /// 为免每次退出都打 IO：30 分钟内已回收过就跳过，除非网页数据已超 200MB。
+    static func trimWebCachesAfterReaderExit() {
+        guard !isWebTrimRunning else { return }
+        let defaults = UserDefaults.standard
+        let now = Date()
+        if let last = defaults.object(forKey: lastWebTrimKey) as? Date,
+           now.timeIntervalSince(last) < 30 * 60 {
+            let web = cacheBreakdown().web
+            guard web >= 200 * 1024 * 1024 else { return }
+        }
+        isWebTrimRunning = true
+        Task {
+            await clearWebCaches()
+            URLCache.shared.removeAllCachedResponses()
+            UserDefaults.standard.set(now, forKey: lastWebTrimKey)
+            isWebTrimRunning = false
+        }
+    }
 
 }
 @MainActor

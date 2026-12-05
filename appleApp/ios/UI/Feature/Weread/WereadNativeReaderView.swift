@@ -1743,6 +1743,9 @@ struct WereadNativeReaderView: View {
         // 不能把「退出前的最后一段位置」押在异步任务一定跑完上。
         persistLocalProgress()
         Task { await saveProgress() }
+        // 离开阅读页顺手回收网页缓存（书页图片/字体每章都进 cache）；只清缓存，
+        // 不动 cookie/localStorage 登录态，且 30 分钟节流，避免反复打 IO。
+        MediaCacheMaintenance.trimWebCachesAfterReaderExit()
     }
 
     /// 主页浮层关闭后检查正文：只有确认真空白才重建当前这一章。

@@ -552,6 +552,11 @@ private enum ScreenshotRenderMetrics {
     /// 整图不再被"总高度"拖到降倍率糊掉。
     static let chunkPixelBudget: CGFloat = 40 * 1024 * 1024 / 4
 
+    /// 长图整张位图的内存预算。分块只压「单块」峰值，拼合图还要再占一份整图像素；
+    /// 6S 只有 2GB 内存，超过这个预算就整体降采样（内容完整保留，只降清晰度），
+    /// 绝不截断——截断才是真丢内容。
+    static let outputByteBudget: CGFloat = 48 * 1024 * 1024
+
     /// 超过这个高度(pt)就强制分块渲染（不再只看 12000px 像素阈值），
     /// 防「12000px 以下但超出 hosting 容器」的长文本被一次性截断。
     static let forceChunkMinHeightPt: CGFloat = 2400
@@ -751,8 +756,21 @@ extension View {
         scale: CGFloat,
         maxBandPx: CGFloat
     ) -> UIImage? {
-        let pxW = size.width * scale
-        let pxH = size.height * scale
+        // 整图预算：先按常规倍率算像素，超过预算就整体降采样，
+        // 保证「内容完整、只是略糊」，而不是把长图截断或让 6S 被系统杀掉。
+        var drawScale = scale
+        var pxW = size.width * drawScale
+        var pxH = size.height * drawScale
+        let rawBytes = pxW * pxH * 4
+        var downsampled = false
+        if rawBytes > ScreenshotRenderMetrics.outputByteBudget {
+            let ratio = Double(ScreenshotRenderMetrics.outputByteBudget / max(rawBytes, 1))
+            let factor = CGFloat(sqrt(max(ratio, 0.0001)))
+            drawScale = max(drawScale * factor, 1)
+            pxW = size.width * drawScale
+            pxH = size.height * drawScale
+            downsampled = true
+        }
         guard pxW >= 1, pxH >= 1, maxBandPx >= 1 else { return nil }
         // 预算只作用于单块：pxW × bandPx × 4B ≤ chunkPixelBudget，块与块清晰度一致。
         let maxBandByBudget = max(512, ScreenshotRenderMetrics.chunkPixelBudget / max(pxW, 1))
@@ -764,36 +782,30 @@ extension View {
         format.scale = 1
         format.opaque = true
 
-        var bands: [UIImage] = []
-        bands.reserveCapacity(bandCount)
-        for index in 0..<bandCount {
-            let yPx = CGFloat(index) * bandPx
-            let hPx = min(bandPx, pxH - yPx)
-            guard hPx >= 1 else { break }
-            let renderer = UIGraphicsImageRenderer(size: CGSize(width: pxW, height: hPx), format: format)
-            let image = renderer.image { ctx in
-                ctx.cgContext.saveGState()
-                // 先按 scale 放大坐标系（pt -> px），再把整层上移，让第 index 块顶部对齐画布顶部。
-                ctx.cgContext.scaleBy(x: scale, y: scale)
-                ctx.cgContext.translateBy(x: 0, y: -(yPx / scale))
-                view.layer.render(in: ctx.cgContext)
-                ctx.cgContext.restoreGState()
-            }
-            bands.append(image)
-        }
-        guard !bands.isEmpty else { return nil }
         FlareDiagnostics.shared.record(
             .pip,
             "screenshot_render",
-            "stage=chunk bands=\(bandCount) bandPx=\(Int(bandPx)) pxW=\(Int(pxW)) pxH=\(Int(pxH)) scale=\(String(format: "%.2f", scale))"
+            "stage=chunk bands=\(bandCount) bandPx=\(Int(bandPx)) pxW=\(Int(pxW)) pxH=\(Int(pxH)) scale=\(String(format: "%.2f", drawScale)) downsampled=\(downsampled)"
         )
 
+        // 每块直接画进最终画布的对应切片：不再先攒一个 bands 数组，
+        // 峰值内存从「整图 + 整图」降到只占一份整图（6S 关键）。
         let total = CGSize(width: pxW, height: pxH)
-        let stitched = UIGraphicsImageRenderer(size: total, format: format).image { _ in
-            var y: CGFloat = 0
-            for band in bands {
-                band.draw(in: CGRect(x: 0, y: y, width: pxW, height: band.size.height))
-                y += band.size.height
+        let stitched = UIGraphicsImageRenderer(size: total, format: format).image { ctx in
+            var yPx: CGFloat = 0
+            while yPx < pxH {
+                let hPx = min(bandPx, pxH - yPx)
+                guard hPx >= 1 else { break }
+                ctx.cgContext.saveGState()
+                ctx.cgContext.clip(
+                    to: CGRect(x: 0, y: yPx, width: pxW, height: hPx)
+                )
+                // 先按 scale 放大坐标系（pt -> px），再把整层上移，让第 index 块顶部对齐画布顶部。
+                ctx.cgContext.scaleBy(x: drawScale, y: drawScale)
+                ctx.cgContext.translateBy(x: 0, y: -(yPx / drawScale))
+                view.layer.render(in: ctx.cgContext)
+                ctx.cgContext.restoreGState()
+                yPx += hPx
             }
         }
         return Self.isBlank(stitched) ? nil : stitched
