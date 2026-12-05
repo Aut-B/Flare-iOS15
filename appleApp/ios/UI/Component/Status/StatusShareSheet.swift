@@ -530,22 +530,22 @@ private enum ScreenshotRenderMetrics {
 
     /// 位图内存预算。9 张图的 3:4 长截图按 2.8x 渲染约 120MB，这里给到
     /// 160MB 留余量；6s 这类 2GB 内存的机器也不至于被系统杀掉。
-    private static let pixelBudget: CGFloat = 160 * 1024 * 1024 / 4
+    /// 单块位图像素预算（≈40MB / 4B per px）：分块渲染时每块单独按此控制块高，
+    /// 整图不再被"总高度"拖到降倍率糊掉。
+    static let chunkPixelBudget: CGFloat = 40 * 1024 * 1024 / 4
+
+    /// 超过这个高度(pt)就强制分块渲染（不再只看 12000px 像素阈值），
+    /// 防「12000px 以下但超出 hosting 容器」的长文本被一次性截断。
+    static let forceChunkMinHeightPt: CGFloat = 2400
 
     /// 超高画布分块渲染的单块像素高度上限（防单张超长画布爆内存/变黑）
     static let maxBandPixels: CGFloat = 12000
 
     static func scale(for size: CGSize) -> CGFloat {
-        guard size.width > 0, size.height > 0 else { return 2 }
-        // 390pt 宽 → 1080/390 ≈ 2.77，和屏幕 3x 基本一致，最锐利。
-        let preferred = min(max(targetWidthPixels / size.width, 1), 3)
-        var scale = preferred
-        while scale > 1, size.width * scale * size.height * scale > pixelBudget {
-            scale -= 0.25
-        }
-        // 最低 1x：再往下就真看不清了。极端长图宁可让 drawHierarchy 失败后
-        // 走 layer 兜底，也不要把整张图的字全糊掉。
-        return max(scale, 1)
+        guard size.width > 0 else { return 2 }
+        // 只按宽度定清晰度（目标 1440px 宽），不再因整图总高度降倍率导致长图糊。
+        // 内存预算交给分块渲染的「每块」单独控制。
+        return min(max(targetWidthPixels / size.width, 1), 3)
     }
 }
 
@@ -570,6 +570,16 @@ extension View {
                     height: UIView.layoutFittingCompressedSize.height
                 )
             )
+        }
+        // 关键修法：按已知宽度、无界高度重测真实内容高度。hosting 容器压缩尺寸会把
+        // 超长正文的高度算小 → 渲染时被截断；用 .greatestFiniteMagnitude 高度量出全高。
+        if targetSize.width >= 1, targetSize.width.isFinite {
+            let unbounded = controller.sizeThatFits(
+                in: CGSize(width: targetSize.width, height: .greatestFiniteMagnitude)
+            )
+            if unbounded.height.isFinite, unbounded.height > targetSize.height {
+                targetSize.height = unbounded.height
+            }
         }
         guard targetSize.width >= 1,
               targetSize.height >= 1,
@@ -624,10 +634,17 @@ extension View {
         // 真正该限制的是位图内存，不是高度 —— 长图本来就该长。
         let scale = scaleOverride ?? ScreenshotRenderMetrics.scale(for: targetSize)
 
-        // 超高长图（多图/长贴）：单次 drawHierarchy 会整张变黑且峰值内存爆。
-        // 改为逐块把 layer 平移后画进小画布，最后竖向拼成一张长图。
+        // 超高/长文本：单次 drawHierarchy 会整张变黑且峰值内存爆，且 hosting 容器会把
+        // 中等高度也算小导致截断。强制分块：像素高 > 单块上限 或 高度 > forceChunkMinHeightPt。
         let pixelHeight = targetSize.height * scale
-        if pixelHeight > ScreenshotRenderMetrics.maxBandPixels {
+        let shouldChunk = pixelHeight > ScreenshotRenderMetrics.maxBandPixels
+            || targetSize.height > ScreenshotRenderMetrics.forceChunkMinHeightPt
+        FlareDiagnostics.shared.record(
+            .pip,
+            "screenshot_render",
+            "stage=measure heightPt=\(Int(targetSize.height)) scale=\(String(format: "%.2f", scale)) pixelH=\(Int(pixelHeight)) chunked=\(shouldChunk)"
+        )
+        if shouldChunk {
             if let stitched = Self.renderChunked(
                 view: view,
                 size: targetSize,
@@ -665,7 +682,10 @@ extension View {
         let pxW = size.width * scale
         let pxH = size.height * scale
         guard pxW >= 1, pxH >= 1, maxBandPx >= 1 else { return nil }
-        let bandCount = Int(ceil(pxH / maxBandPx))
+        // 预算只作用于单块：pxW × bandPx × 4B ≤ chunkPixelBudget，块与块清晰度一致。
+        let maxBandByBudget = max(512, ScreenshotRenderMetrics.chunkPixelBudget / max(pxW, 1))
+        let bandPx = min(maxBandPx, maxBandByBudget)
+        let bandCount = Int(ceil(pxH / bandPx))
         guard bandCount > 0 else { return nil }
 
         let format = UIGraphicsImageRendererFormat()
@@ -675,8 +695,8 @@ extension View {
         var bands: [UIImage] = []
         bands.reserveCapacity(bandCount)
         for index in 0..<bandCount {
-            let yPx = CGFloat(index) * maxBandPx
-            let hPx = min(maxBandPx, pxH - yPx)
+            let yPx = CGFloat(index) * bandPx
+            let hPx = min(bandPx, pxH - yPx)
             guard hPx >= 1 else { break }
             let renderer = UIGraphicsImageRenderer(size: CGSize(width: pxW, height: hPx), format: format)
             let image = renderer.image { ctx in
@@ -690,6 +710,11 @@ extension View {
             bands.append(image)
         }
         guard !bands.isEmpty else { return nil }
+        FlareDiagnostics.shared.record(
+            .pip,
+            "screenshot_render",
+            "stage=chunk bands=\(bandCount) bandPx=\(Int(bandPx)) pxW=\(Int(pxW)) pxH=\(Int(pxH)) scale=\(String(format: "%.2f", scale))"
+        )
 
         let total = CGSize(width: pxW, height: pxH)
         let stitched = UIGraphicsImageRenderer(size: total, format: format).image { _ in
