@@ -9,21 +9,24 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 自己发的帖子右上角「更多」菜单背后的操作：置顶 / 改可见范围。
- * 删除走 `DeleteStatusPresenter`。
+ * 删除走 DeleteStatusPresenter。
  *
- * 这里刻意用 object 而不是 PresenterBase：菜单是点一下触发一次的动作，
- * 走 Presenter 得先等 molecule 合成出首帧、`models.value` 才有值，
- * 既慢又可能在首帧之前读到空值崩掉。
+ * 这里刻意用 object 而不是 PresenterBase：菜单是点一下触发一次的动作。
  *
  * 所有方法都通过 [onResult] 回报结果：`null` 表示成功，否则是失败原因。
- * 微博侧经常以 200 + `ok=0` 的形式返回「操作频繁」「没有权限」，
- * 不把原因带出来，用户点完菜单只会觉得「点了没反应」。
+ *
+ * 注意：回调统一切回主线程（`withContext(Dispatchers.Main)`）。`scope` 是
+ * `CoroutineScope(PlatformDispatchers.IO)`，若不切主线程，Swift 侧带 `@MainActor`
+ * 隔离的闭包会在 iOS27 + LiveContainer 下从后台线程被调用，`assumeIsolated`
+ * 校验失败 → SIGTRAP（15PM 编辑带图帖崩在 StatusEditSheet 即是此）。
  */
 public object StatusManageActions {
     private val scope: CoroutineScope by koinInject()
@@ -58,14 +61,16 @@ public object StatusManageActions {
         onResult: (String?, String?) -> Unit,
     ) {
         scope.launch {
+            var content: String? = null
+            var error: String? = null
             try {
-                val source = sourceOf(accountType)
-                onResult(source.postHandler.editableContent(statusKey), null)
+                content = sourceOf(accountType).postHandler.editableContent(statusKey)
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (throwable: Throwable) {
-                onResult(null, throwable.message?.takeIf { it.isNotBlank() } ?: "读取原文失败")
+                error = throwable.message?.takeIf { it.isNotBlank() } ?: "读取原文失败"
             }
+            withContext(Dispatchers.Main) { onResult(content, error) }
         }
     }
 
@@ -101,10 +106,10 @@ public object StatusManageActions {
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (throwable: Throwable) {
-                    throwable.message?.takeIf { it.isNotBlank() } ?: "操作失败，请稍后再试"
+                    throwable.message?.takeIf { it.isNotBlank() } ?: "操作失败，请稍后重试"
                 }
-            // 回调由 UI 侧切回主线程（common 层没有 Main dispatcher 的保证）。
-            onResult(error)
+            // 统一切回主线程回调（原因见文件头注释）。
+            withContext(Dispatchers.Main) { onResult(error) }
         }
     }
 }
