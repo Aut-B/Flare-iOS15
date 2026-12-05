@@ -1493,6 +1493,10 @@ struct WereadNativeReaderView: View {
             onNoteReplyApplied: {
                 if noteReply != nil { noteReply = nil }
             },
+            onNoteApplyFailed: { text in
+                guard token == self.loadToken else { return }
+                self.handleNoteApplyFailed(text)
+            },
             scrollRequest: scrollRequest,
             onScrollApplied: {
                 // 请求已经交给 WebView，清掉，避免下次 updateUIView 重复滚。
@@ -7303,6 +7307,8 @@ private struct WereadChapterWebView: UIViewRepresentable {
     let noteReply: WereadNoteReply?
     let onNoteRequest: (String) -> Void
     let onNoteReplyApplied: () -> Void
+    /// JS 没拿到划线位置时的想法正文兜底（按整章想法暂存，绝不静默丢）。
+    let onNoteApplyFailed: (String) -> Void
     /// 待执行的续读位置。非 nil 时在页面 ready 之后滚过去。
     let scrollRequest: WereadScrollTarget?
     /// 滚动请求已经处理（无论成功失败都要回调，否则会一直重试）。
@@ -7890,7 +7896,7 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 let text = (body["text"] as? String) ?? ""
                 guard !text.isEmpty else { return }
                 DispatchQueue.main.async {
-                    self.parent.handleNoteApplyFailed(text)
+                    self.parent.onNoteApplyFailed(text)
                 }
             case "selectionTools":
                 // 只同步工具条状态，由 WebView 自己决定是否收起系统菜单；
