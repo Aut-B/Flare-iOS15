@@ -29,6 +29,12 @@ struct StorageScreen: View {
     @State private var urlCacheBytes: UInt64 = 0
     @State private var videoBytes: UInt64 = 0
     @State private var cookieCount: Int = 0
+    @State private var tmpBytes: UInt64 = 0
+    /// 逐项/一键清理进行中（低频按钮，复用同一忙碌位）。
+    @State private var isClearingGranular = false
+    /// 上一次清理真实释放的字节数（页内显示，不只弹 toast）。
+    @State private var lastFreedBytes: UInt64 = 0
+    @State private var showClearAllAlert = false
 
     init() {
         let storagePresenter = StoragePresenter()
@@ -36,27 +42,91 @@ struct StorageScreen: View {
         _presenter = StateObject(wrappedValue: KotlinPresenter(presenter: storagePresenter))
     }
 
-    private func breakdownRow(_ title: String, _ bytes: UInt64) -> some View {
+    private func breakdownRow(
+        _ title: String,
+        _ bytes: UInt64,
+        clear: (() -> Void)? = nil
+    ) -> some View {
         HStack {
             Text(title)
             Spacer()
             Text(MediaCacheMaintenance.format(bytes))
                 .foregroundStyle(.secondary)
+            if let clear {
+                Button("清理", action: clear)
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .disabled(isClearingStorage)
+            }
         }
     }
 
+    /// 逐项清理：清完刷新分项并记录真实释放量（页内可见）。
+    private func clearGranular(_ action: @escaping () async -> Void) {
+        guard !isClearingStorage else { return }
+        isClearingGranular = true
+        let before = MediaCacheMaintenance.currentCacheSize()
+        Task { @MainActor in
+            await action()
+            await refreshBreakdown()
+            let after = MediaCacheMaintenance.currentCacheSize()
+            lastFreedBytes = before > after ? before - after : 0
+            Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(lastFreedBytes))"))
+            isClearingGranular = false
+        }
+    }
+
+    private func clearAllCaches() {
+        guard !isClearingStorage else { return }
+        isClearingGranular = true
+        let before = MediaCacheMaintenance.currentCacheSize()
+        Task { @MainActor in
+            _ = await MediaCacheMaintenance.clearAllCaches()
+            try? await storagePresenter.clearMediaCache()
+            await refreshBreakdown()
+            let after = MediaCacheMaintenance.currentCacheSize()
+            lastFreedBytes = before > after ? before - after : 0
+            Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(lastFreedBytes))"))
+            isClearingGranular = false
+        }
+    }
+
+    private func refreshBreakdown() async {
+        let now = MediaCacheMaintenance.currentCacheSize()
+        let breakdown = MediaCacheMaintenance.cacheBreakdown()
+        cacheSizeBytes = now
+        webDataBytes = breakdown.web
+        imageCacheBytes = breakdown.image
+        urlCacheBytes = breakdown.urlCache
+        videoBytes = breakdown.video
+        cookieCount = breakdown.cookieCount
+        otherBytes = breakdown.other
+        tmpBytes = MediaCacheMaintenance.temporaryFilesSize()
+    }
+
     private var isClearingStorage: Bool {
-        isClearingImageCache || isClearingDatabaseCache
+        isClearingImageCache || isClearingDatabaseCache || isClearingGranular
     }
 
     var body: some View {
         ZStack {
             List {
                 Section {
-                    breakdownRow("网页数据", webDataBytes)
-                    breakdownRow("图片缓存", imageCacheBytes)
-                    breakdownRow("URLCache", urlCacheBytes)
-                    breakdownRow("视频缓存", videoBytes)
+                    breakdownRow("网页数据", webDataBytes) {
+                        clearGranular { await MediaCacheMaintenance.clearWebCaches() }
+                    }
+                    breakdownRow("图片缓存", imageCacheBytes) {
+                        clearGranular { await MediaCacheMaintenance.clearKingfisherImageCache() }
+                    }
+                    breakdownRow("URLCache", urlCacheBytes) {
+                        clearGranular { MediaCacheMaintenance.clearURLCacheOnly() }
+                    }
+                    breakdownRow("视频缓存", videoBytes) {
+                        clearGranular { await MediaCacheMaintenance.clearVideoCacheOnly() }
+                    }
+                    breakdownRow("临时文件", tmpBytes) {
+                        clearGranular { MediaCacheMaintenance.clearTemporaryFiles() }
+                    }
                     HStack {
                         Text("Cookie（登录态，不清理）")
                         Spacer()
@@ -64,72 +134,43 @@ struct StorageScreen: View {
                             .foregroundStyle(.secondary)
                     }
                     breakdownRow("其他缓存", otherBytes)
+                    if lastFreedBytes > 0 {
+                        HStack {
+                            Text("上次清理释放")
+                            Spacer()
+                            Text(MediaCacheMaintenance.format(lastFreedBytes))
+                                .foregroundStyle(.secondary)
+                        }
+                        .font(.caption)
+                    }
                 } header: {
                     Text("缓存明细（共 \(MediaCacheMaintenance.format(cacheSizeBytes))）")
                 }
-                Button(role: .destructive) {
+                Button {
                     guard !isClearingStorage else { return }
-                    showImageClearAlert = true
+                    showClearAllAlert = true
                 } label: {
                     Label {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("storage_clear_image_cache")
+                            Text("一键清理全部缓存")
                             if cacheSizeBytes > 0 {
-                                Text("当前缓存 \(MediaCacheMaintenance.format(cacheSizeBytes))")
+                                Text("预计可回收 \(MediaCacheMaintenance.format(cacheSizeBytes))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
                         }
                     } icon: {
-                        Image(fontAwesome: .image)
+                        Image(fontAwesome: .trash)
                     }
                 }
-                .alert("storage_clear_image_cache_confirm", isPresented: $showImageClearAlert) {
-                    Button("Cancel", role: .cancel) {
-                        showImageClearAlert = false
+                .alert("清理全部缓存", isPresented: $showClearAllAlert) {
+                    Button("取消", role: .cancel) { showClearAllAlert = false }
+                    Button("清理", role: .destructive) {
+                        showClearAllAlert = false
+                        clearAllCaches()
                     }
-                    Button("Ok", role: .destructive) {
-                        guard !isClearingStorage else { return }
-                        showImageClearAlert = false
-                        isClearingImageCache = true
-                        KingfisherManager.shared.cache.clearMemoryCache()
-                        try? VideoCacheManager.cleanAllCache()
-                        VideoPlayer.cleanAllCache()
-                        let types: Set<String> = [
-                            WKWebsiteDataTypeMemoryCache,
-                            WKWebsiteDataTypeDiskCache
-                        ]
-
-                        WKWebsiteDataStore.default().removeData(
-                            ofTypes: types,
-                            modifiedSince: .distantPast
-                        ) {
-                        }
-                        let freedBefore = cacheSizeBytes
-                        Task { @MainActor in
-                            // 清 WKWebView 网站数据缓存（保留 cookie / localStorage 登录态）。
-                            await MediaCacheMaintenance.clearWebCaches()
-                            KingfisherManager.shared.cache.clearMemoryCache()
-                            URLCache.shared.removeAllCachedResponses()
-                            KingfisherManager.shared.cache.clearDiskCache {
-                                Task { @MainActor in
-                                    try? await storagePresenter.clearMediaCache()
-                                    let now = MediaCacheMaintenance.currentCacheSize()
-                                    let breakdown = MediaCacheMaintenance.cacheBreakdown()
-                                    cacheSizeBytes = now
-                                    webDataBytes = breakdown.web
-                                    imageCacheBytes = breakdown.image
-                                    urlCacheBytes = breakdown.urlCache
-                                    videoBytes = breakdown.video
-                                    cookieCount = breakdown.cookieCount
-                                    otherBytes = breakdown.other
-                                    let freed = freedBefore > now ? freedBefore - now : 0
-                                    Drops.show(.init(stringLiteral: "已释放 \(MediaCacheMaintenance.format(freed))"))
-                                    isClearingImageCache = false
-                                }
-                            }
-                        }
-                    }
+                } message: {
+                    Text("只清可再生缓存（网页/图片/URLCache/视频/临时文件），不动 cookie 与登录态。")
                 }
                 
                 

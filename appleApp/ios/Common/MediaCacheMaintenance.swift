@@ -212,6 +212,84 @@ enum MediaCacheMaintenance {
         }
     }
 
+    // MARK: - 存储页「逐项清理」入口（低频操作，从简实现，不加重常驻）
+
+    /// 只清 Kingfisher 图片磁盘缓存（保留登录态）。
+    static func clearKingfisherImageCache() async {
+        KingfisherManager.shared.cache.clearMemoryCache()
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            KingfisherManager.shared.cache.clearDiskCache {
+                continuation.resume()
+            }
+        }
+    }
+
+    /// 只清 URLCache（可再生）。
+    static func clearURLCacheOnly() {
+        URLCache.shared.removeAllCachedResponses()
+    }
+
+    /// 只清视频缓存（GSPlayer）。
+    static func clearVideoCacheOnly() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global(qos: .utility).async {
+                try? VideoCacheManager.cleanAllCache()
+                continuation.resume()
+            }
+        }
+    }
+
+    /// 只清 App 临时文件（tmp 下可再生数据；不动 UserDefaults / cookie）。
+    @discardableResult
+    static func clearTemporaryFiles() -> UInt64 {
+        let fm = FileManager.default
+        let tmp = fm.temporaryDirectory
+        var freed: UInt64 = 0
+        if let items = try? fm.contentsOfDirectory(
+            at: tmp,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ) {
+            for url in items {
+                let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+                    .flatMap { UInt64($0) } ?? 0
+                if (try? fm.removeItem(at: url)) != nil {
+                    freed &+= size
+                }
+            }
+        }
+        return freed
+    }
+
+    /// 只读：临时文件当前占用（存储页显示用）。
+    static func temporaryFilesSize() -> UInt64 {
+        let fm = FileManager.default
+        var total: UInt64 = 0
+        if let items = try? fm.contentsOfDirectory(
+            at: fm.temporaryDirectory,
+            includingPropertiesForKeys: [.fileSizeKey]
+        ) {
+            for url in items {
+                total &+= (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+                    .flatMap { UInt64($0) } ?? 0
+            }
+        }
+        return total
+    }
+
+    /// 「一键清理全部缓存」：逐项清，返回前后差值（真实释放量）。
+    static func clearAllCaches() async -> UInt64 {
+        let before = currentCacheSize()
+        await clearWebCaches()
+        await clearKingfisherImageCache()
+        clearURLCacheOnly()
+        await clearVideoCacheOnly()
+        clearTemporaryFiles()
+        // 磁盘统计需要一点时间收尾（异步删除），让调用方拿到接近真实的差值。
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let after = currentCacheSize()
+        return before > after ? before - after : 0
+    }
+
 }
 @MainActor
 private final class CacheCleanupBackgroundTask {
