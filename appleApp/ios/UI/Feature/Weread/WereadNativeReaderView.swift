@@ -3068,15 +3068,62 @@ struct WereadNativeReaderView: View {
             .padding(.horizontal, 24)
         }
         .onAppear {
+            // 正在自动翻页时打开编辑器：先暂停，免得后台翻章打断输入。
+            autoPager.pauseForEditor()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
                 noteDraftFocused = true
             }
+        }
+        .onDisappear {
+            // 只有「编辑器暂停」才恢复；用户手动关掉的不替他开。
+            autoPager.resumeFromEditorPause()
+        }
+    }
+
+    /// JS 没拿到划线位置时的想法兜底：按整章想法入队，绝不让正文凭空消失。
+    private func handleNoteApplyFailed(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if enqueuePendingUpload(
+            bookId: target.book.id,
+            chapterUid: current?.uid ?? 0,
+            chapterIdx: current?.index ?? 0,
+            range: "",
+            markText: "",
+            note: trimmed,
+            reviewId: nil
+        ) {
+            showPendingUploadNotice("这句话没定位到划线位置，已按整章想法暂存，联网后自动上传")
+            Task { await flushPendingUploads() }
+        } else {
+            highlightSyncMessage =
+                "想法没有保存：既没定位到划线位置，也没能写进本地待传队列。" +
+                "请检查登录后重新选一段文字写想法。"
         }
     }
 
     private func saveNote() {
         let text = noteDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, let request = noteRequest else { return }
+        guard !text.isEmpty else { return }
+        guard let request = noteRequest else {
+            // 编辑器上下文被切章/刷新收掉时，绝不能静默 return 把用户刚写的内容
+            // 丢掉：明确报错，并把正文按「整章想法」暂存，联网后自动上传。
+            if enqueuePendingUpload(
+                bookId: target.book.id,
+                chapterUid: current?.uid ?? 0,
+                chapterIdx: current?.index ?? 0,
+                range: "",
+                markText: "",
+                note: text,
+                reviewId: nil
+            ) {
+                noteDraft = ""
+                showPendingUploadNotice("保存中被打断，内容已暂存，联网后自动上传")
+            } else {
+                noteError = "保存失败：编辑已中断；正文还在输入框，请重试"
+            }
+            return
+        }
         guard let entry = request.entry else {
             // JS 选文新建：保持原来的回传链路，只进内存并上传云端，
             // 由 onHighlight 完成，不再写本机。
@@ -3740,8 +3787,17 @@ struct WereadNativeReaderView: View {
         let reviewKey = normalizedText(reviewId ?? "")
         // 编辑已有想法靠 reviewId 定位，不依赖原文/range（整章想法没有原文）；
         // 新建必须同时有原文与 range，否则刷新后无法可靠定位。
-        if reviewKey.isEmpty, (rangeKey.isEmpty || textKey.isEmpty) {
+        // 唯一例外：整章想法（range 与原文都空、但有想法正文）**必须允许入队**——
+        // 否则「不划线直接写笔记」在云端失败时连本地兜底都没有，等于直接丢内容。
+        let isChapterThought = rangeKey.isEmpty && textKey.isEmpty && !noteKey.isEmpty
+        if reviewKey.isEmpty, !isChapterThought, rangeKey.isEmpty || textKey.isEmpty {
             return false
+        }
+        if isChapterThought, reviewKey.isEmpty {
+            let line =
+                "待传整章想法暂存 book=\(bookId) chapter=\(chapterUid) noteLen=\(noteKey.count)"
+            WereadService.screenDiag(line)
+            FlareDiagnostics.shared.record(.weread, "WARN", line)
         }
 
         let now = Date().timeIntervalSince1970
@@ -3965,6 +4021,26 @@ struct WereadNativeReaderView: View {
             let ok = await service.editReview(
                 reviewId: reviewKey,
                 content: noteKey,
+                cookie: cookie
+            )
+            return ok ? .uploaded : .kept
+        }
+
+        // 整章想法：没有划线位置，按 chapterUid + 正文对齐/新建（type=4）。
+        if rangeKey.isEmpty, textKey.isEmpty {
+            guard !noteKey.isEmpty else { return .kept }
+            if chapterReviews.contains(where: {
+                normalizedText($0.content) == noteKey
+            }) {
+                return .removed
+            }
+            let ok = await service.uploadHighlight(
+                bookId: item.bookId,
+                chapterUid: item.chapterUid,
+                chapterIdx: item.chapterIdx,
+                range: "",
+                markText: "",
+                note: noteKey,
                 cookie: cookie
             )
             return ok ? .uploaded : .kept
@@ -5414,9 +5490,12 @@ struct WereadNativeReaderView: View {
         loading = true
         errorMessage = nil
         // 换章时上一章的待处理想法必须丢掉，否则会包到新章的文本上。
-        noteRequest = nil
-        noteReply = nil
-        noteDraft = ""
+        // 但想法编辑器正开着（用户正在输入）时不能连草稿一起清掉：
+        // 那会让「点保存」落空、内容静默消失。编辑器关闭时自己会清。
+        if noteRequest == nil {
+            noteReply = nil
+            noteDraft = ""
+        }
         // 先清掉上一章正文：否则请求期间标题已经换成新章，正文还是旧章，
         // 看起来像「点进去内容不对」。
         html = ""
@@ -6585,6 +6664,11 @@ private struct WereadPendingUpload: Codable, Equatable, Identifiable, Sendable {
         if let reviewId, !reviewId.isEmpty {
             return "r:\(reviewId)"
         }
+        // 整章想法没有 range/原文：用正文区分，否则同章两条想法 id 相同，
+        // normalized() 会把其中一条当重复项丢掉（等于静默丢内容）。
+        if range.isEmpty, markText.isEmpty {
+            return "c:\(bookId):\(chapterUid):\(note)"
+        }
         return "h:\(bookId):\(chapterUid):\(range):\(markText)"
     }
 }
@@ -6641,6 +6725,13 @@ private enum WereadPendingUploadStore {
             if let left = existing.reviewId, !left.isEmpty,
                let right = item.reviewId, !right.isEmpty {
                 return left == right
+            }
+            // 整章想法没有 range/原文：按正文区分，否则同章两条想法会互相覆盖。
+            if textKey(existing.range).isEmpty, textKey(existing.markText).isEmpty,
+               textKey(item.range).isEmpty, textKey(item.markText).isEmpty {
+                return existing.bookId == item.bookId
+                    && existing.chapterUid == item.chapterUid
+                    && textKey(existing.note) == textKey(item.note)
             }
             return existing.bookId == item.bookId
                 && existing.chapterUid == item.chapterUid
@@ -7021,6 +7112,24 @@ final class WereadAutoPager: ObservableObject {
     func resumeFromChromePause() {
         guard pausedByChrome else { return }
         pausedByChrome = false
+        start()
+    }
+
+    /// 写想法编辑器打开时暂停自动翻页：否则翻章会打断输入、甚至把草稿清掉。
+    @Published private(set) var pausedByEditor: Bool = false
+
+    func pauseForEditor() {
+        guard isRunning else { return }
+        timer?.invalidate()
+        timer = nil
+        isRunning = false
+        accumulator = 0
+        pausedByEditor = true
+    }
+
+    func resumeFromEditorPause() {
+        guard pausedByEditor else { return }
+        pausedByEditor = false
         start()
     }
 
@@ -7774,6 +7883,14 @@ private struct WereadChapterWebView: UIViewRepresentable {
                 guard !text.isEmpty else { return }
                 DispatchQueue.main.async {
                     self.parent.onNoteRequest(text)
+                }
+            case "noteApplyFailed":
+                // JS 侧没拿到划线位置（页面重排/重载清掉了 pendingNoteRange）：
+                // 想法正文不能被静默丢弃，交回 Swift 按整章想法暂存。
+                let text = (body["text"] as? String) ?? ""
+                guard !text.isEmpty else { return }
+                DispatchQueue.main.async {
+                    self.parent.handleNoteApplyFailed(text)
                 }
             case "selectionTools":
                 // 只同步工具条状态，由 WebView 自己决定是否收起系统菜单；
@@ -8973,7 +9090,22 @@ enum WereadReaderHTML {
             window.__wrApplyNote = function (note) {
                 var range = pendingNoteRange;
                 pendingNoteRange = null;
-                if (!range) return;
+                if (!range) {
+                    // 位置被页面重排/重载清掉了：不能再静默丢掉想法正文。
+                    // 交回 Swift 按「整章想法」暂存，保证内容不丢、能自动重传。
+                    var value = (note === null || note === undefined)
+                        ? ''
+                        : String(note);
+                    if (value.trim() !== '') {
+                        try {
+                            window.webkit.messageHandlers.weread.postMessage({
+                                type: 'noteApplyFailed',
+                                text: value
+                            });
+                        } catch (e) {}
+                    }
+                    return;
+                }
                 if (note === null || note === undefined || String(note).trim() === '') {
                     var selection = window.getSelection();
                     if (selection) selection.removeAllRanges();

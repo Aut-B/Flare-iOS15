@@ -2573,11 +2573,21 @@ final class WereadService: @unchecked Sendable {
         range: String,
         content: String,
         abstract: String,
-        cookie: String
+        cookie: String,
+        /// 1 = 划线想法（必须带 range + 原文）；4 = 整章想法（官方 review/list 里
+        /// `type == 4`，没有划线位置，range/abstract 允许为空）。
+        type: Int = 1
     ) async -> Bool {
-        guard !bookId.isEmpty, !range.isEmpty, !content.isEmpty, !cookie.isEmpty else {
+        // 只有「划线想法」才强制要位置；整章想法少了 range/abstract 是正常形态，
+        // 不能因此静默丢弃（用户「不划线直接写想法」丢失就是被这里挡掉的）。
+        let needsAnchor = type == 1
+        guard !bookId.isEmpty,
+              !content.isEmpty,
+              !cookie.isEmpty,
+              !needsAnchor || (!range.isEmpty && !abstract.isEmpty)
+        else {
             let line =
-                "addReview 跳过参数不完整 book=\(bookId) chapter=\(chapterUid) " +
+                "addReview 跳过参数不完整 book=\(bookId) chapter=\(chapterUid) type=\(type) " +
                 "rangeLen=\(range.count) contentLen=\(content.count) " +
                 "abstractLen=\(abstract.count) cookieEmpty=\(cookie.isEmpty)"
             Self.screenDiag(line)
@@ -2585,7 +2595,7 @@ final class WereadService: @unchecked Sendable {
             return false
         }
         let context =
-            "book=\(bookId) chapter=\(chapterUid) rangeLen=\(range.count) " +
+            "book=\(bookId) chapter=\(chapterUid) type=\(type) rangeLen=\(range.count) " +
             "contentLen=\(content.count) abstractLen=\(abstract.count)"
         Self.screenDiag("addReview 请求 \(context)")
         var request = URLRequest(url: URL(string: "\(base)/web/review/add")!)
@@ -2593,7 +2603,7 @@ final class WereadService: @unchecked Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         let payload: [String: Any] = [
-            "type": 1,
+            "type": type,
             "bookId": bookId,
             "chapterUid": chapterUid,
             "bookVersion": 0,
@@ -2883,14 +2893,34 @@ final class WereadService: @unchecked Sendable {
             FlareDiagnostics.shared.record(.weread, "ERR", line)
             return false
         }
-        guard !range.isEmpty, !markText.isEmpty else {
-            let line = "上传笔记跳过 \(context) 缺少 range/markText"
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 整章想法（不划线直接写笔记）：没有 range/原文是正常形态，官方
+        // review/list 里就是 `type == 4`。以前这里在缺少 range/markText 时
+        // 直接 return false，用户点了保存却什么都没保存、也没有明确原因。
+        if range.isEmpty || markText.isEmpty {
+            guard !trimmed.isEmpty else {
+                let line = "上传笔记跳过 \(context) 缺少 range/markText 且无想法正文"
+                Self.screenDiag(line)
+                FlareDiagnostics.shared.record(.weread, "ERR", line)
+                return false
+            }
+            let ok = await addReview(
+                bookId: bookId,
+                chapterUid: chapterUid,
+                range: "",
+                content: trimmed,
+                abstract: "",
+                cookie: cookie,
+                type: 4
+            )
+            let line = "上传整章想法 \(ok ? "OK" : "FAIL") \(context) noteLen=\(trimmed.count)"
             Self.screenDiag(line)
-            FlareDiagnostics.shared.record(.weread, "ERR", line)
-            return false
+            if !ok {
+                FlareDiagnostics.shared.record(.weread, "ERR", line)
+            }
+            return ok
         }
 
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             guard let version = await bookVersions(bookId: bookId, cookie: cookie)?.version else {
                 let line = "上传划线跳过 \(context) 未取到 bookVersion"
