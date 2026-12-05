@@ -221,11 +221,18 @@ private fun ProxyLoginWebView(
             },
         onCreated = { view ->
             view.clearCache(true)
+            // 第三方 Cookie 必须显式开启：X 的「使用 Google 账号登录」会跳到
+            // accounts.google.com 做 OAuth，Google 登录页高度依赖跨域 Cookie，
+            // 不开时页面会白屏卡死（JS 等 Cookie 一直不返回）。App 自 Android L
+            // 起默认关闭第三方 Cookie，这里对登录 WebView 单独放开。
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
             with(view.settings) {
                 userAgentString = userAgent.getValue("user-agent")
                 javaScriptEnabled = true
                 domStorageEnabled = true
-                javaScriptCanOpenWindowsAutomatically = false
+                // OAuth 流程里 Google/X 可能用 window.open 打开授权页，允许 JS 弹窗。
+                javaScriptCanOpenWindowsAutomatically = true
                 allowContentAccess = false
                 allowFileAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
