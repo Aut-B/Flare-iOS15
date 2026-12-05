@@ -94,6 +94,7 @@ struct WereadNativeReaderView: View {
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
     /// 不销毁，关掉浮层直接回原书位置（用户 6S 实测切 root tab 会重载，改浮层）。
     @State private var showHomeOverlay = false
+    @State private var overlayChromeHidden = false
     /// 浮层 Home 里点发帖时，在这里 present 真正的 Compose 编辑页
     /// （在浮层内部，发完关掉回浮层 Home，不 dismiss 阅读浮层）。
     @State private var overlayComposeRoute: Route?
@@ -1595,11 +1596,18 @@ struct WereadNativeReaderView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("返回阅读")
+            // 顶栏被上滑隐藏时，这个胶囊一起收起、并停止命中，避免横亘在视频/正文上（用户截图 206f2844）。
+            .opacity(overlayChromeHidden ? 0 : 1)
+            .allowsHitTesting(!overlayChromeHidden)
             .padding(.trailing, 76)
             .padding(.top, 8)
         }
         .sheet(item: $overlayComposeRoute) { route in
             overlayComposeView(route)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ScrollChromeHider.visibilityChanged)) { note in
+            let hidden = (note.userInfo?["hidden"] as? Bool) ?? false
+            if overlayChromeHidden != hidden { overlayChromeHidden = hidden }
         }
     }
 

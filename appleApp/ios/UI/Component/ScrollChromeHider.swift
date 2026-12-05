@@ -18,6 +18,12 @@ import UIKit
 final class ScrollChromeHider {
     static let shared = ScrollChromeHider()
 
+    /// 顶栏显隐变化广播：value=userInfo["hidden"]: Bool。供浮层内胶囊等跟随显隐。
+    static let visibilityChanged = Notification.Name("ScrollChromeHider.visibilityChanged")
+
+    /// 只读：当前顶栏是否隐藏（供外部轻量查询，不做每帧轮询）。
+    var isChromeHidden: Bool { navController?.isNavigationBarHidden ?? false }
+
     private weak var owner: UIViewController?
     private weak var navController: UINavigationController?
     private weak var tabBar: UITabBar?
@@ -83,6 +89,12 @@ final class ScrollChromeHider {
         if bar.isHidden != shouldHide {
             bar.isHidden = shouldHide
         }
+        // 广播当前显隐（仅在变化时意义重大，但发送成本极低）；供浮层内胶囊跟随隐藏/恢复。
+        NotificationCenter.default.post(
+            name: Self.visibilityChanged,
+            object: nil,
+            userInfo: ["hidden": shouldHide]
+        )
     }
 
     private func activeOwner() -> UIViewController? { owner }
