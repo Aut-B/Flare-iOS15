@@ -404,8 +404,12 @@ internal class VVOService private constructor(
                     )
                 }
             }
-            if (mergedCookie != null && mergedCookie != cred.chocolate) {
-                onCredentialRefreshed(cred.copy(chocolate = mergedCookie!!))
+            // 合并后的 cookie 有变化才回写；用 let 收窄，去掉多余 `!!`
+            //（Kotlin 对闭包内捕获的 var 已能判非空，`!!` 会触发 -Werror）。
+            mergedCookie?.let { merged ->
+                if (merged != cred.chocolate) {
+                    onCredentialRefreshed(cred.copy(chocolate = merged))
+                }
             }
             // 响应没给就用 cookie 里现有的（可能是 6 位短值）：照样发送并在诊断里标长度。
             val resolved = token ?: webXsrfToken()
