@@ -444,9 +444,9 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
         urls: [URL],
         headers: [String: [String: String]] = [:]
     ) {
-        let postTextLength = StatusShareSheet.postOf(item)?.content.original.utf16.count ?? 0
+        let postTextLength = StatusShareSheet.postOf(item)?.content.original.innerText.utf16.count ?? 0
         let commentSignature = comments
-            .map { "\(StatusShareSheet.postOf($0)?.content.original.utf16.count ?? 0)" }
+            .map { "\(StatusShareSheet.postOf($0)?.content.original.innerText.utf16.count ?? 0)" }
             .joined(separator: ",")
         let requestKey = [
             "\(showsCard)",
