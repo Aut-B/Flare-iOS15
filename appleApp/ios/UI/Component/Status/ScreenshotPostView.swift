@@ -164,9 +164,11 @@ struct ScreenshotPostView: View {
 
     var body: some View {
         if showsCard {
+            // 只出卡片本身：去掉卡片外的 18pt 页边距（那圈「框框」/空出的页面留白
+            // 就是它）。保留圆角裁切，圆角外那几像素垫页面底色——与样图一致，
+            // 圆角外是页面底色而非整块留白。
             content
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .padding(18)
                 .background(Color(.systemGroupedBackground))
         } else {
             content
