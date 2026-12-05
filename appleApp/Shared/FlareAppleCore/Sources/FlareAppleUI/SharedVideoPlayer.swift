@@ -150,7 +150,8 @@ final class SharedVideoPlayer {
     private func replenishQueue() {
         guard let source = loadedSource, let url = playbackFile?.url ?? URL(string: source.url), playbackError == nil, player.error == nil,
               player.currentItem?.status != .failed else { return }
-        while player.items().count < 3 {
+        let targetItemCount = VideoPlaybackQuality.isConstrainedDevice ? 2 : 3
+        while player.items().count < targetItemCount {
             // Looper replicas and shared assets can freeze short videos on iOS.
             let item = makeItem(url: url)
             player.insert(item, after: player.items().last)
@@ -378,7 +379,9 @@ final class SharedVideoPlayer {
         updateAudioSession(active: false)
         retentionTask?.cancel()
         retentionTask = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 5 * 1_000_000_000) } catch { return }
+            // 6S 上把空闲保留从 5s 降到 2s，少留一会儿 AVPlayerItem 缓冲。
+            let seconds = VideoPlaybackQuality.isConstrainedDevice ? 2 : 5
+            do { try await Task.sleep(nanoseconds: UInt64(seconds) * 1_000_000_000) } catch { return }
             self?.clearIfIdle()
         }
     }

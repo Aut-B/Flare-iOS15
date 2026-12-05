@@ -10,7 +10,10 @@ import WebKit
 enum MediaCacheMaintenance {
     private static let mebibyte: UInt = 1024 * 1024
     private static let kingfisherDiskLimit = 250 * mebibyte
-    private static let videoCacheLimit = 512 * mebibyte
+    private static var videoCacheLimit: UInt {
+        let constrained = ProcessInfo.processInfo.physicalMemory <= 2 * 1024 * 1024 * 1024
+        return UInt(constrained ? 256 : 512) * mebibyte
+    }
     private static let videoCheckInterval: TimeInterval = 24 * 60 * 60
     private static let lastVideoCheckKey = "mediaCacheMaintenance.lastVideoCacheCheck"
     private static var isVideoCheckRunning = false
@@ -22,6 +25,17 @@ enum MediaCacheMaintenance {
         cache.diskStorage.config.expiration = .days(retentionDays)
         ImageTranslationCachePolicy.shared.configure(ordinaryRetentionSeconds: Double(retentionDays) * 24 * 60 * 60)
         cache.cleanExpiredDiskCache()
+        // Kingfisher 内存缓存上限：iOS 之前完全没设，2GB 的 6S 默认可吃数百 MB 图片内存
+        // → 进程内存越占越多。受限设备(≤2GB)取 64MB 量级，非受限沿用 macOS 公式。
+        let physical = ProcessInfo.processInfo.physicalMemory
+        let megabyteByte: UInt64 = 1024 * 1024
+        let memoryCostLimit: UInt64
+        if physical <= 2 * 1024 * 1024 * 1024 {
+            memoryCostLimit = min(max(physical / 32, 48 * megabyteByte), 96 * megabyteByte)
+        } else {
+            memoryCostLimit = min(max(physical / 64, 128 * megabyteByte), 512 * megabyteByte)
+        }
+        cache.memoryStorage.config.totalCostLimit = Int(memoryCostLimit)
         // 给 WebView 的 URLCache 设上限：内存 50MB / 磁盘 200MB，避免微读/XHS/IG 的
         // WebView 缓存无限增长把 6S 的 16G 撑满。（只设上限，不清 cookie / 登录态。）
         URLCache.shared = URLCache(
@@ -31,6 +45,13 @@ enum MediaCacheMaintenance {
         )
         // 启动时若网页/图片缓存已超阈值，静默清一次（保 cookie / 登录态）。
         Task { await autoTrimWebCacheIfNeeded() }
+        // 启动时若视频磁盘缓存已超限也清一次（原来只进后台 + 24h 间隔才清）。
+        trimVideoCacheIfNeeded(force: true)
+    }
+
+    /// 内存告警：清掉图片内存缓存（Kingfisher），降低峰值；不动磁盘 / 登录态。
+    static func handleMemoryWarning() {
+        KingfisherManager.shared.cache.clearMemoryCache()
     }
 
     /// 当前磁盘缓存占用（Library/Caches 目录，含 URLCache / Kingfisher / WebView 缓存）。
@@ -83,11 +104,12 @@ enum MediaCacheMaintenance {
         }
     }
 
-    private static func trimVideoCacheIfNeeded(now: Date = .now) {
+    private static func trimVideoCacheIfNeeded(now: Date = .now, force: Bool = false) {
         guard !isVideoCheckRunning else { return }
 
         let defaults = UserDefaults.standard
-        if let lastCheck = defaults.object(forKey: lastVideoCheckKey) as? Date,
+        if !force,
+           let lastCheck = defaults.object(forKey: lastVideoCheckKey) as? Date,
            now >= lastCheck,
            now.timeIntervalSince(lastCheck) < videoCheckInterval {
             return

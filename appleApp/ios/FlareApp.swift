@@ -97,6 +97,8 @@ struct FlareApp: App {
                         }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                        // 内存告警：先清 Kingfisher 图片内存缓存（6S 峰值大头），再清插件运行时。
+                        MediaCacheMaintenance.handleMemoryWarning()
                         Task.detached {
                             try? await PluginRuntimeLifecycleFacadeV1().onMemoryPressure()
                         }
