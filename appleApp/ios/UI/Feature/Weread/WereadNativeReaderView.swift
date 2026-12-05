@@ -168,6 +168,15 @@ struct WereadNativeReaderView: View {
     /// 发完立刻清空；用「值变化」驱动而不是闭包，避免 WebView 重建后请求丢失。
     @State private var scrollRequest: WereadScrollTarget?
     @State private var loadToken = 0
+    /// 主页全屏浮层关闭后，若正文 WebView 已被系统驱逐成空白，用这个计数
+    /// 强制重建**当前这一章**这一份 WebView（不常驻双份，守 6S 内存约束）。
+    @State private var webRepairToken = 0
+    /// 重建后要恢复到的阅读位置（章内字符偏移 + 比例兜底）。
+    @State private var repairRestore: WereadScrollTarget?
+    /// 同一次阅读里最多自动重建 3 次，防止探针误判造成反复重载。
+    @State private var webRepairCount = 0
+    /// 只持 WebView 弱引用的探针：浮层关闭后用它检查正文是否已空白。
+    @State private var webViewProbe = WereadReaderWebViewProbe()
     /// 滚动时定期落本机的节流时间（秒）。
     @State private var lastCachedAt: TimeInterval = 0
     /// 前台阅读计时的锚点：从这一刻起的时间会算进下一次 `rt` 上报。
@@ -543,7 +552,9 @@ struct WereadNativeReaderView: View {
                 }
             } else {
                 if !html.isEmpty {
-                    reader
+                    // 浮层关闭后若正文被系统驱逐成空白，`webRepairToken` 变化会
+                    // 让 SwiftUI 重建这一份 WebView，再用同一份 html 重排（不重新请求）。
+                    reader.id(webRepairToken)
                 }
 
                 if loading, html.isEmpty {
@@ -956,7 +967,14 @@ struct WereadNativeReaderView: View {
         // 主页以全屏浮层盖在阅读页之上：阅读页不 dismiss、WKWebView 不销毁，
         // 关掉浮层直接回原书位置、不重载。Router 复用 App 现有导航栈，Home 里
         // 刷/发/跳详情都走原路径，不自造面板。右上角「返回阅读」关闭浮层。
-        .fullScreenCover(isPresented: $showHomeOverlay) {
+        .fullScreenCover(isPresented: $showHomeOverlay, onDismiss: {
+            // 6S 内存紧张时，被浮层盖住的 reader WKWebView 会被系统驱逐，
+            // 关闭浮层后自绘 chrome 还在、正文却是一片白。这里延迟一次探针，
+            // 只有确认真空白才重建本章，避免正常页面被多余重载。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                repairBlankReaderIfNeeded()
+            }
+        }) {
             homeOverlayView
         }
         .sheet(isPresented: $showShareSheet) {
@@ -1211,6 +1229,7 @@ struct WereadNativeReaderView: View {
             html: html,
             baseURL: URL(string: "https://weread.qq.com/"),
             cookie: store.cookie,
+            probe: webViewProbe,
             isDark: colorScheme == .dark,
             fontSize: fontSize,
             translationVisible: translationVisible,
@@ -1429,7 +1448,13 @@ struct WereadNativeReaderView: View {
             onReady: {
                 // 只认当前这一次加载的渲染完成：翻章时旧页面的 ready
                 // 不应该把新章节的 loading 提前关掉。
-                if token == self.loadToken { loading = false }
+                guard token == self.loadToken else { return }
+                loading = false
+                // 空白重建后按重建前记下的位置回到原文处，不让用户重新找。
+                if let target = repairRestore {
+                    repairRestore = nil
+                    scrollRequest = target
+                }
             },
             onTranslationCount: { count in
                 // 旧页面迟到的节点数不能覆盖新章节的统计。
@@ -1718,6 +1743,35 @@ struct WereadNativeReaderView: View {
         // 不能把「退出前的最后一段位置」押在异步任务一定跑完上。
         persistLocalProgress()
         Task { await saveProgress() }
+    }
+
+    /// 主页浮层关闭后检查正文：只有确认真空白才重建当前这一章。
+    /// 不常驻第二份 WebView（6S 内存约束），也不重新请求章节接口——复用内存里的 html。
+    private func repairBlankReaderIfNeeded() {
+        guard !isPDF, !html.isEmpty else { return }
+        guard let webView = webViewProbe.webView else { return }
+        let chapterUid = current?.uid ?? 0
+        let offset = scrollOffset
+        let fraction = scrollFraction
+        let htmlSnapshot = html
+        WereadChapterWebView.isContentBlank(webView) { blank in
+            guard blank else { return }
+            Task { @MainActor in
+                // 探针是异步的：期间可能已经翻章/重建/退出，全部要放弃这次修复。
+                guard !isPDF, !html.isEmpty, html == htmlSnapshot,
+                      (current?.uid ?? 0) == chapterUid,
+                      webRepairCount < 3
+                else { return }
+                webRepairCount += 1
+                repairRestore = WereadScrollTarget(offset: offset, fraction: fraction)
+                webRepairToken += 1
+                let line = "reader blank after home overlay: rebuild chapter=\(chapterUid) " +
+                    "offset=\(offset) fraction=\(String(format: "%.4f", fraction)) " +
+                    "attempt=\(webRepairCount)"
+                WereadService.screenDiag(line)
+                FlareDiagnostics.shared.record(.weread, "WARN", line)
+            }
+        }
     }
 
     /// 自动翻页到达章末：翻下一章；最后一章停下（不空转）。
@@ -6982,10 +7036,19 @@ enum WereadReaderBackground: Int, CaseIterable {
     }
 }
 
+/// 正文 WebView 的弱引用探针：不持有 WebView，只让外层能对它做一次只读检查。
+/// 系统在低内存下驱逐 WebView 内容后，SwiftUI 手里这层视图不会自动重绘，
+/// 只能靠探针发现空白、显式重建。
+private final class WereadReaderWebViewProbe {
+    weak var webView: WKWebView?
+}
+
 private struct WereadChapterWebView: UIViewRepresentable {
     let html: String
     let baseURL: URL?
     let cookie: String
+    /// 只存弱引用，给外层在浮层关闭后检查正文是否已被系统清空。
+    let probe: WereadReaderWebViewProbe
     /// 当前系统外观。显式传给页面切 CSS 主题，不依赖 WKWebView 的 prefers-color-scheme。
     let isDark: Bool
     /// 正文字号（px）。只改页面 CSS 变量，不缩放 WKWebView。
@@ -7064,7 +7127,36 @@ private struct WereadChapterWebView: UIViewRepresentable {
         webView.uiDelegate = context.coordinator
         // 自动翻页只操作这个 scrollView（原生位移，不跑 JS）。
         autoPager.attach(webView)
+        probe.webView = webView
         return webView
+    }
+
+    /// 只读探针：当前 WebView 的正文是否已经成了空白页。
+    /// 判定口径只认「正文容器几乎没文字，或文档高度塌成 0」；
+    /// JS 求值失败（内容进程被系统杀掉时的典型表现）也算空白，需要重建。
+    static func isContentBlank(_ webView: WKWebView, completion: @escaping (Bool) -> Void) {
+        let script = """
+        (function () {
+          try {
+            var root = document.getElementById('wr-content') || document.body;
+            if (!root) { return 'blank'; }
+            var text = String(root.textContent || '').replace(/\\s+/g, '');
+            var height = document.documentElement.scrollHeight || 0;
+            if (text.length < 20) { return 'blank'; }
+            if (height < 80) { return 'blank'; }
+            return 'ok';
+          } catch (e) { return 'blank'; }
+        })();
+        """
+        DispatchQueue.main.async {
+            webView.evaluateJavaScript(script) { value, error in
+                if error != nil {
+                    completion(true)
+                    return
+                }
+                completion((value as? String) == "blank")
+            }
+        }
     }
 
     func updateUIView(_ webView: WKWebView, context: Context) {
@@ -7095,6 +7187,10 @@ private struct WereadChapterWebView: UIViewRepresentable {
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "weread")
         webView.stopLoading()
+        // 探针不能留着一份已销毁 WebView 的引用。
+        if coordinator.parent.probe.webView === webView {
+            coordinator.parent.probe.webView = nil
+        }
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
