@@ -405,7 +405,7 @@ internal class VVOService private constructor(
                 }
             }
             if (mergedCookie != null && mergedCookie != cred.chocolate) {
-                onCredentialRefreshed(cred.copy(chocolate = mergedCookie!!))
+                onCredentialRefreshed(cred.copy(chocolate = mergedCookie))
             }
             // 响应没给就用 cookie 里现有的（可能是 6 位短值）：照样发送并在诊断里标长度。
             val resolved = token ?: webXsrfToken()
