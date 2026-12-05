@@ -607,8 +607,18 @@ struct WereadNativeReaderView: View {
                     Button { showNotes = true } label: {
                         Label("笔记（\(cloudNoteEntries.count)）", systemImage: "text.quote")
                     }
+                    // 一次点击直接开/关，不再「打开面板 → 再点开始」三步走。
+                    Button { toggleAutoPager() } label: {
+                        Label(
+                            autoPager.isRunning ? "关闭自动翻页" : "自动翻页（开始）",
+                            systemImage: autoPager.isRunning
+                                ? "pause.circle"
+                                : "text.line.last.and.arrowtriangle.forward"
+                        )
+                    }
+                    // 设置项单独入口：调速/换方向/划线导读才需要进面板。
                     Button { showAutoPager = true } label: {
-                        Label("自动翻页", systemImage: "text.line.last.and.arrowtriangle.forward")
+                        Label("自动翻页设置（速度/方向/导读）", systemImage: "slider.horizontal.3")
                     }
                     Menu {
                         ForEach(WereadReaderBackground.allCases, id: \.rawValue) { item in
@@ -707,6 +717,42 @@ struct WereadNativeReaderView: View {
                 .padding(.bottom, 12)
                 .accessibilityLabel("回 Flare 主页")
                 .accessibilityHint("切回 App 首页时间线，可刷可发；返回后继续读这本书")
+            }
+        }
+        // 自动翻页一键开关：底部正中一个圆形按钮，**点一次**就开/关。
+        // 原来要「书架菜单 → 自动翻页面板 → 开始」三步，用户明确要求做直白。
+        // 面板仍然保留，但从「设置」入口进，只用来调速/换方向/导读。
+        .overlay(alignment: .bottom) {
+            if !isPDF, !chapters.isEmpty {
+                Button { toggleAutoPager() } label: {
+                    Image(systemName: autoPager.isRunning ? "pause.fill" : "play.fill")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(
+                            autoPager.isRunning
+                                ? pageTurnSurface
+                                : pageTurnInk.opacity(0.82)
+                        )
+                        .frame(width: 48, height: 48)
+                        .background(
+                            Circle()
+                                .fill(
+                                    autoPager.isRunning
+                                        ? pageTurnInk.opacity(0.85)
+                                        : pageTurnSurface
+                                )
+                                .frame(width: 44, height: 44)
+                        )
+                        .overlay(
+                            Circle()
+                                .strokeBorder(pageTurnInk.opacity(0.16), lineWidth: 0.75)
+                                .frame(width: 44, height: 44)
+                        )
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 12)
+                .accessibilityLabel(autoPager.isRunning ? "关闭自动翻页" : "开始自动翻页")
+                .accessibilityHint("点一次即开/关；速度/方向在「书架 → 自动翻页设置」里调")
             }
         }
         .overlay {
@@ -1401,8 +1447,16 @@ struct WereadNativeReaderView: View {
                 handleAnnotationLink(text, href: href)
             },
             onToggleFullscreen: {
+                // 官方 App 语义：调出上/下栏的同时暂停自动翻页；收起栏位后继续。
+                // 只绑在「调出栏位」的这次点击上，不做长按/双击副作用。
+                let willHideChrome = !immersive
                 withAnimation(.easeInOut(duration: 0.2)) {
                     immersive.toggle()
+                }
+                if willHideChrome {
+                    autoPager.resumeFromChromePause()
+                } else {
+                    autoPager.pauseForChrome()
                 }
             },
             onSelection: { text in
@@ -1775,6 +1829,27 @@ struct WereadNativeReaderView: View {
                 FlareDiagnostics.shared.record(.weread, "WARN", line)
             }
         }
+    }
+
+    /// 自动翻页一键开/关（底部按钮与「书架」菜单共用同一条路径）。
+    /// 开的时候用当前档位直接跑，并把档位/方向播报出来，用户不用进面板确认。
+    private func toggleAutoPager() {
+        if autoPager.isRunning {
+            autoPager.stop()
+            showCopyNotice("自动翻页已关闭", offerHome: false)
+            return
+        }
+        if autoPager.pausedByChrome {
+            autoPager.resumeFromChromePause()
+        } else {
+            autoPager.start()
+        }
+        let direction = autoPager.vertical ? "上下滚动" : "左右翻页"
+        let speed = String(format: "%.1f", autoPager.speed)
+        showCopyNotice(
+            "自动翻页已开始（\(speed) 档 · \(direction)）；调速在「书架 → 自动翻页设置」",
+            offerHome: false
+        )
     }
 
     /// 自动翻页到达章末：翻下一章；最后一章停下（不空转）。
@@ -6864,6 +6939,9 @@ final class WereadAutoPager: ObservableObject {
     /// 划线导读：0 = 无，1...5 = 颜色索引（对应截图五个圆点）。
     @Published var guideColor: Int = 0
     @Published var isRunning: Bool = false
+    /// 「调出上/下栏 → 暂停，收起 → 继续」的标记（对齐官方 App 语义）。
+    /// 只有 pauseForChrome 会置 true，用户手动关掉自动翻页不会自动恢复。
+    @Published private(set) var pausedByChrome: Bool = false
 
     weak var webView: WKWebView?
     private var timer: Timer?
@@ -6924,6 +7002,26 @@ final class WereadAutoPager: ObservableObject {
         timer = nil
         isRunning = false
         accumulator = 0
+        // 用户手动停止：取消「栏位暂停」标记，收起栏位时不会再自己开起来。
+        pausedByChrome = false
+    }
+
+    /// 调出上/下栏时暂停（官方 App 语义：调出栏位即暂停）。
+    /// 不停用 stop()，否则会清掉 pausedByChrome、收起栏位后无法自动继续。
+    func pauseForChrome() {
+        guard isRunning else { return }
+        timer?.invalidate()
+        timer = nil
+        isRunning = false
+        accumulator = 0
+        pausedByChrome = true
+    }
+
+    /// 收起栏位：只有「栏位暂停」才自动继续；用户手动关掉的不替他开。
+    func resumeFromChromePause() {
+        guard pausedByChrome else { return }
+        pausedByChrome = false
+        start()
     }
 
     /// 速度/翻页方式改了：重建定时器，保持运行状态。
