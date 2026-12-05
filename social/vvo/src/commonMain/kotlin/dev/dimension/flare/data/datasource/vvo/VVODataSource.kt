@@ -534,26 +534,62 @@ internal class VVODataSource(
                 )
             } else if (composeStatus is ComposeStatus.Quote) {
                 // 真修：走微博网页版转发，body 不含 st/_s/from。
-                // XSRF 必须用 weibo.com 同域 cookie 的 XSRF-TOKEN，不是 m.weibo.cn 的 6 字符 st。
-                // warm-up：访问 weibo.com 拿服务端下发的 XSRF-TOKEN（m.weibo.cn 登录 cookie 里没有）。
+                // XSRF 用 weibo.com 同域 cookie 的 XSRF-TOKEN（warm-up 拿到的优先）。
+                // 2026-12-05 真机纠正：**拿不到 token 时不再本地拒绝发送**——
+                // 「不拿 st 顶替」那道预检让请求根本没出网（诊断 REQ=0），
+                // 比「发出去被服务端拒」更糟：既没结果也没有真实报文可查。
                 val webXsrf = service.warmupWebXsrf()
                 val repostId = composeStatus.statusKey.id
                 val idShape = if (repostId.all { it.isDigit() }) "数字" else "非数字(bid?)"
                 VVOWriteRequestSnapshot.update(
-                    "warmup=done · XSRF-TOKEN=${if (webXsrf == null) "未拿到(停下不拿st顶替)" else "拿到"}" +
+                    "warmup=done · XSRF-TOKEN=${if (webXsrf == null) "无(照样发)" else "有(len=${webXsrf.length})"}" +
                         " · id形态=$idShape · id长度=${repostId.length}" +
                         " · endpoint=https://weibo.com/ajax/statuses/normal_repost",
                 )
-                if (webXsrf == null) {
-                    throw Exception("网页版转发缺少 XSRF-TOKEN（warm-up 未拿到，不拿 st 顶替）")
+                var webResponse: VVOResponse<*>? = null
+                var webFailure: String? = null
+                if (webXsrf != null) {
+                    try {
+                        val candidate =
+                            service.repostStatusWeb(
+                                url = "https://weibo.com/ajax/statuses/normal_repost",
+                                id = repostId,
+                                comment = data.content,
+                                visible = visible,
+                                xsrfToken = webXsrf,
+                            )
+                        // 网页版返回 ok=0 也走兜底：不能等外层 requireOk 抛出去。
+                        if (candidate.ok == 0L) {
+                            webFailure = "网页版被拒：${candidate.msg ?: "ok=0"}"
+                        } else {
+                            webResponse = candidate
+                        }
+                    } catch (t: Throwable) {
+                        webFailure = "网页版异常：${t.message ?: "unknown"}"
+                    }
+                } else {
+                    webFailure = "网页版没有 XSRF-TOKEN"
                 }
-                service.repostStatusWeb(
-                    url = "https://weibo.com/ajax/statuses/normal_repost",
-                    id = repostId,
-                    comment = data.content,
-                    visible = visible,
-                    xsrfToken = webXsrf,
-                )
+                if (webResponse == null) {
+                    // 兜底：m.weibo.cn 转发（st 鉴权）。网页版因会话/token 不匹配失败时，
+                    // 用移动端通路把内容发出去；两条都失败才把两份原因一起抛给用户。
+                    VVOWriteRequestSnapshot.update(
+                        "fallback=m.weibo.cn/st · 网页版原因=${webFailure?.take(120) ?: "unknown"}",
+                    )
+                    webResponse =
+                        try {
+                            service.repostStatus(
+                                id = repostId,
+                                content = data.content,
+                                st = st,
+                                picId = mediaId,
+                                visible = visible,
+                            )
+                        } catch (t: Throwable) {
+                            throw Exception("$webFailure；m.weibo.cn 兜底也失败：${t.message}")
+                        }
+                }
+                requireNotNull(webResponse) { webFailure ?: "微博转发失败" }
             } else {
                 service.updateStatus(
                     content = data.content,

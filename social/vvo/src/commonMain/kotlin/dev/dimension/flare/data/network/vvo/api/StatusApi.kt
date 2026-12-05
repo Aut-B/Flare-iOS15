@@ -78,10 +78,13 @@ internal interface StatusApi {
         @Field("is_repost") isRepost: Int = 0,
         @Field("visible") visible: String? = null,
         @Header("X-Xsrf-Token") xsrfToken: String,
-        @Header("User-Agent") userAgent: String = VVO_MOBILE_UA,
+        // weibo.com 网页版必须用桌面 UA：208 这里默认用的是 m 站移动 UA，
+        // 和 normal_repost 的网页会话不匹配（反爬页/风控的直接诱因之一）。
+        @Header("User-Agent") userAgent: String = VVO_WEB_BROWSER_UA,
         @Header("X-Requested-With") requestedWith: String = "XMLHttpRequest",
         @Header("MWeibo-Pwa") mweiboPwa: String = "1",
         @Header("Origin") origin: String = "https://weibo.com",
+        @Header("Referer") referer: String = "https://weibo.com/",
     ): VVOResponse<Status>
 
     @POST("api/comments/create")
