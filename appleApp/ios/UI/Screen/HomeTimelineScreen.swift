@@ -286,7 +286,7 @@ struct HomeTimelineScreen: View {
                                                         TimelineTabTitle(title: item.title)
                                                     } icon: {
                                                         TabIcon(tabItem: item)
-                                                            .frame(width: 24)
+                                                            .frame(width: 22, height: 16)
                                                             .scaledToFit()
                                                     }
                                                     .labelStyle(.titleAndIcon)
@@ -303,7 +303,7 @@ struct HomeTimelineScreen: View {
                                                         Text("Instagram")
                                                     } icon: {
                                                         Image(fontAwesome: .photoFilm)
-                                                            .frame(width: 24)
+                                                            .frame(width: 22, height: 16)
                                                             .scaledToFit()
                                                     }
                                                     .labelStyle(.titleAndIcon)
@@ -358,7 +358,7 @@ struct HomeTimelineScreen: View {
                                                             TimelineTabTitle(title: item.title)
                                                         } icon: {
                                                             TabIcon(tabItem: item)
-                                                                .frame(width: 24)
+                                                                .frame(width: 22, height: 16)
                                                                 .scaledToFit()
                                                         }
                                                         .labelStyle(.titleAndIcon)
@@ -382,7 +382,7 @@ struct HomeTimelineScreen: View {
                                                             Text("Instagram")
                                                         } icon: {
                                                             Image(fontAwesome: .photoFilm)
-                                                                .frame(width: 24)
+                                                                .frame(width: 22, height: 16)
                                                                 .scaledToFit()
                                                         }
                                                         .labelStyle(.titleAndIcon)

@@ -584,7 +584,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         manageButton.isHidden = true
         // 右上角「截图」小图标：点它直接对该帖生成并保存长图（所有平台通用）。
         screenshotButton.tintColor = .secondaryLabel
-        screenshotButton.setImage(UIImage(systemName: "camera"), for: .normal)
+        screenshotButton.setImage(UIImage(systemName: "camera", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .regular)), for: .normal)
         screenshotButton.imageView?.contentMode = .scaleAspectFit
         screenshotButton.accessibilityLabel = String(localized: "截图")
         screenshotButton.addAction(
@@ -768,8 +768,8 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
             items.append((platformLogo, CGSize(width: 14, height: 14)))
         }
         if !screenshotButton.isHidden {
-            // 热区 28×18，图标在 14pt 内居中，方便点中。
-            items.append((screenshotButton, CGSize(width: 28, height: 18)))
+            // 视觉上缩小到与可见性/翻译/ⓘ 同档（点中热区仍留 20×18）。
+            items.append((screenshotButton, CGSize(width: 20, height: 18)))
         }
         if !time.isHidden {
             let size = time.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
