@@ -858,7 +858,7 @@ extension View {
         if top == 0 && bottom == h - 1 { return image }
         let rect = CGRect(x: 0, y: top, width: w, height: max(1, bottom - top + 1))
         guard let cropped = cg.cropping(to: rect) else { return image }
-        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.orientation)
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.imageOrientation)
     }
 
     /// 采样几个点判断是不是整张黑（drawHierarchy 失败时的典型表现）。
