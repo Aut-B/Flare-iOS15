@@ -535,7 +535,8 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
             // 第一帧只是让用户先看到东西，1x 渲染快一个数量级（像素少 7 倍）。
             // 原图到位后第二帧才按 2.8x 出成品。
             delay: fastPreview ? 0.01 : 0.05,
-            scaleOverride: fastPreview ? 1 : nil
+            scaleOverride: fastPreview ? 1 : nil,
+            trimPageBackground: showsCard
         )
     }
 }
@@ -577,7 +578,8 @@ extension View {
     func snapshot(
         colorScheme: ColorScheme,
         delay: TimeInterval = 0.05,
-        scaleOverride: CGFloat? = nil
+        scaleOverride: CGFloat? = nil,
+        trimPageBackground: Bool = false
     ) async -> UIImage? {
         let controller = UIHostingController(rootView: self.edgesIgnoringSafeArea(.top))
         controller.overrideUserInterfaceStyle = colorScheme == .dark ? .dark : .light
@@ -711,7 +713,7 @@ extension View {
                 scale: scale,
                 maxBandPx: ScreenshotRenderMetrics.maxBandPixels
             ) {
-                return stitched
+                return trimPageBackground ? Self.trimPageBackground(stitched) : stitched
             }
             // 分块仍没出图（大画布分配失败 / 整张变黑）：降倍率再拼一次。
             // 宁可略糊也不能退回单次 drawHierarchy——那条路在超高视图上
@@ -728,7 +730,7 @@ extension View {
                 scale: retryScale,
                 maxBandPx: ScreenshotRenderMetrics.maxBandPixels
             ) {
-                return retried
+                return trimPageBackground ? Self.trimPageBackground(retried) : retried
             }
         }
 
@@ -739,13 +741,14 @@ extension View {
         let drawn = renderer.image { _ in
             view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
         }
-        if !Self.isBlank(drawn) { return drawn }
+        if !Self.isBlank(drawn) { return trimPageBackground ? Self.trimPageBackground(drawn) : drawn }
 
         // drawHierarchy 在超高视图上会整张画成黑的，退回 layer 渲染再来一次。
         let layered = renderer.image { context in
             view.layer.render(in: context.cgContext)
         }
-        return Self.isBlank(layered) ? drawn : layered
+        let chosen = Self.isBlank(layered) ? drawn : layered
+        return trimPageBackground ? Self.trimPageBackground(chosen) : chosen
     }
 
     /// 把超高视图分块渲染并竖直拼成一张长图。每块把 layer 平移到对应位置后画进小画布，
@@ -809,6 +812,53 @@ extension View {
             }
         }
         return Self.isBlank(stitched) ? nil : stitched
+    }
+
+    /// 裁掉卡片图片顶部/底部「整行都是页面底色」的实心带，保证输出首行 = 第一张卡片顶边。
+    ///
+    /// 只对卡片样式调用。做法是零拷贝：直接读 CGImage 的底层像素（dataProvider），
+    /// 用左上角像素（圆角外、必为页面底色）作参照，逐行判断是否整行同色。
+    /// 圆角处只有两端是页底色、中间是卡片色，故圆角行不会被当成整行底色裁掉。
+    /// 安全阀：单侧最多裁 20% 高，防止异常图片被误裁掉内容。无实心带时原样返回。
+    static func trimPageBackground(_ image: UIImage) -> UIImage {
+        guard let cg = image.cgImage,
+              let data = cg.dataProvider?.data,
+              let ptr = CFDataGetBytePtr(data)
+        else { return image }
+        let w = cg.width
+        let h = cg.height
+        guard w > 0, h > 0 else { return image }
+        let bytesPerRow = cg.bytesPerRow
+        let bytesPerPixel = max(cg.bitsPerPixel / 8, 1)
+        func rgb(_ x: Int, _ y: Int) -> (Int, Int, Int) {
+            let offset = y * bytesPerRow + x * bytesPerPixel
+            return (Int(ptr[offset]), Int(ptr[offset + 1]), Int(ptr[offset + 2]))
+        }
+        let ref = rgb(0, 0)
+        let tol = 8
+        func rowIsBand(_ y: Int) -> Bool {
+            var x = 0
+            let step = max(1, w / 48)
+            while x < w {
+                let c = rgb(x, y)
+                if abs(c.0 - ref.0) > tol || abs(c.1 - ref.1) > tol || abs(c.2 - ref.2) > tol {
+                    return false
+                }
+                x += step
+            }
+            return true
+        }
+        var top = 0
+        while top < h && rowIsBand(top) { top += 1 }
+        var bottom = h - 1
+        while bottom > top && rowIsBand(bottom) { bottom -= 1 }
+        let maxTrim = Int(CGFloat(h) * 0.20)
+        if top > maxTrim { top = 0 }
+        if (h - 1 - bottom) > maxTrim { bottom = h - 1 }
+        if top == 0 && bottom == h - 1 { return image }
+        let rect = CGRect(x: 0, y: top, width: w, height: max(1, bottom - top + 1))
+        guard let cropped = cg.cropping(to: rect) else { return image }
+        return UIImage(cgImage: cropped, scale: image.scale, orientation: image.orientation)
     }
 
     /// 采样几个点判断是不是整张黑（drawHierarchy 失败时的典型表现）。
