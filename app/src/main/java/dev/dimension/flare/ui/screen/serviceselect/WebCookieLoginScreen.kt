@@ -1,12 +1,15 @@
 package dev.dimension.flare.ui.screen.serviceselect
 
 import android.net.Uri
+import android.os.Message
 import android.view.ViewGroup.LayoutParams
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebStorage
+import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -51,7 +54,7 @@ import android.webkit.WebView as AndroidWebView
 
 private val userAgent =
     mapOf(
-        "user-agent" to "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.3",
+        "user-agent" to "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36",
         "Pragma" to "no-cache",
         "Cache-Control" to "no-cache",
     )
@@ -198,16 +201,19 @@ private fun ProxyLoginWebView(
         client =
             remember {
                 object : AccompanistWebViewClient() {
+                    // 旧逻辑拦「非 https 主框架」，会把 X/Google OAuth 的自定义 scheme
+                    // 回调（如 twitter://、intent://、accounts.google.com 中间跳转）一并拦掉，
+                    // 导致登录流程中断白屏。改为：仅在代理路由失效时拦停，其余放行让 WebView 处理。
                     override fun shouldOverrideUrlLoading(
                         view: AndroidWebView?,
                         request: WebResourceRequest?,
-                    ): Boolean = !route.isValid || (request?.isForMainFrame == true && !request.url.isHttps())
+                    ): Boolean = !route.isValid
 
                     @Deprecated("Deprecated in Android")
                     override fun shouldOverrideUrlLoading(
                         view: AndroidWebView?,
                         url: String?,
-                    ): Boolean = !route.isValid || url?.httpsOriginOrNull() == null
+                    ): Boolean = !route.isValid
 
                     override fun onReceivedError(
                         view: AndroidWebView,
@@ -235,10 +241,45 @@ private fun ProxyLoginWebView(
                 javaScriptCanOpenWindowsAutomatically = true
                 allowContentAccess = false
                 allowFileAccess = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                 cacheMode = WebSettings.LOAD_NO_CACHE
                 blockNetworkLoads = !route.isValid
             }
+            // X/Google OAuth 的「使用 Google 账号登录」会用 window.open 打开授权页；
+            // Android WebView 若不接 WebChromeClient.onCreateWindow，就只允许弹窗却无窗口容器，
+            // 授权页无处渲染 → 白屏（用户「收到验证邮件但白屏」正是这一步）。这里把 window.open
+            // 的新窗口 URL 导流回当前登录 WebView 承载，保持 cookie 在同一 WebView 上下文。
+            view.webChromeClient =
+                object : WebChromeClient() {
+                    override fun onCreateWindow(
+                        openerView: AndroidWebView,
+                        isDialog: Boolean,
+                        isUserGesture: Boolean,
+                        resultMsg: Message,
+                    ): Boolean = runCatching {
+                        val popup = AndroidWebView(openerView.context)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(popup, true)
+                        popup.settings.javaScriptEnabled = true
+                        popup.settings.domStorageEnabled = true
+                        popup.settings.userAgentString = userAgent.getValue("user-agent")
+                        popup.webViewClient =
+                            object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    v: AndroidWebView?,
+                                    request: WebResourceRequest?,
+                                ): Boolean {
+                                    val target = request?.url?.toString() ?: return false
+                                    openerView.loadUrl(target)
+                                    popup.destroy()
+                                    return true
+                                }
+                            }
+                        val transport = resultMsg.obj as AndroidWebView.WebViewTransport
+                        transport.webView = popup
+                        resultMsg.sendToTarget()
+                        true
+                    }.getOrDefault(false)
+                }
             unsubscribe =
                 route.onInvalidated {
                     view.post {
