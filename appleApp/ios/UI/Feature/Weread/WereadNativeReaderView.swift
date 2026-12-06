@@ -1661,6 +1661,11 @@ struct WereadNativeReaderView: View {
                     goBack: { showHomeOverlay = false }
                 )
             }
+            // 顶部给「阅读」胶囊预留高度（≈胶囊 34 + 上边距 8），让第一帖正文从胶囊下方开始，
+            // 胶囊只悬在这条留白带里、不再压住第一条帖子的正文（用户图二红圈）。
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 42)
+            }
             // 只用胶囊自身大小做热区，绝不铺满——铺满会把整屏变成
             // 「点哪都退出阅读」的误触陷阱。
             Button {
