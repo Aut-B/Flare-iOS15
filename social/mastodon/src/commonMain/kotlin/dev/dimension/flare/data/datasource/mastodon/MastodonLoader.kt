@@ -102,10 +102,24 @@ internal class MastodonLoader(
         statusKey: MicroBlogKey,
         content: String,
     ) {
-        // 只带正文：可见范围、媒体、CW 都由服务端沿用原值。
+        // 编辑必须把「原附件 media_ids / 可见性 / CW / NSFW」显式回传：Mastodon 的
+        // PUT /statuses/:id 会把省略或为 null 的 media_ids 当成「清空媒体」，只带正文
+        // 会导致编辑后图片/附件全丢（用户实测）。这里按原帖重建请求体。
+        // 注：编辑弹层展示原图缩略图是后续 UX 小项，本批不做。
+        val original = service.lookupStatus(statusKey.id)
+        val originalMediaIds = original.mediaAttachments
+            ?.mapNotNull { it.id }
+            ?.takeIf { it.isNotEmpty() }
         service.edit(
             statusKey.id,
-            PostStatus(status = content),
+            PostStatus(
+                status = content,
+                // 原帖带投票时 Mastodon 不允许改媒体，media_ids 省略以免报错。
+                mediaIDS = if (original.poll != null) null else originalMediaIds,
+                spoilerText = original.spoilerText,
+                visibility = original.visibility,
+                sensitive = original.sensitive,
+            ),
         )
     }
 

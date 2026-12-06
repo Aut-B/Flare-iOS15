@@ -80,8 +80,9 @@ internal interface StatusResources {
     /**
      * 编辑已发布的帖子（Mastodon 3.5+ / Pleroma 部分支持）。
      *
-     * 只传 `status`：其余字段（可见范围、媒体、CW）省略时服务端会保留原值，
-     * 传了反而可能把没带上的字段清空，或者撞上「有投票不能改媒体」的限制。
+     * 编辑时务必显式回传原帖的 media_ids / 可见性 / CW / NSFW：实测 Mastodon 会把
+     * 省略或为 null 的 media_ids 当成「清空媒体」，只带 status 会导致编辑后图片全丢
+     * （见 MastodonLoader.editStatus）。原帖带投票时不要塞 media_ids（服务端不允许改媒体）。
      */
     @PUT("api/v1/statuses/{id}")
     suspend fun edit(
