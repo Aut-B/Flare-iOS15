@@ -861,6 +861,11 @@ struct IGLikeButton: View {
 
     private func toggle() {
         guard !busy else { return }
+        // 默认只读：未开启互动时不发点赞请求，只提示。
+        guard store.interactionsEnabled else {
+            IGToast.error("只读模式已关闭互动；在 Instagram 右上角菜单可开启（有封号风险）")
+            return
+        }
         let target = !state.liked
         busy = true
         Task {
@@ -955,5 +960,81 @@ struct IGActionBar: View {
         let urls = media.images
         guard !urls.isEmpty else { return }
         MediaSaver.shared.saveImages(urls.map { MediaImageSaveItem(url: $0) })
+    }
+}
+
+/// 风险闸：首次进入 IG（或未确认风险）时铺满内容区、不可忽略地展示。
+///
+/// 背景：第三方客户端访问 Instagram 有真实封号风险（用网页 cookie + 私有接口，
+/// IG 可能判定为自动化客户端）。这里做两件事：①说明风险；②默认只读，
+/// 写操作（点赞 / 评论 / 关注 / 发帖）需用户显式「我已知风险」后才开启。
+/// 纯文本 + 按钮，无重效果，6S 可跑。
+struct InstagramRiskGateView: View {
+    @ObservedObject var store: InstagramStore
+    @State private var confirmEnable = false
+
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.shield.fill")
+                            .font(.system(size: 26))
+                            .foregroundStyle(.orange)
+                        Text("封号风险提示")
+                            .font(.system(size: 20, weight: .bold))
+                    }
+                    Text("Flare 的 Instagram 用的是网页登录态 + 私有接口，Instagram 可能判定为第三方客户端并禁用账号——已确有账号因此被封（申诉中）。")
+                        .font(.system(size: 14))
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("建议").font(.system(size: 13, weight: .semibold))
+                        Text("• 默认只读浏览：不点赞、不评论、不关注、不发帖")
+                        Text("• 不要高频刷新、不要频繁切换网络")
+                        Text("• 想稳妥可用右上角「网页版」浏览（等同浏览器）")
+                    }
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                    Button {
+                        store.acknowledgeRisk(enableInteractions: false)
+                    } label: {
+                        Text("只读浏览（推荐）")
+                            .font(.system(size: 15, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                    Button {
+                        confirmEnable = true
+                    } label: {
+                        Text("我已知风险，开启互动")
+                            .font(.system(size: 14, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.bordered)
+                    .foregroundStyle(.red)
+
+                    Text("开启互动后，点赞 / 评论等写操作最容易被 Instagram 判定为异常并加重风控。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(20)
+            }
+        }
+        .alert("开启互动有封号风险", isPresented: $confirmEnable) {
+            Button("取消", role: .cancel) {}
+            Button("仍然开启", role: .destructive) {
+                store.acknowledgeRisk(enableInteractions: true)
+            }
+        } message: {
+            Text("点赞 / 评论 / 关注 / 发帖等写操作最容易被 Instagram 判定为异常并封号。确认开启？")
+        }
     }
 }

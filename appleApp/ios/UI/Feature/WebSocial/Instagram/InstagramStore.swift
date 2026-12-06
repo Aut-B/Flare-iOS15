@@ -38,10 +38,20 @@ final class InstagramStore: ObservableObject {
     @Published private(set) var autoRefreshSuppressed = false
     /// 手动从网页会话恢复时的结果提示（登录页显示）。
     @Published private(set) var sessionRecoveryNotice: String?
+    /// 风险闸：是否已确认「第三方客户端访问 IG 有封号风险」。
+    @Published private(set) var hasAcknowledgedRisk = false
+    /// 互动（点赞 / 评论 / 关注 / 发帖等写操作）默认关闭，需用户显式开启。
+    /// 第三方客户端访问 Instagram 有封号风险，默认只读以降低风险。
+    @Published private(set) var interactionsEnabled = false
+    /// 是否还有下一页。用于把「滚到底自动加载」改成手动按钮（降低请求频率）。
+    @Published private(set) var hasMore = false
 
     private let defaults = UserDefaults.standard
     private let cookieKey = "instagram.cookie"
     private let userKey = "instagram.username"
+    /// 风险闸 / 只读开关的持久化键。
+    private let riskAckKey = "instagram.risk.acknowledged"
+    private let interactionsKey = "instagram.interactions.enabled"
     /// 用户主动退出 / 强制隔离后置 true。只有它为空时才允许
     /// 从系统 cookie 仓库把旧会话捡回来，否则退出登录会被冷启动撤销。
     private let loggedOutKey = IGSession.loggedOutKey
@@ -94,6 +104,8 @@ final class InstagramStore: ObservableObject {
         let cookie = defaults.string(forKey: cookieKey) ?? ""
         isLoggedIn = !loggedOut && IGSession.hasUsableSession(cookie)
         userName = defaults.string(forKey: userKey) ?? ""
+        hasAcknowledgedRisk = defaults.bool(forKey: riskAckKey)
+        interactionsEnabled = defaults.bool(forKey: interactionsKey)
         pushCredentials()
         if !isLoggedIn {
             recoverFromWebKitIfNeeded()
@@ -133,6 +145,24 @@ final class InstagramStore: ObservableObject {
 
     var cookie: String {
         defaults.string(forKey: cookieKey) ?? ""
+    }
+
+    // MARK: - 风险闸 / 只读
+
+    /// 用户在风险闸上确认。`enableInteractions` 为真表示用户已知风险并主动开启写操作。
+    func acknowledgeRisk(enableInteractions: Bool) {
+        defaults.set(true, forKey: riskAckKey)
+        defaults.set(enableInteractions, forKey: interactionsKey)
+        DispatchQueue.main.async {
+            self.hasAcknowledgedRisk = true
+            self.interactionsEnabled = enableInteractions
+        }
+    }
+
+    /// 显式开关写操作（点赞 / 评论 / 关注 / 发帖）。默认关闭。
+    func setInteractionsEnabled(_ enabled: Bool) {
+        defaults.set(enabled, forKey: interactionsKey)
+        DispatchQueue.main.async { self.interactionsEnabled = enabled }
     }
 
     // MARK: - 登录态
@@ -249,6 +279,7 @@ final class InstagramStore: ObservableObject {
             self.nextCursor = nil
             self.loaded = false
             self.hasLoadedFeed = false
+            self.hasMore = false
             self.errorNeedsLogin = false
             self.autoRefreshSuppressed = false
             self.sessionRecoveryNotice = nil
@@ -430,6 +461,8 @@ final class InstagramStore: ObservableObject {
 
     private func setLiked(_ media: IGMedia, liked: Bool) async throws {
         let mediaId = InstagramService.mediaID(media.id)
+        // 默认只读：写操作（点赞 / 取消）在用户显式开启互动前一律不发请求。
+        guard interactionsEnabled else { throw IGError.readOnly }
         guard beginLike(mediaId) else { return }
         defer { endLike(mediaId) }
 
@@ -535,6 +568,7 @@ final class InstagramStore: ObservableObject {
                 self.nextCursor = result.next
                 self.loaded = true
                 self.hasLoadedFeed = true
+                self.hasMore = !(result.next ?? "").isEmpty
                 self.errorNeedsLogin = false
                 self.errorMessage = nil
                 self.lastLoadMoreCursor = nil
@@ -561,6 +595,7 @@ final class InstagramStore: ObservableObject {
                 let added = result.items.filter { !known.contains($0.id) }
                 self.feed.append(contentsOf: added)
                 self.nextCursor = result.next
+                self.hasMore = !(result.next ?? "").isEmpty
                 IGImageCache.shared.prefetch(added.prefix(4).compactMap(\.cover))
             }
         } catch {

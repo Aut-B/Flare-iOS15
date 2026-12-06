@@ -50,3 +50,19 @@
 1. IG 页「网页登录」按钮 → `CookieLoginView` 打开 `https://www.instagram.com/accounts/login/`（桌面 UA），登完自动抓 `sessionid` 回写 Store。
 2. 若本机 Safari/其它 WebView 已登好 IG → IG 页点「使用网页登录态」，只读系统 cookie 仓库恢复，不新开网页。
 3. KMP 账号库「添加账号」选中 Instagram 登录成功后，经 `InstagramSwiftBridge.adopt` 自动同步到原生页。
+
+## 6. I04：封号事故止损——风险闸 + 默认只读（Chief 批准落码，随下一批出包，不单独推 CI）
+
+背景：用户真实 IG 账号因用 Flare IG 被封（申诉中）。根因=第三方客户端高危请求特征（见上）。本批只做止损，不改请求特征本身。
+
+改动位置：
+- `InstagramModels.swift`：新增 `IGError.readOnly`（只读模式提示）。
+- `InstagramStore.swift`：新增 `hasAcknowledgedRisk` / `interactionsEnabled` / `hasMore` 三个 @Published；`acknowledgeRisk(enableInteractions:)`、`setInteractionsEnabled(_:)`；`setLiked` 顶部加 `guard interactionsEnabled else { throw .readOnly }`（点赞/取消默认不发）；refresh/loadMore 回填 `hasMore`；logout 清 `hasMore`。持久化键 `instagram.risk.acknowledged` / `instagram.interactions.enabled`，默认都是关闭（只读）。
+- `InstagramExtras.swift`：新增 `InstagramRiskGateView`（铺满内容区、不可忽略的风险提示 + 「只读浏览（推荐）」/「我已知风险，开启互动」二次确认）；`IGLikeButton.toggle` 未开启互动时只提示不发请求。
+- `InstagramFeedView.swift`：给根视图加 `.overlay` 风险闸（`isLoggedIn && !hasAcknowledgedRisk` 时显示）；工具栏菜单加「开启互动（有封号风险）/关闭互动（改只读）」+ 二次确认 alert；**首屏不再自动 refresh**（改手动「现在加载」/下拉/工具栏刷新）；**滚到底自动 loadMore 改手动「加载更多」**（保守降频）。
+- `InstagramPostView.swift`：评论发送 `sendComment` 加只读守卫；主页九宫格自动续页改手动「加载更多」（保守降频）。
+
+6S：全部纯文本/按钮，无重效果；请求频率下降（无首屏自动、无滚动自动续页）。
+
+未做（按 Chief 指示，仅评估不落码）：彻底改「内置网页版浏览（WKWebView 正常刷 instagram.com、不抽 cookie 裸打 /api/v1）」——更稳，但 6S 上 WKWebView 常驻浏览内存/发热代价高，需实测评估后再决定。
+

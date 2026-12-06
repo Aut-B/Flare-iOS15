@@ -341,6 +341,11 @@ struct InstagramPostView: View {
     private func sendComment() {
         let text = commentText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !sending else { return }
+        // 默认只读：未开启互动时不发评论请求（写操作最易触发封号）。
+        guard InstagramStore.shared.interactionsEnabled else {
+            IGToast.error("只读模式已关闭互动；在 Instagram 右上角菜单可开启（有封号风险）")
+            return
+        }
         sending = true
         Task {
             do {
@@ -482,16 +487,22 @@ struct InstagramProfileView: View {
                                         }
                                 }
                                 .buttonStyle(.plain)
-                                .onAppear {
-                                    guard item.id == media.last?.id else { return }
-                                    Task { await loadMore() }
-                                }
                             }
                         }
                         if isLoadingMore {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
+                        } else if let cursor = next, !cursor.isEmpty {
+                            // 保守降频：九宫格不再滚到底自动续页，改成手动「加载更多」。
+                            Button {
+                                Task { await loadMore() }
+                            } label: {
+                                Text("加载更多")
+                                    .font(.system(size: 13, weight: .semibold))
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, 14)
                         }
                     }
                     .padding(.bottom, 24)

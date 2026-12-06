@@ -153,6 +153,12 @@ struct IGError: LocalizedError {
         message: "Instagram 拒绝了这次操作（首页还能刷，说明登录没掉，多半是风控）。稍后再试，或点「网页版」在网页里操作。",
         needLogin: false
     )
+
+    /// 默认只读：第三方客户端访问 Instagram 有封号风险，写操作（点赞/评论）默认关闭。
+    static let readOnly = IGError(
+        message: "只读模式：为避免账号被 Instagram 封禁，已关闭点赞 / 评论。可在「Instagram」右上角菜单里开启互动（有封号风险）。",
+        needLogin: false
+    )
 }
 
 // MARK: - JSON 解析
