@@ -220,6 +220,36 @@ struct ScreenshotPostView: View {
     }
 }
 
+// MARK: - 正文（原文 + 自动翻译译文）
+
+/// 自动翻译是否真的显示了译文：与卡片/详情一致，只有 `translated` 且译文非空才算。
+private func screenshotShowsTranslation(_ post: UiTimelineV2.Post) -> Bool {
+    post.translationDisplayState == .translated && (post.content.translation?.isEmpty == false)
+}
+
+/// 截图正文：先画原文（有就画），再追加译文（自动翻译已生效时）。
+/// 截图始终保留原文并补上译文，保证「翻译也能一起存进截图」且不丢英文原文。
+private struct ScreenshotBodyTexts: View {
+    let post: UiTimelineV2.Post
+    let fontSize: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !post.content.original.isEmpty {
+                RichText(text: post.content.original)
+                    .font(.system(size: fontSize))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if screenshotShowsTranslation(post), let translation = post.content.translation {
+                RichText(text: translation)
+                    .font(.system(size: fontSize))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 // MARK: - 一条微博
 
 private struct ScreenshotPostBlock: View {
@@ -231,11 +261,7 @@ private struct ScreenshotPostBlock: View {
         if let post = StatusShareSheet.postOf(item) {
             VStack(alignment: .leading, spacing: 10) {
                 ScreenshotPostHeader(post: post, compact: depth > 0)
-                if !post.content.original.isEmpty {
-                    RichText(text: post.content.original)
-                        .font(.system(size: depth > 0 ? 14 : 15))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                ScreenshotBodyTexts(post: post, fontSize: depth > 0 ? 14 : 15)
                 ScreenshotMediaStack(images: Array(post.images), width: contentWidth)
                 if depth == 0 {
                     ForEach(0..<quotedPosts.count, id: \.self) { index in
@@ -460,11 +486,7 @@ private struct ScreenshotQuoteCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScreenshotPostHeader(post: post, compact: true)
-            if !post.content.original.isEmpty {
-                RichText(text: post.content.original)
-                    .font(.system(size: 14))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            ScreenshotBodyTexts(post: post, fontSize: 14)
             ScreenshotMediaStack(images: Array(post.images), width: contentWidth)
         }
         .padding(12)
@@ -491,10 +513,7 @@ private struct ScreenshotCommentRow: View {
                     Text(post.user?.name.innerText ?? "")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.secondary)
-                    if !post.content.original.isEmpty {
-                        RichText(text: post.content.original)
-                            .font(.system(size: 12))
-                    }
+                    ScreenshotBodyTexts(post: post, fontSize: 12)
                 }
                 Spacer(minLength: 0)
             }
