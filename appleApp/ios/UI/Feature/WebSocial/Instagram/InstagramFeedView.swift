@@ -31,6 +31,8 @@ struct InstagramFeedView: View {
     @State private var showWeb = false
     @State private var selected: IGMedia?
     @State private var profileTarget: IGProfileTarget?
+    /// 菜单里「开启互动」的二次确认。
+    @State private var showEnableInteractionsConfirm = false
 
     var body: some View {
         Group {
@@ -38,6 +40,12 @@ struct InstagramFeedView: View {
                 feed
             } else {
                 loginPrompt
+            }
+        }
+        .overlay {
+            // 风险闸：未确认风险时铺满内容区、不可忽略（纯文本 + 按钮，6S 无压力）。
+            if store.isLoggedIn, !store.hasAcknowledgedRisk {
+                InstagramRiskGateView(store: store)
             }
         }
         .navigationTitle("Instagram")
@@ -51,6 +59,19 @@ struct InstagramFeedView: View {
                             Task { await store.refresh() }
                         } label: {
                             Label("刷新", systemImage: "arrow.clockwise")
+                        }
+                        // 互动开关：默认只读，开启写操作需二次确认（有封号风险）。
+                        Button {
+                            if store.interactionsEnabled {
+                                store.setInteractionsEnabled(false)
+                            } else {
+                                showEnableInteractionsConfirm = true
+                            }
+                        } label: {
+                            Label(
+                                store.interactionsEnabled ? "关闭互动（改只读）" : "开启互动（有封号风险）",
+                                systemImage: store.interactionsEnabled ? "hand.raised.slash" : "hand.raised"
+                            )
                         }
                         Button {
                             showSearch = true
@@ -118,13 +139,15 @@ struct InstagramFeedView: View {
             }
             .navigationViewStyle(.stack)
         }
-        .onAppear {
-            // 用 `.onAppear` 而不是 `.task`：`.task` 只在视图身份首次出现时跑一次，
-            // 切到别的 tab 再切回 Instagram 时不会重跑。首次进入若被安全模式 /
-            // 断网挡掉、或加载失败过，切回 IG 时这里再补一次「受守卫的刷新」——
-            // loaded / refreshing / 未登录都会直接跳过，不会重复发请求，
-            // 也不会刷新已经加载好的列表。
-            Task { await store.refreshIfNeeded() }
+        // 首屏不再自动 refresh（保守降频，减少第三方请求特征）。用户手动「现在加载」/
+        // 下拉刷新 / 工具栏「刷新」时才拉；已加载过的列表在 Store 里保留，切回不重拉。
+        .alert("开启互动有封号风险", isPresented: $showEnableInteractionsConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("仍然开启", role: .destructive) {
+                store.setInteractionsEnabled(true)
+            }
+        } message: {
+            Text("点赞 / 评论 / 关注 / 发帖等写操作最容易被 Instagram 判定为异常并封号。确认开启？")
         }
     }
 
@@ -227,13 +250,16 @@ struct InstagramFeedView: View {
         if store.isLoadingMore {
             ProgressView()
                 .padding(.vertical, 16)
-        } else {
-            // 滚到底自动续页；没触发时也有个手动入口。
-            Color.clear
-                .frame(height: 1)
-                .onAppear {
-                    Task { await store.loadMore() }
-                }
+        } else if store.hasMore {
+            // 保守降频：不再「滚到底自动续页」，改成手动「加载更多」，减少请求频率。
+            Button {
+                Task { await store.loadMore() }
+            } label: {
+                Text("加载更多")
+                    .font(.system(size: 13, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 14)
         }
     }
 
