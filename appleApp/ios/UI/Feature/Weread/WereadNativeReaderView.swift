@@ -94,7 +94,6 @@ struct WereadNativeReaderView: View {
     /// 「主页」按钮：以全屏浮层盖一个原生 Home，阅读页不 dismiss、WebView
     /// 不销毁，关掉浮层直接回原书位置（用户 6S 实测切 root tab 会重载，改浮层）。
     @State private var showHomeOverlay = false
-    @State private var overlayChromeHidden = false
     /// 浮层 Home 里点发帖时，在这里 present 真正的 Compose 编辑页
     /// （在浮层内部，发完关掉回浮层 Home，不 dismiss 阅读浮层）。
     @State private var overlayComposeRoute: Route?
@@ -1641,61 +1640,44 @@ struct WereadNativeReaderView: View {
     /// （整条 body modifier 链过长会让 Swift 编译器超时）。
     @ViewBuilder
     private var homeOverlayView: some View {
-        // 「返回阅读」放**右上角**、导航栏编辑按钮左侧：左上角要留给
-        // Home 自带的「多账号切换」（navigationBarLeading 头像按钮），
-        // 之前放左上会盖住它、用户点不到多账号。
-        // 用 trailing 76 让胶囊右边缘与编辑按钮左边缘留约 30pt（6S compact
-        // 下右上只有一个编辑按钮，宽约 30pt + 16 边距），横向排开、热区不重叠。
-        ZStack(alignment: .topTrailing) {
-            Router { onNavigate in
-                Route.home.view(
-                    // 发帖类 route 拦截到浮层自己的 sheet：在浮层内真正
-                    // 打开 Compose 编辑页（能选账号/写内容/可见性/发出去）。
-                    onNavigate: { route in
-                        if Self.isComposeRoute(route) {
-                            overlayComposeRoute = route
-                        } else {
-                            onNavigate(route)
+        // 「返回阅读」胶囊挂进顶栏（navigationBarTrailing），交给导航栏布局系统对齐，
+        // 不再用绝对 offset 猜 Y（修用户 220 反馈「偏下/未与顶栏水平对齐」）。挂到顶栏
+        // chrome 层后：顶栏随 hidesBarsOnSwipe 上滑收起时，胶囊作为 toolbar item 一起
+        // 收起（修用户 220 反馈「不跟随顶栏收起、仍钉在正文上」），不再依赖 tabBar 广播。
+        Router { onNavigate in
+            Route.home.view(
+                onNavigate: { route in
+                    if Self.isComposeRoute(route) {
+                        overlayComposeRoute = route
+                    } else {
+                        onNavigate(route)
+                    }
+                },
+                goBack: { showHomeOverlay = false }
+            )
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showHomeOverlay = false
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "book.closed")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("阅读")
+                                .font(.system(size: 12, weight: .medium))
                         }
-                    },
-                    goBack: { showHomeOverlay = false }
-                )
-            }
-            // 顶部给「阅读」胶囊预留高度（≈胶囊 34 + 上边距 8），让第一帖正文从胶囊下方开始，
-            // 胶囊只悬在这条留白带里、不再压住第一条帖子的正文（用户图二红圈）。
-            .safeAreaInset(edge: .top, spacing: 0) {
-                Color.clear.frame(height: 42)
-            }
-            // 只用胶囊自身大小做热区，绝不铺满——铺满会把整屏变成
-            // 「点哪都退出阅读」的误触陷阱。
-            Button {
-                showHomeOverlay = false
-            } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "book.closed")
-                        .font(.system(size: 13, weight: .semibold))
-                    Text("阅读")
-                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                        .background(Capsule().fill(Color(.secondarySystemBackground)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("返回阅读")
                 }
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 10)
-                .frame(height: 34)
-                .background(Capsule().fill(Color(.secondarySystemBackground)))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("返回阅读")
-            // 顶栏被上滑隐藏时，这个胶囊一起收起、并停止命中，避免横亘在视频/正文上（用户截图 206f2844）。
-            .opacity(overlayChromeHidden ? 0 : 1)
-            .allowsHitTesting(!overlayChromeHidden)
-            .padding(.trailing, 76)
-            .padding(.top, 8)
         }
         .sheet(item: $overlayComposeRoute) { route in
             overlayComposeView(route)
-        }
-        .onReceive(NotificationCenter.default.publisher(for: ScrollChromeHider.visibilityChanged)) { note in
-            let hidden = (note.userInfo?["hidden"] as? Bool) ?? false
-            if overlayChromeHidden != hidden { overlayChromeHidden = hidden }
         }
     }
 
