@@ -136,6 +136,10 @@ final class SwiftInAppNotification: InAppNotification {
 
     /// 把发帖失败的底层异常原文翻译成用户能懂的文案；原始错误仍完整写进诊断（.compose 段）。
     private static func friendlyComposeError(_ raw: String) -> String {
+        // 已经是 App 侧生成的中文原因（如 Misskey 上传预校验/上传失败），直接透传/轻度改写，别再被下面的通用规则吞掉。
+        if raw.contains("图片过大") { return raw }
+        if raw.contains("图片上传失败") { return "图片上传失败，可尝试删掉图片只发文字后重试" }
+        if raw.contains("未返回 fileId") { return "图片上传失败（服务端未返回文件ID）" }
         let m = raw.lowercased()
         if m.contains("nsurlerrordomain") || m.contains("-1200") || m.contains("-1001")
             || m.contains("-1009") || m.contains("-1005") || m.contains("secure connection")
@@ -143,6 +147,8 @@ final class SwiftInAppNotification: InAppNotification {
             || m.contains("网络连接") || m.contains("代理") {
             return "网络/代理连接被中断，可尝试关闭代理后重试"
         }
+        if m.contains("413") { return "图片过大被服务器拒绝，请换小图或在实例允许范围内重试" }
+        if m.contains("403") { return "没有上传权限（可能登录 token 缺 write:drive），请重新登录该账号" }
         if m.contains("401") || m.contains("unauthorized") || m.contains("invalid token")
             || m.contains("authentication") || m.contains("token expired") {
             return "登录态可能失效，请重新登录该账号"

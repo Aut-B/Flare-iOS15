@@ -89,9 +89,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private val MEDIA_COMPRESSION =
     ComposeConfig.Media.Compression(
-        maxSizeBytes = 200L * 1024 * 1024,
-        maxWidth = 8192,
-        maxHeight = 8192,
+        // 6S/15PM 高像素照片按原尺寸几乎不压会很大，易被 Misskey 实例的上传大小上限拒（413）；对齐 Mastodon 收紧到 16MB / 2880px。
+        maxSizeBytes = 16L * 1024 * 1024,
+        maxWidth = 2880,
+        maxHeight = 2880,
     )
 
 @OptIn(ExperimentalPagingApi::class)
@@ -484,21 +485,40 @@ internal class MisskeyDataSource(
                     it as? ComposeStatus.Reply
                 }?.statusKey
                 ?.id
+        val maxUploadBytes = 16L * 1024 * 1024
         val mediaIds =
             data.medias
                 .mapIndexed { index, (item, altText) ->
                     val upload = item.uploadMedia().compressImage(imageCompressor, MEDIA_COMPRESSION)
-                    upload.validate("Misskey")
-                    service
-                        .upload(
-                            upload,
-                            sensitive = data.sensitive,
-                            comment = altText,
-                        ).also {
-                            progress()
-                        }
+                    // 客户端预校验：压缩后仍超上限就直接给明确原因，别把超大图丢给实例被 413 拒后只报"发送失败"。
+                    if (upload.size > maxUploadBytes) {
+                        throw IllegalStateException(
+                            "图片过大（${upload.size / (1024 * 1024)}MB，超过上限 ${maxUploadBytes / (1024 * 1024)}MB），已尝试压缩仍超限，请换小图",
+                        )
+                    }
+                    upload.validate("Misskey", maxBytes = maxUploadBytes)
+                    try {
+                        service
+                            .upload(
+                                upload,
+                                sensitive = data.sensitive,
+                                comment = altText,
+                            ).also {
+                                progress()
+                            }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        // 把上传这步的关键信息带进异常，供 .compose 诊断/提示定位：endpoint + 文件 + 格式 + 字节 + 原始原因(含 HTTP 状态码)。
+                        throw IllegalStateException(
+                            "Misskey 图片上传失败 endpoint=/api/drive/files/create 文件=${upload.name} 格式=${upload.mimeType} 字节=${upload.size} 原因=${e.message}",
+                            e,
+                        )
+                    }
                 }.map {
-                    checkNotNull(it?.id) { "Misskey media upload did not return an ID" }
+                    checkNotNull(it?.id) {
+                        "Misskey 图片上传未返回 fileId（endpoint=/api/drive/files/create）"
+                    }
                 }
         service.notesCreate(
             NotesCreateRequest(
