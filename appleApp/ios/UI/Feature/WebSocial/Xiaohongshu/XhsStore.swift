@@ -845,7 +845,9 @@ final class XhsStore: ObservableObject {
                 noteId: noteId,
                 xsecToken: token,
                 cursor: cursor,
-                xsecSource: source
+                xsecSource: source,
+                // 多来源探测每个来源只打一次，靠来源数量兜底，不再「每源 ×2 重试」。
+                attempts: 1
             )
             return CommentPageOutcome(
                 source: source,
@@ -989,28 +991,20 @@ final class XhsStore: ObservableObject {
     }
 
     func comments(note: XhsNote, cursor: String?) async throws -> (items: [XhsComment], next: String?) {
-        var token = note.xsecToken
-        var lastError: Error?
-
-        // 从笔记页进评论区时网页用的是 `pc_note`；首页卡片进详情则可能是
-        // `pc_feed`。先把笔记自己带的来源排在最前 —— 从用户主页 / 搜索点进来的
-        // token 是 `pc_user` / `pc_search` 发的，只试这两个固定来源永远对不上。
+        // 请求放大治理：以前每次开评论都铺 5 个来源 × 每个 2 次重试，全失败后
+        // 再拿 5 个来源打一轮详情刷新（最坏十几二十个请求）。在已被限流的号上
+        // 这等于持续加压，越刷越死。现在只试「笔记自带来源 + pc_note」两个，
+        // 命中业务/风控拒绝就退避、只做一次受控刷新 + 一次重试，绝不 fan-out。
         var sources: [String] = []
-        for candidate in [note.xsecSource, "pc_note", "pc_feed", "pc_user", "pc_search"] where !candidate.isEmpty {
+        for candidate in [note.xsecSource, "pc_feed", "pc_note"] where !candidate.isEmpty {
             if !sources.contains(candidate) { sources.append(candidate) }
         }
+        if sources.isEmpty { sources = ["pc_feed"] }
 
-        // 换到新 token 后写回列表：否则下次进评论区又拿旧 token 连试两次，
-        // 用户看到的就是「每次都要等半天才出评论」。来源一起写回 ——
-        // 不记的话每次都要把 pc_note / pc_feed / 自身来源全试一遍。
-        //
-        // 不能拿 `value != note.xsecToken` 当唯一条件：token 可能没变，
-        // 但来源是这次才试出来的，那也要记下来。
-        //
-        // 定义必须排在第一次调用之前：Swift 的局部函数不做提升。
+        // 换到新 token/来源后写回列表：下次进评论区直接复用，不再重新枚举。
+        // 不能拿 `value != note.xsecToken` 当唯一条件：token 可能没变，但来源
+        // 是这次才试出来的，那也要记下来。定义必须排在第一次调用之前。
         func remember(_ value: String, source: String? = nil) {
-            // token 可能本来就是空的（公开笔记），但来源仍然值得记下来：
-            // 不记的话下次从同一个入口进来还要把 pc_note / pc_feed 全试一遍。
             let tokenChanged = !value.isEmpty && value != note.xsecToken
             let sourceChanged = source.map { !$0.isEmpty && $0 != note.xsecSource } ?? false
             guard tokenChanged || sourceChanged else { return }
@@ -1027,74 +1021,69 @@ final class XhsStore: ObservableObject {
         let first = await raceCommentSources(
             sources,
             noteId: note.id,
-            token: token,
+            token: note.xsecToken,
             cursor: cursor
         )
         if let loginError = first.loginError { throw loginError }
         if let page = first.page {
-            // 第一轮就成功也要记来源：从用户主页进来的笔记，第一次是靠
-            // 枚举试出来的，不记下来下次还要再枚举一遍。
-            remember(token, source: first.source)
+            remember(note.xsecToken, source: first.source)
             return page
         }
-        lastError = first.error
+        let firstError = first.error
+        let hardReject = firstError.map { XhsRejection.isRateOrUnavailable($0.message) } ?? false
 
-        // 卡片上的 xsec_token 会过期。过期后服务端一律回「当前笔记暂时无法浏览」，
-        // 这时用详情接口换一个新 token。详情接口本身也要选对来源。
-        if let freshResult = await raceFreshDetail(
-            noteId: note.id,
-            candidates: sources.map { (token, $0) }
-        ) {
-            let source = freshResult.source
-            let fresh = freshResult.note
-
-            let refreshedToken = fresh.xsecToken
-            let sourceChanged = !fresh.xsecSource.isEmpty && fresh.xsecSource != source
-            let tokenChanged =
-                refreshedToken.isEmpty ? !token.isEmpty : refreshedToken != token
-            // 详情成功但没给新 token 是常见的（公开笔记本来就没有 token）。
-            // 以前这里用 `!fresh.xsecToken.isEmpty` 把这种成功结果直接丢掉，
-            // 评论区永远停在第一轮的错误上。只要 token 或来源有变化，就用
-            // 刷新后的组合再试一次；两样都没变就说明没有新组合可试了。
-            if tokenChanged || sourceChanged {
-                var retryTokens: [String] = []
-                if refreshedToken.isEmpty {
-                    // 旧 token 已经在第一轮把所有来源都试过了；只有详情回了
-                    // 不同来源时，旧 token + 新来源才是没试过的组合。
-                    if !token.isEmpty, sourceChanged { retryTokens.append(token) }
-                    // 详情说这条笔记可见，评论区却拒了旧 token：公开笔记用空
-                    // token 再试一次，和详情页的兜底保持一致。
-                    retryTokens.append("")
-                } else {
-                    token = refreshedToken
-                    retryTokens.append(token)
-                }
-
-                // 详情接口回的 token 自带来源：先按它自己的来，再退到本次请求
-                // 的来源。一次刷新只试这两个，不把五个来源再铺一遍。
-                var retries: [String] = []
-                for candidate in [fresh.xsecSource, source] where !candidate.isEmpty {
-                    if !retries.contains(candidate) { retries.append(candidate) }
-                }
-                for retryToken in retryTokens {
-                    for retrySource in retries {
-                        let retry = await raceCommentSources(
-                            [retrySource],
-                            noteId: note.id,
-                            token: retryToken,
-                            cursor: cursor
-                        )
-                        if let loginError = retry.loginError { throw loginError }
-                        if let page = retry.page {
-                            remember(retryToken, source: retry.source ?? retrySource)
-                            return page
-                        }
-                        if let error = retry.error { lastError = error }
-                    }
-                }
+        // 瞬时错误（签名页还没就绪 / 网络抖动）：短退避后原样再试一轮，
+        // 不进详情刷新（签名没起来刷新也救不了）。仍失败就如实抛。
+        if let error = firstError, !hardReject, !error.needLogin {
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            let retry = await raceCommentSources(
+                sources,
+                noteId: note.id,
+                token: note.xsecToken,
+                cursor: cursor
+            )
+            if let loginError = retry.loginError { throw loginError }
+            if let page = retry.page {
+                remember(note.xsecToken, source: retry.source)
+                return page
             }
-            // 详情已经成功，这次重试就是拿它给的组合；再换来源刷详情只会
-            // 多等 10 秒（最坏 5 次），不会有新的 token。
+            throw retry.error ?? error
+        }
+
+        // 业务/风控拒绝：先退避（避免每次点开都连着加压），再做一次受控刷新。
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        // 受控刷新候选：笔记自带 (token, source) + 空 token + pc_note。
+        // 空 token 是新补的 —— 公开笔记靠它重新签发；以前只带旧 token，
+        // token 一废就没有新组合可试了（对应 Chief 的第 ② 项）。
+        var detailCandidates: [(token: String, source: String)] = [(note.xsecToken, note.xsecSource)]
+        if !note.xsecToken.isEmpty { detailCandidates.append(("", "pc_note")) }
+        var seen = Set<String>()
+        detailCandidates = detailCandidates.filter {
+            seen.insert("\($0.token)|\($0.source)").inserted
+        }
+
+        var lastError: Error? = firstError
+        if let freshResult = await raceFreshDetail(noteId: note.id, candidates: detailCandidates) {
+            let fresh = freshResult.note
+            let newToken = fresh.xsecToken
+            let newSource = fresh.xsecSource.isEmpty ? freshResult.source : fresh.xsecSource
+            let tokenChanged = newToken != note.xsecToken
+            let sourceUntried = !sources.contains(newSource)
+            // 只有详情回了没试过的组合才值得再打一次；否则到此为止，不再加压。
+            if tokenChanged || sourceUntried {
+                let retry = await raceCommentSources(
+                    [newSource],
+                    noteId: note.id,
+                    token: newToken,
+                    cursor: cursor
+                )
+                if let loginError = retry.loginError { throw loginError }
+                if let page = retry.page {
+                    remember(newToken, source: newSource)
+                    return page
+                }
+                if let error = retry.error { lastError = error }
+            }
         }
 
         if let error = lastError { throw error }

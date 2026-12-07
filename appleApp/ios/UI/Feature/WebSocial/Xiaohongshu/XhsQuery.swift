@@ -189,3 +189,29 @@ nonisolated enum XhsFingerprint {
         return (out, true)
     }
 }
+
+/// 把服务端「这类请求现在不放行」的错误归类出来。
+///
+/// 小红书的拒绝有两类，处理方式不同：
+/// - **业务/风控拒绝**（本类型）：笔记不可见、xsec_token 失效、code -1、461 风控。
+///   这类换再多来源加压也没用，只会把自己刷得更死 —— 只能退避，或换一次 token。
+/// - **瞬时错误**：签名页还没就绪、网络抖动。这类等一下就好的，可以短退避后重试。
+///
+/// 以前不分这两类，一失败就拿 5 个来源 × 2 次重试 + 再 5 个来源刷详情，
+/// 在已被限流的号上等于持续加压。这里把判据抽成纯逻辑，供 `XhsStore` 和
+/// `LogicTests` 共用（只用 Foundation，不依赖 UIKit/WebKit）。
+nonisolated enum XhsRejection {
+    /// 命中即视为「服务端拒绝、别再 fan-out 加压」。
+    static func isRateOrUnavailable(_ message: String) -> Bool {
+        let keys = [
+            "笔记现在打不开",
+            "暂时无法浏览",
+            "笔记不存在",
+            "笔记已删除或不可见",
+            "风控",
+            "人机验证",
+            "code -1",
+        ]
+        return keys.contains { message.contains($0) }
+    }
+}

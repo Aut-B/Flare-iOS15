@@ -96,7 +96,7 @@ struct XhsNoteView: View {
                         .padding(.top, 10)
                 }
 
-                if detailFailed {
+                if detailFailed || commentsError != nil {
                     Button {
                         openWebNote()
                     } label: {
@@ -119,6 +119,14 @@ struct XhsNoteView: View {
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
                 Button("关闭") { dismiss() }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    openWebNote()
+                } label: {
+                    Image(systemName: "safari")
+                }
+                .accessibilityLabel("网页版打开这条笔记")
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {

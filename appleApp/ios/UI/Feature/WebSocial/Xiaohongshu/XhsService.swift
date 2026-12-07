@@ -144,10 +144,12 @@ final class XhsService {
         noteId: String,
         xsecToken: String,
         cursor: String?,
-        xsecSource: String = "pc_feed"
+        xsecSource: String = "pc_feed",
+        attempts: Int = 2
     ) async throws -> (items: [XhsComment], next: String?) {
         // 评论是用户点了就要看的，但 5 秒对 6s 上的签名页太短：页面还在
-        // 初始化时会连续失败。给到 10 秒、两次尝试，仍然比默认 12 秒短。
+        // 初始化时会连续失败。给到 10 秒；attempts 由调用方决定 —— 多来源
+        // 探测时每个来源只打一次（`attempts: 1`），避免「5 来源 × 2 重试」放大。
         let json = try await get(
             "/api/sns/web/v2/comment/page",
             query: Self.commentQuery(
@@ -157,7 +159,7 @@ final class XhsService {
                 xsecSource: xsecSource
             ),
             timeout: 10,
-            attempts: 2
+            attempts: attempts
         )
         let data = XhsJSON.object(json["data"]) ?? [:]
         let items = XhsJSON.array(data["comments"]).compactMap { XhsJSON.comment($0) }
