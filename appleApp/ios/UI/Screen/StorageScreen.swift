@@ -248,20 +248,28 @@ struct StorageScreen: View {
                         Image(fontAwesome: .fileImport)
                     }
                 }
-                .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json]) { result in
+                .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.json, .data]) { result in
                     switch result {
                     case .success(let url):
-                        guard url.startAccessingSecurityScopedResource() else { return }
-                        defer { url.stopAccessingSecurityScopedResource() }
-                        
-                        do {
-                            let data = try Data(contentsOf: url)
-                            if let json = String(data: data, encoding: .utf8) {
+                        guard url.startAccessingSecurityScopedResource() else {
+                            Drops.show(.init(stringLiteral: .init(localized: "import_error")))
+                            return
+                        }
+                        Task { @MainActor in
+                            defer { url.stopAccessingSecurityScopedResource() }
+                            do {
+                                let data = try await readImportData(from: url)
+                                // 严格校验：必须是合法 JSON（UTF-8 文本 + 可解析），否则明确提示，不静默失败、不崩。
+                                guard let json = String(data: data, encoding: .utf8),
+                                      (try? JSONSerialization.jsonObject(with: data)) != nil else {
+                                    Drops.show(.init(stringLiteral: "不是有效的 Flare 导出文件（请选择 Flare 导出的 .json 文件）"))
+                                    return
+                                }
                                 pendingImportJson = json
                                 showImportConfirmation = true
+                            } catch {
+                                Drops.show(.init(stringLiteral: .init(localized: "import_error")))
                             }
-                        } catch {
-                            Drops.show(.init(stringLiteral: .init(localized: "import_error")))
                         }
                     case .failure:
                         Drops.show(.init(stringLiteral: .init(localized: "import_error")))
@@ -331,4 +339,23 @@ struct JSONFile: FileDocument {
         let data = Data(text.utf8)
         return FileWrapper(regularFileWithContents: data)
     }
+}
+
+/// 读取导入文件：若是 iCloud 未下载的占位文件，先触发下载并等待就绪（最多约 15s），
+/// 避免读到空数据；读不到则抛错，由调用方转成「导入失败」提示。
+/// 放宽 allowedContentTypes 到 [.json, .data] 后，public.data / 无后缀文件也能选中，
+/// 但要经这里读到真实字节再校验是否为合法 JSON。
+private func readImportData(from url: URL) async throws -> Data {
+    let fm = FileManager.default
+    if let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]),
+       values.isUbiquitousItem == true,
+       values.ubiquitousItemDownloadingStatus != .current {
+        try? fm.startDownloadingUbiquitousItem(at: url)
+        for _ in 0..<60 {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+            let status = try? url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey]).ubiquitousItemDownloadingStatus
+            if status == .current { break }
+        }
+    }
+    return try Data(contentsOf: url)
 }
