@@ -215,20 +215,27 @@ class MediaItem: Equatable, Identifiable {
         // iOS 15 回退：CoreTransferable / Transferable 是 iOS 16+ 专属，
         // PhotosPickerItem 亦不可用，统一走 BackportPhotosPickerItem.loadFile。
         item.loadFile { result in
+            // 必须在 loadFileRepresentation 回调「内」同步复制：系统给的临时 URL 只在
+            // 该回调期间有效，回到主线程再复制时文件已被系统清理（正是「文件不存在」的由来）。
+            // 对齐已验证正确的 ComposeImageInput.loadImage（回调内立即 copy）。
+            let outcome: Result<ComposeMediaFile, Error>
+            do {
+                guard let url = try result.get() else {
+                    throw CocoaError(.fileReadUnknown)
+                }
+                outcome = .success(try ComposeMediaFile(copying: url))
+            } catch {
+                outcome = .failure(error)
+            }
             DispatchQueue.main.async {
-                do {
-                    guard let url = try result.get() else {
-                        self.loadError = "Unable to load this media file"
-                        return
-                    }
-                    // 临时文件仅在该回调内有效，必须同步复制。
-                    let file = try ComposeMediaFile(copying: url)
+                switch outcome {
+                case .success(let file):
                     self.file = file
                     self.fileName = file.url.lastPathComponent
                     if self.type == .image {
                         self.image = UIImage(contentsOfFile: file.url.path)
                     }
-                } catch {
+                case .failure(let error):
                     self.loadError = error.localizedDescription
                 }
             }

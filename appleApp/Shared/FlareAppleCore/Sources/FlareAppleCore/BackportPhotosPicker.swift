@@ -30,7 +30,17 @@ public final class BackportPhotosPickerItem: Hashable {
     /// 以文件副本的形式交付原始数据，保留 GIF / 视频的原有编码。
     /// 回调里的 URL 仅在该回调执行期间有效，需要立即复制。
     public func loadFile(completion: @escaping (Result<URL?, Error>) -> Void) {
-        let typeIdentifier = provider.registeredTypeIdentifiers.first ?? UTType.data.identifier
+        // 只取静态图片（优先）或视频；跳过实况照片的 bundle / pairedVideo（.pvt）分量，
+        // 否则会把「视频那半」当成要上传的文件，导致「文件不存在」。对齐 ComposeImageInput.loadImage 的取法。
+        let identifiers = provider.registeredTypeIdentifiers
+        let nonLive = identifiers.filter { !($0.contains("live-photo") || $0.contains("livephoto")) }
+        let types = nonLive.compactMap { UTType($0) }
+        let imageType = types.first { $0.conforms(to: .image) }
+        let movieType = types.first { $0.conforms(to: .movie) }
+        let typeIdentifier =
+            (imageType ?? movieType)?.identifier
+            ?? nonLive.first
+            ?? UTType.image.identifier
         provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
             if let error {
                 completion(.failure(error))

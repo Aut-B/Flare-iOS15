@@ -331,7 +331,8 @@ struct ComposeScreen: View {
                     mediaViewModel.update()
                 }),
                 maxSelectionCount: mediaViewModel.maxSize,
-                matching: .any(of: [.images, .videos, .livePhotos])
+                // 去掉 .livePhotos：让实况照片退化成传那张静态图，避免选中「实况视频分量」(.pvt)。
+                matching: .any(of: [.images, .videos])
             ) {
                 Image(fontAwesome: .image)
             }
