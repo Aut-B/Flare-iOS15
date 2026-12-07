@@ -49,14 +49,23 @@ final class SwiftInAppNotification: InAppNotification {
                 // 否则用户只看到「发送失败」，无法判断是客户端还是账号被限流。
                 let detail = throwable.message?.trimmingCharacters(in: .whitespacesAndNewlines)
                 let gap = WeiboWriteTiming.shared.mark()
+                let kind = String(describing: type(of: throwable))
+                let raw = detail ?? "(无信息)"
                 FlareDiagnostics.shared.record(
                     .weibo, "ERR",
-                    "写操作失败 · \(gap) · 原因: \(detail ?? "(无信息)")"
+                    "写操作失败 · \(gap) · 原因: \(raw)"
+                )
+                // 发帖（含 Mastodon / Misskey / X）单独记一条：带异常类名 + 原文。
+                // 原文里通常就含 endpoint / HTTP 状态码 / NSURLError 码（如 -1200 / -1001），
+                // 用它定位"发不出去"到底落在：网络/代理、token 失效、还是接口/附件被拒。
+                FlareDiagnostics.shared.record(
+                    .compose, "ERR",
+                    "发帖失败 · \(gap) · 异常类=\(kind) · 原文: \(raw)"
                 )
                 Drops.show(
                     .init(
                         title: .init(localized: "notification_compose_error"),
-                        subtitle: (detail?.isEmpty == false) ? detail : nil,
+                        subtitle: (detail?.isEmpty == false) ? Self.friendlyComposeError(raw) : nil,
                         subtitleNumberOfLines: 3,
                         icon: UIImage(fontAwesome: .circleExclamation),
                         duration: .seconds(5)
@@ -108,6 +117,7 @@ final class SwiftInAppNotification: InAppNotification {
             case .compose:
                 let gap = WeiboWriteTiming.shared.mark()
                 FlareDiagnostics.shared.record(.weibo, "RES", "写操作成功 · \(gap)")
+                FlareDiagnostics.shared.record(.compose, "RES", "发帖成功 · \(gap)")
                 Drops.show(
                     .init(
                         title: .init(localized: "notification_compose_success"),
@@ -122,5 +132,25 @@ final class SwiftInAppNotification: InAppNotification {
                 break
             }
         }
+    }
+
+    /// 把发帖失败的底层异常原文翻译成用户能懂的文案；原始错误仍完整写进诊断（.compose 段）。
+    private static func friendlyComposeError(_ raw: String) -> String {
+        let m = raw.lowercased()
+        if m.contains("nsurlerrordomain") || m.contains("-1200") || m.contains("-1001")
+            || m.contains("-1009") || m.contains("-1005") || m.contains("secure connection")
+            || m.contains("tls") || m.contains("timed out") || m.contains("network connection")
+            || m.contains("网络连接") || m.contains("代理") {
+            return "网络/代理连接被中断，可尝试关闭代理后重试"
+        }
+        if m.contains("401") || m.contains("unauthorized") || m.contains("invalid token")
+            || m.contains("authentication") || m.contains("token expired") {
+            return "登录态可能失效，请重新登录该账号"
+        }
+        if m.contains("422") || m.contains("413") || m.contains("media") || m.contains("upload")
+            || m.contains("file") {
+            return "内容或附件被服务端拒绝（可能是图片上传失败）"
+        }
+        return "发送失败，请重试（详细原因见诊断）"
     }
 }

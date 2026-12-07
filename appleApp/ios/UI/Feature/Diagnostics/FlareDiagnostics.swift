@@ -27,6 +27,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         case xhs = "小红书"
         case instagram = "Instagram"
         case weibo = "微博转发"
+        case compose = "发帖(Mastodon/Misskey/X)"
         case pip = "画中画/系统"
 
         var fileName: String {
@@ -35,6 +36,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             case .xhs: return "xhs.txt"
             case .instagram: return "instagram.txt"
             case .weibo: return "weibo.txt"
+            case .compose: return "compose.txt"
             case .pip: return "pip-system.txt"
             }
         }
@@ -45,6 +47,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             case .xhs: return "取图 / 视频 / 评论 / 主页"
             case .instagram: return "登录态 / 请求状态码与错误码"
             case .weibo: return "转发请求次数 / 服务端原文"
+            case .compose: return "endpoint / HTTP状态码 / 异常类名 / 是否到网络层 / 媒体"
             case .pip: return "画中画并存 / 音频会话 / 进程与存储"
             }
         }
@@ -402,7 +405,7 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
         lines.append("设备: \(env.deviceModel) / iOS \(env.systemVersion)")
         lines.append("脱敏: cookie / token / 会话 id 一律替换为 <redacted>，不输出明文。")
         lines.append("存储: 导出文件不含成功响应体，只保留方法 / 路径 / 状态码 / 字节数 / 错误原因；笔记正文不落盘。")
-        lines.append("覆盖: 微信读书·小红书·Instagram·微博转发·画中画/系统。")
+        lines.append("覆盖: 微信读书·小红书·Instagram·微博转发·发帖(Mastodon/Misskey/X)·画中画/系统。")
         lines.append("上次启动崩溃现场: " + (launchCrashFileText().isEmpty
             ? "无（未崩，或崩在 install() 之前 / dyld / 被 kill）"
             : "有 · 完整栈在 zip 的 launch.txt，可直接贴回来定位"))
