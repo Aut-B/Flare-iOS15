@@ -9,6 +9,7 @@ import dev.dimension.flare.data.network.misskey.api.AccountApi
 import dev.dimension.flare.data.network.misskey.api.AntennasApi
 import dev.dimension.flare.data.network.misskey.api.ChannelsApi
 import dev.dimension.flare.data.network.misskey.api.DriveApi
+import dev.dimension.flare.data.network.misskey.api.FederationApi
 import dev.dimension.flare.data.network.misskey.api.FollowingApi
 import dev.dimension.flare.data.network.misskey.api.HashtagsApi
 import dev.dimension.flare.data.network.misskey.api.ListsApi
@@ -20,6 +21,7 @@ import dev.dimension.flare.data.network.misskey.api.createAccountApi
 import dev.dimension.flare.data.network.misskey.api.createAntennasApi
 import dev.dimension.flare.data.network.misskey.api.createChannelsApi
 import dev.dimension.flare.data.network.misskey.api.createDriveApi
+import dev.dimension.flare.data.network.misskey.api.createFederationApi
 import dev.dimension.flare.data.network.misskey.api.createFollowingApi
 import dev.dimension.flare.data.network.misskey.api.createHashtagsApi
 import dev.dimension.flare.data.network.misskey.api.createListsApi
@@ -97,6 +99,7 @@ internal class MisskeyService(
     DriveApi by config(baseUrl, accountKey, accessTokenFlow).createDriveApi(),
     ReactionsApi by config(baseUrl, accountKey, accessTokenFlow).createReactionsApi(),
     FollowingApi by config(baseUrl, accountKey, accessTokenFlow).createFollowingApi(),
+    FederationApi by config(baseUrl, accountKey, accessTokenFlow).createFederationApi(),
     HashtagsApi by config(baseUrl, accountKey, accessTokenFlow).createHashtagsApi(),
     ListsApi by config(baseUrl, accountKey, accessTokenFlow).createListsApi(),
     AntennasApi by config(baseUrl, accountKey, accessTokenFlow).createAntennasApi(),

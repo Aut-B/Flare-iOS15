@@ -60,7 +60,7 @@ public object StatusManageActions {
         scope.launch {
             val accounts =
                 try {
-                    accountRepository.allAccounts.first().filter { it.platformId == "Mastodon" }
+                    accountRepository.allAccounts.first().filter { it.platformId == "Mastodon" || it.platformId == "Misskey" }
                 } catch (cancellation: CancellationException) {
                     throw cancellation
                 } catch (throwable: Throwable) {

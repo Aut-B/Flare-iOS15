@@ -110,7 +110,8 @@ internal class MisskeyDataSource(
     TimelineTabConfigurationDataSource,
     ReactionDataSource,
     RelationDataSource,
-    PostEventHandler.Handler {
+    PostEventHandler.Handler,
+    dev.dimension.flare.data.datasource.microblog.ReblogByUrlCapable {
     private val imageCompressor: ImageCompressor by koinInject()
     private val service by lazy {
         dev.dimension.flare.data.network.misskey.MisskeyService(
@@ -118,6 +119,22 @@ internal class MisskeyDataSource(
             accountKey = accountKey,
             accessTokenFlow = credentialFlow.map { it.accessToken },
         )
+    }
+
+    override suspend fun reblogByUrl(
+        url: String,
+        reblogged: Boolean,
+    ) {
+        val shown =
+            service.apShow(
+                dev.dimension.flare.data.network.misskey.api.model.ApGetRequest(uri = url),
+            )
+        val noteId = shown.`object`.id
+        if (reblogged) {
+            // Misskey 没有“反 renote”接口，取消需删掉你自己那条 renote（要扫自己 notes 定位），本批先明确不支持。
+            throw IllegalStateException("Misskey 暂不支持在此取消转发（需定位你自己那条 renote）")
+        }
+        service.notesCreate(NotesCreateRequest(renoteId = noteId))
     }
 
     private val textLimitMutex = Mutex()
