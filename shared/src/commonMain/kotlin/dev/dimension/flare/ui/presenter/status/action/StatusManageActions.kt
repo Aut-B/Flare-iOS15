@@ -51,6 +51,44 @@ public object StatusManageActions {
     }
 
     /**
+     * 列出可用于「按链接转发/取消转发」的已登录账号（当前只有毛象实现了该能力）。
+     * 供「转发可选账号」弹层列表用。
+     */
+    public fun reblogableAccounts(
+        onResult: (List<dev.dimension.flare.ui.model.UiAccount>) -> Unit,
+    ) {
+        scope.launch {
+            val accounts =
+                try {
+                    accountRepository.allAccounts.first().filter { it.platformId == "Mastodon" }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (throwable: Throwable) {
+                    emptyList()
+                }
+            withContext(Dispatchers.Main) { onResult(accounts) }
+        }
+    }
+
+    /**
+     * 用指定账号按**帖子链接**转发/取消转发：内部由该账号的实例 `search(resolve=true)` 取本地 id，再用该账号 token reblog/unreblog。
+     * 只有实现 [dev.dimension.flare.data.datasource.microblog.ReblogByUrlCapable] 的平台（毛象）可用，其余给明确失败原因。
+     */
+    public fun reblogAs(
+        accountType: AccountType,
+        url: String,
+        reblogged: Boolean,
+        onResult: (String?) -> Unit,
+    ) {
+        perform(accountType, onResult) { source ->
+            val capable =
+                source as? dev.dimension.flare.data.datasource.microblog.ReblogByUrlCapable
+                    ?: throw UnsupportedOperationException("该账号不支持按链接转发")
+            capable.reblogByUrl(url, reblogged)
+        }
+    }
+
+    /**
      * 读回帖子可编辑的纯文本正文，用来预填编辑框。
      *
      * 回调第一个参数是正文，第二个是失败原因；两者必有且只有一个非空。

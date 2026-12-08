@@ -95,7 +95,8 @@ internal open class MastodonDataSource(
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     RelationDataSource,
-    PostEventHandler.Handler {
+    PostEventHandler.Handler,
+    dev.dimension.flare.data.datasource.microblog.ReblogByUrlCapable {
     private val imageCompressor: ImageCompressor by koinInject()
     private val service by lazy {
         MastodonService(
@@ -390,7 +391,7 @@ internal open class MastodonDataSource(
      * 跨账号「按链接转发」：先用**目标账号的实例**对帖子 URL 做 `search(resolve=true)` 拿到本实例的本地 id，
      * 再用**目标账号自己的 token** 调 reblog/unreblog。用于「转发可选账号」——不同服务器上同一帖 id 不同，必须在目标实例解析后才能真发。
      */
-    suspend fun reblogByUrl(
+    override suspend fun reblogByUrl(
         url: String,
         reblogged: Boolean,
     ) {
