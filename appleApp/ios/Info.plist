@@ -57,6 +57,8 @@
 	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Flare requesting the ability to add to the photo library</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于在你发帖选择照片时读取你选中的那张照片用于上传，不会读取或上传整本相册</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

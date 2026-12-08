@@ -1,5 +1,6 @@
 // iOS 15 回退：SwiftUI 的 PhotosPicker 是 iOS 16+，这里用 iOS 14 就有的
 // PHPickerViewController（PhotosUI 框架）包一层，对外 API 尽量贴近 PhotosPicker。
+import Photos
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -15,6 +16,8 @@ public final class BackportPhotosPickerItem: Hashable {
 
     let provider: NSItemProvider
     public let id: String
+    /// PHPicker 提供的照片库资源标识（用于 PHAsset 兜底取静态图）；非相册来源时为 nil。
+    public let assetIdentifier: String?
 
     public var itemIdentifier: String? { id }
 
@@ -22,31 +25,94 @@ public final class BackportPhotosPickerItem: Hashable {
         provider.registeredTypeIdentifiers.compactMap { UTType($0) }
     }
 
-    init(provider: NSItemProvider, id: String) {
+    init(provider: NSItemProvider, id: String, assetIdentifier: String? = nil) {
         self.provider = provider
         self.id = id
+        self.assetIdentifier = assetIdentifier
     }
 
-    /// 以文件副本的形式交付原始数据，保留 GIF / 视频的原有编码。
-    /// 回调里的 URL 仅在该回调执行期间有效，需要立即复制。
+    /// 以文件副本形式交付原始数据。两条路，效果等价于上游 PhotosPicker 的
+    /// `FileRepresentation(importedContentType: .image)`（iOS15 无 PhotosPicker，这里做等价实现）：
+    /// (1) 优先：按明确 conform 到 .image / .movie 的类型用 loadFileRepresentation；
+    /// (2) 兜底：实况照片只暴露 live-photo bundle、拿不到独立静态图类型时，用 PHPickerResult 的
+    ///    assetIdentifier 取 PHAsset → PHImageManager 直接拿那张静态图的原始字节，绝不含 .pvt 视频分量。
+    /// 回调里的 URL 需立即复制（MediaItem 已在回调内同步复制）。
     public func loadFile(completion: @escaping (Result<URL?, Error>) -> Void) {
-        // 只取静态图片（优先）或视频；跳过实况照片的 bundle / pairedVideo（.pvt）分量，
-        // 否则会把「视频那半」当成要上传的文件，导致「文件不存在」。对齐 ComposeImageInput.loadImage 的取法。
         let identifiers = provider.registeredTypeIdentifiers
-        let nonLive = identifiers.filter { !($0.contains("live-photo") || $0.contains("livephoto")) }
+        let nonLive = identifiers.filter { !Self.isLivePhotoIdentifier($0) }
         let types = nonLive.compactMap { UTType($0) }
         let imageType = types.first { $0.conforms(to: .image) }
         let movieType = types.first { $0.conforms(to: .movie) }
-        let typeIdentifier =
-            (imageType ?? movieType)?.identifier
-            ?? nonLive.first
-            ?? UTType.image.identifier
-        provider.loadFileRepresentation(forTypeIdentifier: typeIdentifier) { url, error in
-            if let error {
-                completion(.failure(error))
-            } else {
-                completion(.success(url))
+        if let chosen = imageType ?? movieType {
+            provider.loadFileRepresentation(forTypeIdentifier: chosen.identifier) { [weak self] url, error in
+                if let url {
+                    completion(.success(url))
+                } else {
+                    // 有 image/movie 类型却取失败 → 退到 PHAsset 静态图兜底
+                    self?.loadStillImageFallback(originalError: error, completion: completion)
+                }
             }
+            return
+        }
+        // 只有 live-photo bundle / 无可用静态图类型 → 直接走 PHAsset 兜底
+        loadStillImageFallback(originalError: nil, completion: completion)
+    }
+
+    private static func isLivePhotoIdentifier(_ identifier: String) -> Bool {
+        let lower = identifier.lowercased()
+        return lower.contains("live-photo") || lower.contains("livephoto")
+    }
+
+    /// 兜底：用相册资源标识直接取静态图原始字节，写临时文件后交付。等价于原版 Transferable 的 .image 语义。
+    private func loadStillImageFallback(
+        originalError: Error?,
+        completion: @escaping (Result<URL?, Error>) -> Void,
+    ) {
+        guard let assetIdentifier else {
+            completion(.failure(originalError ?? NSError(
+                domain: "Flare.PhotosPicker", code: 1,
+                userInfo: [NSLocalizedDescriptionKey: "未能打开该照片（无相册资源标识）"],
+            )))
+            return
+        }
+        let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetIdentifier], options: nil)
+        guard let asset = assets.firstObject else {
+            completion(.failure(originalError ?? NSError(
+                domain: "Flare.PhotosPicker", code: 2,
+                userInfo: [NSLocalizedDescriptionKey: "未能读取所选照片（可能需要在 系统设置 中允许 Flare 访问相册）"],
+            )))
+            return
+        }
+        let options = PHImageRequestOptions()
+        options.isNetworkAccessAllowed = true
+        options.deliveryMode = .highQualityFormat
+        options.version = .current
+        var finished = false
+        PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, info in
+            if finished { return }
+            let degraded = (info[PHImageResultIsDegradedKey] as? Bool) ?? false
+            if degraded { return }
+            finished = true
+            guard let data, let url = Self.writeTemporaryImage(data: data, uti: uti) else {
+                completion(.failure(originalError ?? NSError(
+                    domain: "Flare.PhotosPicker", code: 3,
+                    userInfo: [NSLocalizedDescriptionKey: "未能保存所选照片的临时文件"],
+                )))
+                return
+            }
+            completion(.success(url))
+        }
+    }
+
+    private static func writeTemporaryImage(data: Data, uti: String?) -> URL? {
+        let ext = uti.flatMap { UTType($0)?.preferredFilenameExtension } ?? "jpg"
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("flare-picked-\(UUID().uuidString).\(ext)")
+        do {
+            try data.write(to: url)
+            return url
+        } catch {
+            return nil
         }
     }
 
@@ -104,7 +170,8 @@ private struct BackportPickerHost: UIViewControllerRepresentable {
                 results.map {
                     BackportPhotosPickerItem(
                         provider: $0.itemProvider,
-                        id: $0.assetIdentifier ?? UUID().uuidString
+                        id: $0.assetIdentifier ?? UUID().uuidString,
+                        assetIdentifier: $0.assetIdentifier
                     )
                 }
             )
