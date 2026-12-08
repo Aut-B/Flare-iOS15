@@ -124,11 +124,20 @@ final class ListErrorUIView: UIView {
             button.setTitle(String(localized: "action_retry"), for: .normal)
             actionURL = nil
             mode = .retry
-            let message = error.message ?? ""
-            detailLabel.text = message.isEmpty
-                ? String(describing: type(of: error))
-                : "\(message)\n\(String(describing: type(of: error)))"
-            detailLabel.isHidden = false
+            // 只显示人话（error.message；微博详情/评论失败已是可读文案）；绝不拼接原始异常类型名（KSUIKotlinException）。
+            let message = (error.message ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if message.isEmpty {
+                detailLabel.isHidden = true
+            } else {
+                detailLabel.text = message
+                detailLabel.isHidden = false
+            }
+            // 诊断埋点：解析失败细节（endpoint / 命中 render_data / 返回体摘要）只进可导出诊断，绝不上屏。
+            if let unavailable = error as? StatusUnavailableException {
+                FlareDiagnostics.shared.record(.weibo, "ERR", "status-detail-parse \(unavailable.diagnostics)")
+            } else {
+                FlareDiagnostics.shared.record(.weibo, "ERR", "detail-error \(String(describing: type(of: error))): \(message)")
+            }
         }
     }
 

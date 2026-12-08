@@ -5,7 +5,7 @@ package dev.dimension.flare.data.datasource.vvo
  * - [message]（= userMessage）是**人话**，可直接给用户看（替代原来的 `status not found` / `KSUIKotlinException` 原文）。
  * - [diagnostics] 只用于诊断（HTTP 状态/是否命中 render_data/返回体摘要等），**不上屏**。
  */
-internal class StatusUnavailableException(
+public class StatusUnavailableException(
     userMessage: String,
-    val diagnostics: String,
+    public val diagnostics: String,
 ) : Exception(userMessage)
