@@ -386,6 +386,30 @@ internal open class MastodonDataSource(
         }
     }
 
+    /**
+     * 跨账号「按链接转发」：先用**目标账号的实例**对帖子 URL 做 `search(resolve=true)` 拿到本实例的本地 id，
+     * 再用**目标账号自己的 token** 调 reblog/unreblog。用于「转发可选账号」——不同服务器上同一帖 id 不同，必须在目标实例解析后才能真发。
+     */
+    suspend fun reblogByUrl(
+        url: String,
+        reblogged: Boolean,
+    ) {
+        val resolved =
+            service
+                .searchV2(query = url, type = "statuses", resolve = true, limit = 5)
+                .statuses
+                .firstOrNull { it.id != null }
+                ?: throw IllegalStateException("这个账号的服务器看不到这条帖子，无法转发")
+        val id = requireNotNull(resolved.id)
+        if (!reblogged) {
+            val visibility = resolved.visibility
+            if (visibility != null && visibility != Visibility.Public && visibility != Visibility.Unlisted) {
+                throw IllegalStateException("作者限制了转发（仅关注者/私信帖不可转发）")
+            }
+        }
+        if (reblogged) service.unreblog(id) else service.reblog(id)
+    }
+
     suspend fun bookmark(
         event: PostEvent.Mastodon.Bookmark,
         updater: DatabaseUpdater,
