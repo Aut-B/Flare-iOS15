@@ -316,7 +316,7 @@ public actual object MediaProxy {
                             if (response.status.value >=
                                 400
                             ) {
-                                lock.withLock { entries[rootToken]?.failure = "Target returned HTTP ${response.status.value}" }
+                                lock.withLock { entries[rootToken]?.failure = "Target returned HTTP ${response.status.value} · reqHeaders=[${requestHeaders.keys.joinToString(",")}]" }
                             }
                             if (playlist &&
                                 response.status.value == 206

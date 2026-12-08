@@ -100,6 +100,11 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
                     width = it.large?.geoValue?.widthValue ?: it.geoValue?.widthValue ?: 0f,
                     height = it.large?.geoValue?.heightValue ?: it.geoValue?.heightValue ?: 0f,
                     description = null,
+                    // 微博视频 CDN 防盗链：转发必须带 Referer + 移动 UA，否则 403（图片 CDN 不卡 Referer，故只有视频挂）
+                    customHeaders = kotlinx.collections.immutable.persistentMapOf(
+                        "Referer" to "https://m.weibo.cn/",
+                        "User-Agent" to dev.dimension.flare.data.network.vvo.api.VVO_MOBILE_UA,
+                    ),
                 )
             } else {
                 UiMedia.Image(
@@ -137,6 +142,11 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
                             width = width,
                             height = height,
                             description = description,
+                            // 微博视频 CDN 防盗链：forward 必须带 Referer + 移动 UA，否则 403
+                            customHeaders = kotlinx.collections.immutable.persistentMapOf(
+                                "Referer" to "https://m.weibo.cn/",
+                                "User-Agent" to dev.dimension.flare.data.network.vvo.api.VVO_MOBILE_UA,
+                            ),
                         )
                     } else {
                         null
