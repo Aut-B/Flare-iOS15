@@ -5,6 +5,13 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 把非 Sendable 的 completion 包成 @unchecked Sendable，才能安全传入 loadFileRepresentation /
+/// PHImageManager 的 @Sendable 回调（修 Swift6 strict concurrency：sending 'completion' risks data races）。
+private final class BoxedCompletion: @unchecked Sendable {
+    let run: (Result<URL?, Error>) -> Void
+    init(_ run: @escaping (Result<URL?, Error>) -> Void) { self.run = run }
+}
+
 public final class BackportPhotosPickerItem: Hashable {
     public static func == (lhs: BackportPhotosPickerItem, rhs: BackportPhotosPickerItem) -> Bool {
         lhs.id == rhs.id
@@ -38,6 +45,7 @@ public final class BackportPhotosPickerItem: Hashable {
     ///    assetIdentifier 取 PHAsset → PHImageManager 直接拿那张静态图的原始字节，绝不含 .pvt 视频分量。
     /// 回调里的 URL 需立即复制（MediaItem 已在回调内同步复制）。
     public func loadFile(completion: @escaping (Result<URL?, Error>) -> Void) {
+        let box = BoxedCompletion(completion)
         let identifiers = provider.registeredTypeIdentifiers
         let nonLive = identifiers.filter { !Self.isLivePhotoIdentifier($0) }
         let types = nonLive.compactMap { UTType($0) }
@@ -46,16 +54,16 @@ public final class BackportPhotosPickerItem: Hashable {
         if let chosen = imageType ?? movieType {
             provider.loadFileRepresentation(forTypeIdentifier: chosen.identifier) { [weak self] url, error in
                 if let url {
-                    completion(.success(url))
+                    box.run(.success(url))
                 } else {
                     // 有 image/movie 类型却取失败 → 退到 PHAsset 静态图兜底
-                    self?.loadStillImageFallback(originalError: error, completion: completion)
+                    self?.loadStillImageFallback(originalError: error, completion: box)
                 }
             }
             return
         }
         // 只有 live-photo bundle / 无可用静态图类型 → 直接走 PHAsset 兜底
-        loadStillImageFallback(originalError: nil, completion: completion)
+        loadStillImageFallback(originalError: nil, completion: box)
     }
 
     private static func isLivePhotoIdentifier(_ identifier: String) -> Bool {
@@ -66,10 +74,10 @@ public final class BackportPhotosPickerItem: Hashable {
     /// 兜底：用相册资源标识直接取静态图原始字节，写临时文件后交付。等价于原版 Transferable 的 .image 语义。
     private func loadStillImageFallback(
         originalError: Error?,
-        completion: @escaping (Result<URL?, Error>) -> Void,
+        completion box: BoxedCompletion,
     ) {
         guard let assetIdentifier else {
-            completion(.failure(originalError ?? NSError(
+            box.run(.failure(originalError ?? NSError(
                 domain: "Flare.PhotosPicker", code: 1,
                 userInfo: [NSLocalizedDescriptionKey: "未能打开该照片（无相册资源标识）"],
             )))
@@ -77,7 +85,7 @@ public final class BackportPhotosPickerItem: Hashable {
         }
         let assets = PHAsset.fetchAssets(withLocalIdentifiers: [assetIdentifier], options: nil)
         guard let asset = assets.firstObject else {
-            completion(.failure(originalError ?? NSError(
+            box.run(.failure(originalError ?? NSError(
                 domain: "Flare.PhotosPicker", code: 2,
                 userInfo: [NSLocalizedDescriptionKey: "未能读取所选照片（可能需要在 系统设置 中允许 Flare 访问相册）"],
             )))
@@ -94,13 +102,13 @@ public final class BackportPhotosPickerItem: Hashable {
             if degraded { return }
             finished = true
             guard let data, let url = Self.writeTemporaryImage(data: data, uti: uti) else {
-                completion(.failure(originalError ?? NSError(
+                box.run(.failure(originalError ?? NSError(
                     domain: "Flare.PhotosPicker", code: 3,
                     userInfo: [NSLocalizedDescriptionKey: "未能保存所选照片的临时文件"],
                 )))
                 return
             }
-            completion(.success(url))
+            box.run(.success(url))
         }
     }
 
