@@ -90,7 +90,7 @@ public final class BackportPhotosPickerItem: Hashable {
         var finished = false
         PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) { data, uti, _, info in
             if finished { return }
-            let degraded = (info[PHImageResultIsDegradedKey] as? Bool) ?? false
+            let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
             if degraded { return }
             finished = true
             guard let data, let url = Self.writeTemporaryImage(data: data, uti: uti) else {
