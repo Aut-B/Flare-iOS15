@@ -687,12 +687,16 @@ internal class VVODataSource(
 
     fun comment(statusKey: MicroBlogKey): CacheData<UiTimelineV2> =
         MemCacheable("vvo_comment_${accountKey}_$statusKey") {
-            service
-                .getHotFlowChild(statusKey.id)
-                .rootComments
-                ?.firstOrNull()
-                ?.render(accountKey)
-                ?: throw Exception("status not found")
+            val response = service.getHotFlowChild(statusKey.id)
+            val root = response.rootComments?.firstOrNull()
+            if (root == null) {
+                // 不抛原始 status not found：给人话，诊断细节只放 diagnostics。
+                throw StatusUnavailableException(
+                    userMessage = "这条评论暂时无法加载：原帖可能已删除、网页端不可见或被风控，请重试",
+                    diagnostics = "comment endpoint=getHotFlowChild cid=${statusKey.id} rootCommentsNull=${response.rootComments == null} rootCommentsSize=${response.rootComments?.size ?: -1}",
+                )
+            }
+            root.render(accountKey)
         }
 
     /**
@@ -765,15 +769,17 @@ internal class VVODataSource(
                 .getStatusDetail(statusKey.id)
                 .split("\n")
                 .joinToString("")
-        val json =
-            regex
-                .find(response)
-                ?.groupValues
-                ?.get(1)
-                ?.decodeJson<List<StatusDetailItem>>()
-                ?: throw Exception("status not found")
-
-        return json.firstOrNull()?.status?.render(accountKey) ?: throw Exception("status not found")
+        val rawJson = regex.find(response)?.groupValues?.get(1)
+        val parsed = runCatching { rawJson?.decodeJson<List<StatusDetailItem>>() }.getOrNull()
+        val status = parsed?.firstOrNull()?.status
+        if (status == null) {
+            // 不抛原始 status not found：给人话；解析细节（是否命中 render_data / 返回体摘要）只进 diagnostics。
+            throw StatusUnavailableException(
+                userMessage = "这条帖子暂时无法加载：原帖可能已删除、网页端不可见或被风控，请重试",
+                diagnostics = "status-detail-parse endpoint=getStatusDetail id=${statusKey.id} hitRenderData=${rawJson != null} parsedItems=${parsed?.size ?: -1} bodyLen=${response.length} bodyHead=${response.replace("\n", " ").take(200)}",
+            )
+        }
+        return status.render(accountKey)
     }
 }
 
