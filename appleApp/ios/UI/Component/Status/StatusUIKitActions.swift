@@ -389,6 +389,10 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
                     guard let self = self else { return }
                     let gen = UIImpactFeedbackGenerator(style: .medium)
                     gen.prepare(); gen.impactOccurred()
+                    if item.actionFamily == .repost, let onRepostTapped = self.onRepostTapped {
+                        onRepostTapped()
+                        return
+                    }
                     item.onClicked(ClickContext(launcher: self.makeLauncher()))
                 }
                 section.append(uiAction)
