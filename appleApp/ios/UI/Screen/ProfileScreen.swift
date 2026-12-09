@@ -725,6 +725,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             pageRecords[tabID] = record
             let controller = record.controller
             controller.appearance = appearance
+            // 主页/Profile 也随滚动隐藏底栏（之前只有主时间线接了；毛象/微博主页都走这里）。
+            controller.autoHidesChrome = true
             controller.usesGroupedBackgroundOverride = appearance.usesCardBackground || timelineColumnCount > 1
             controller.networkKind = networkKind
             controller.extendsContentUnderTopBars = extendsContentUnderTopBars

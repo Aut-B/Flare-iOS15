@@ -97,18 +97,19 @@ public struct CommonProfileHeader: View {
                 .frame(height: headerHeight)
                 .clipped()
             } else {
+                // 无 banner 时不再硬留 200pt（微博主页无 banner 会遗留一大片空区域），收缩为 0。
                 Rectangle()
-                    .foregroundColor(.gray)
-                    .frame(height: headerHeight)
-                    .clipped()
+                    .foregroundColor(.clear)
+                    .frame(height: 0)
             }
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     VStack {
                         Spacer()
                             .frame(
-                                height: headerHeight -
-                                    CommonProfileHeaderConstants.avatarSize / 2
+                                height: user.banner == nil
+                                    ? 8
+                                    : headerHeight - CommonProfileHeaderConstants.avatarSize / 2
                             )
                         AvatarView(data: user.avatar)
                             .frame(width: CommonProfileHeaderConstants.avatarSize, height: CommonProfileHeaderConstants.avatarSize)
@@ -140,7 +141,7 @@ public struct CommonProfileHeader: View {
                     Spacer()
                     VStack {
                         Spacer()
-                            .frame(height: headerHeight)
+                            .frame(height: user.banner == nil ? 8 : headerHeight)
                         if case .success(let data) = onEnum(of: isMe), !data.data.boolValue {
                             switch onEnum(of: followButtonState) {
                             case .success(let buttonState):
