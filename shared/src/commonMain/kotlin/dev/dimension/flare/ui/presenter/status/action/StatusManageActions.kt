@@ -6,13 +6,21 @@ import dev.dimension.flare.data.repository.accountServiceFlow
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.common.CacheState
+import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
+import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 /**
@@ -28,6 +36,16 @@ import kotlinx.coroutines.withContext
  * 隔离的闭包会在 iOS27 + LiveContainer 下从后台线程被调用，`assumeIsolated`
  * 校验失败 → SIGTRAP（15PM 编辑带图帖崩在 StatusEditSheet 即是此）。
  */
+/** 「转发可选账号」弹层一行：账号 + 其资料（昵称/头像），供 Swift 区分同站多号。 */
+public data class ReblogAccountRow(
+    public val accountKey: MicroBlogKey,
+    public val platformId: String,
+    public val platformName: String,
+    public val displayName: String,
+    public val handle: String,
+    public val avatarUrl: String?,
+)
+
 public object StatusManageActions {
     private val scope: CoroutineScope by koinInject()
     private val accountRepository: AccountRepository by koinInject()
@@ -55,7 +73,7 @@ public object StatusManageActions {
      * 供「转发可选账号」弹层列表用。
      */
     public fun reblogableAccounts(
-        onResult: (List<dev.dimension.flare.ui.model.UiAccount>) -> Unit,
+        onResult: (List<ReblogAccountRow>) -> Unit,
     ) {
         scope.launch {
             val accounts =
@@ -66,8 +84,83 @@ public object StatusManageActions {
                 } catch (throwable: Throwable) {
                     emptyList()
                 }
-            withContext(Dispatchers.Main) { onResult(accounts) }
+
+            val rows =
+                try {
+                    coroutineScope {
+                        accounts.map { acc -> async { buildAccountRow(acc) } }.awaitAll()
+                    }
+                } catch (cancellation: CancellationException) {
+                    throw cancellation
+                } catch (throwable: Throwable) {
+                    accounts.map { fallbackAccountRow(it) }
+                }
+
+            // 同站同名兜底：昵称+handle 仍重复则追加 id 尾4，保证任意两行可区分。
+            val deduped =
+                rows.map { row ->
+                    val duplicated = rows.count { it.displayName == row.displayName && it.handle == row.handle } > 1
+                    if (duplicated) row.copy(displayName = row.displayName + " #" + row.accountKey.id.takeLast(4)) else row
+                }
+            withContext(Dispatchers.Main) { onResult(deduped) }
         }
+    }
+
+    private fun fallbackAccountRow(acc: dev.dimension.flare.ui.model.UiAccount): ReblogAccountRow =
+        ReblogAccountRow(
+            accountKey = acc.accountKey,
+            platformId = acc.platformId,
+            platformName = acc.platformDisplayName,
+            displayName = acc.accountKey.id,
+            handle = acc.accountKey.id,
+            avatarUrl = null,
+        )
+
+    private suspend fun buildAccountRow(acc: dev.dimension.flare.ui.model.UiAccount): ReblogAccountRow {
+        val profile: UiProfile? =
+            try {
+                withTimeoutOrNull(3000) {
+                    coroutineScope {
+                        val ds = accountServiceFlow(AccountType.Specific(acc.accountKey)).first()
+                        val handler = (ds as? UserDataSource)?.userHandler
+                        if (handler == null) {
+                            return@coroutineScope null
+                        }
+                        val cacheable = handler.userById(acc.accountKey.id)
+                        // refreshState 收集才会真正触发拉取；data 流在成功时给 UiProfile。
+                        val trigger =
+                            launch {
+                                try {
+                                    cacheable.refreshState.collect {}
+                                } catch (_: Throwable) {
+                                }
+                            }
+                        cacheable.refresh()
+                        val result =
+                            withTimeoutOrNull(2500) {
+                                cacheable.data.mapNotNull { (it as? CacheState.Success<*>)?.data as? UiProfile }.first()
+                            }
+                        trigger.cancel()
+                        result
+                    }
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (throwable: Throwable) {
+                null
+            }
+        if (profile == null) {
+            return fallbackAccountRow(acc)
+        }
+        val display = profile.name.raw.takeIf { it.isNotBlank() } ?: acc.accountKey.id
+        return ReblogAccountRow(
+            accountKey = acc.accountKey,
+            platformId = acc.platformId,
+            platformName = acc.platformDisplayName,
+            displayName = display,
+            handle = profile.handle.display,
+            avatarUrl = profile.avatar?.url,
+        )
     }
 
     /**

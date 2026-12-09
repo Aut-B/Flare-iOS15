@@ -9,7 +9,7 @@ public struct RepostAccountPickerSheet: View {
     private let onClose: () -> Void
 
     @State private var isLoading = true
-    @State private var accounts: [UiAccount] = []
+    @State private var accounts: [ReblogAccountRow] = []
     @State private var loadError: String?
     @State private var rows: [String: RowState] = [:]
 
@@ -68,17 +68,21 @@ public struct RepostAccountPickerSheet: View {
     }
 
     @ViewBuilder
-    private func row(_ account: UiAccount) -> some View {
+    private func row(_ account: ReblogAccountRow) -> some View {
         let key = accountKeyString(account)
-        let isMisskey = (account.platformId == "Misskey")
+        let isMisskey = (account.platformId.lowercased() == "misskey")
         let state = rows[key] ?? .idle
         let reblogged: Bool = { if case .reblogged = state { return true } else { return false } }()
 
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            HStack(spacing: 10) {
+                avatar(account)
+                    .frame(width: 36, height: 36)
+                    .clipShape(Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("@" + account.accountKey.host).font(.body)
-                    Text(account.platformDisplayName).font(.caption2).foregroundStyle(.secondary)
+                    Text(account.displayName).font(.body).lineLimit(1)
+                    Text("@" + account.handle + " · " + account.platformName)
+                        .font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer()
                 actionButton(account: account, key: key, isMisskey: isMisskey, reblogged: reblogged, state: state)
@@ -93,7 +97,20 @@ public struct RepostAccountPickerSheet: View {
     }
 
     @ViewBuilder
-    private func actionButton(account: UiAccount, key: String, isMisskey: Bool, reblogged: Bool, state: RowState) -> some View {
+    private func avatar(_ account: ReblogAccountRow) -> some View {
+        if let urlString = account.avatarUrl, let url = URL(string: urlString) {
+            AsyncImage(url: url) { image in
+                image.resizable().scaledToFill()
+            } placeholder: {
+                Image(systemName: "person.crop.circle").resizable().foregroundStyle(.secondary)
+            }
+        } else {
+            Image(systemName: "person.crop.circle").resizable().foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func actionButton(account: ReblogAccountRow, key: String, isMisskey: Bool, reblogged: Bool, state: RowState) -> some View {
         if case .working = state {
             ProgressView()
         } else if reblogged {
@@ -114,12 +131,12 @@ public struct RepostAccountPickerSheet: View {
         StatusManageActions.shared.reblogableAccounts { list in
             DispatchQueue.main.async {
                 isLoading = false
-                accounts = (list as? [UiAccount]) ?? []
+                accounts = (list as? [ReblogAccountRow]) ?? []
             }
         }
     }
 
-    private func perform(_ account: UiAccount, reblogged: Bool) {
+    private func perform(_ account: ReblogAccountRow, reblogged: Bool) {
         let key = accountKeyString(account)
         rows[key] = .working
         let accountType = AccountType.Specific(accountKey: account.accountKey)
@@ -134,7 +151,7 @@ public struct RepostAccountPickerSheet: View {
         }
     }
 
-    private func accountKeyString(_ account: UiAccount) -> String {
+    private func accountKeyString(_ account: ReblogAccountRow) -> String {
         account.accountKey.id + "@" + account.accountKey.host
     }
 
