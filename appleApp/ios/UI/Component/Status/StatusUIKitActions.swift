@@ -11,6 +11,8 @@ import FlareAppleUI
 // postActionStyle, haptic feedback on tap.
 final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     var onOpenURL: ((URL) -> Void)?
+    /// 点「转发」时的自定义入口（毛象/Misskey：弹「用哪个账号转发」）。为 nil 时走默认 onClicked。
+    var onRepostTapped: (() -> Void)?
 
     var hasVisibleActions: Bool { !managedChildren.isEmpty }
 
@@ -287,6 +289,10 @@ final class StatusActionsUIView: UIView, ManualLayoutMeasurable, TimelineHeightP
             guard let self = self else { return }
             let gen = UIImpactFeedbackGenerator(style: .medium)
             gen.prepare(); gen.impactOccurred()
+            if item.actionFamily == .repost, let onRepostTapped = self.onRepostTapped {
+                onRepostTapped()
+                return
+            }
             item.onClicked(ClickContext(launcher: self.makeLauncher()))
         }
         return control

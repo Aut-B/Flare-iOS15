@@ -2,6 +2,7 @@ import UIKit
 import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
+import FlareAppleUI
 import Drops
 
 /// UIKit port of the SwiftUI `StatusView`.
@@ -888,6 +889,18 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
     }
 
+    /// 「点转发 → 用哪个账号」弹层（仅毛象/Misskey 帖）：列出两平台全部已登录账号，逐账号转发/取消。
+    private func presentRepostPicker(for data: UiTimelineV2.Post) {
+        guard let host = hostViewController else { return }
+        let sheet = RepostAccountPickerSheet(
+            statusUrl: data.url,
+            onClose: { [weak host] in host?.dismiss(animated: true) }
+        )
+        let controller = UIHostingController(rootView: sheet)
+        controller.modalPresentationStyle = .pageSheet
+        host.present(controller, animated: true)
+    }
+
     private func presentDeleteConfirm(for data: UiTimelineV2.Post) {
         guard let host = hostViewController else { return }
         let alert = UIAlertController(
@@ -1199,6 +1212,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if !hideActions {
             let actionsView = resolvedActionsView()
             actionsView.onOpenURL = { [weak self] in self?.openURL?($0) }
+            let lowerPlatform = data.platformId.lowercased()
+            if lowerPlatform == "mastodon" || lowerPlatform == "misskey" {
+                actionsView.onRepostTapped = { [weak self] in
+                    guard let self else { return }
+                    self.presentRepostPicker(for: data)
+                }
+            } else {
+                actionsView.onRepostTapped = nil
+            }
             actionsView.configure(
                 data: Array(data.actions),
                 useText: false,
