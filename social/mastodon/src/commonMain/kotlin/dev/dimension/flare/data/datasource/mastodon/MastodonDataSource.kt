@@ -399,7 +399,7 @@ internal open class MastodonDataSource(
             service
                 .searchV2(query = url, type = "statuses", resolve = true, limit = 5)
                 .statuses
-                .firstOrNull { it.id != null }
+                ?.firstOrNull { it.id != null }
                 ?: throw IllegalStateException("这个账号的服务器看不到这条帖子，无法转发")
         val id = requireNotNull(resolved.id)
         if (!reblogged) {
