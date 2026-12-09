@@ -121,7 +121,7 @@ public object StatusManageActions {
             try {
                 withTimeoutOrNull(3000) {
                     coroutineScope {
-                        val ds = accountServiceFlow(AccountType.Specific(acc.accountKey)).first()
+                        val ds = accountServiceFlow(AccountType.Specific(acc.accountKey), repository = accountRepository).first()
                         val handler = (ds as? UserDataSource)?.userHandler
                         if (handler == null) {
                             return@coroutineScope null
