@@ -10,9 +10,12 @@ import Combine
 /// Pure-UIKit renderer for the iOS `RichText` SwiftUI view.
 /// 相对行高：随字号等比缩放（正文与引用卡 small 小字都按同一倍数），大小字行距观感统一。
 /// 固定 pt 行距配小字会显得偏大/不统一，故改相对倍数；测量侧 maxLineHeight 同步乘此倍数防折叠裁切。
-private let richTextLineHeightMultiple: CGFloat = 1.4
+/// 用户实测偏宽 → 全局 1.4 收到 1.3；X(xQt) 英文长文单独更紧 1.2（见 lineHeightMultipleOverride）。
+private let richTextLineHeightMultiple: CGFloat = 1.3
 
 final class RichTextUIView: UIView, TimelineHeightProviding {
+    /// 该文本行高的平台自定义倍数（如 X/xQt 用 1.2）；nil 用全局 richTextLineHeightMultiple。
+    var lineHeightMultipleOverride: CGFloat?
     // MARK: - Public inputs
 
     var text: UiRichText? { didSet { if !isBatchUpdating { update() } } }
@@ -843,7 +846,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         // 多行贴文、微博引用卡片正文）换行后文字上下贴得过近。加行距在测量与渲染两端共用
         // 同一份 attributed string，不会造成高度错位；短贴几乎无感。用户要求"正常宽点、别挤"→ 3→6。
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineHeightMultiple = richTextLineHeightMultiple
+        paragraphStyle.lineHeightMultiple = lineHeightMultipleOverride ?? richTextLineHeightMultiple
         return [
             .font: font ?? preferredFont(forTextStyle: baseTextStyle),
             .foregroundColor: color ?? baseTextColor,
