@@ -890,10 +890,20 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     }
 
     /// 「点转发 → 用哪个账号」弹层（仅毛象/Misskey 帖）：列出两平台全部已登录账号，逐账号转发/取消。
+    /// Post 本身没有 url 字段，这里用 statusKey 的 host+id 按平台构造帖子链接（毛象 web 永久链接 / Misskey note URI），
+    /// 交给各账号实例 search(resolve)/ap-show 解析出本地 id 再转发。
     private func presentRepostPicker(for data: UiTimelineV2.Post) {
         guard let host = hostViewController else { return }
+        let hostName = data.statusKey.host
+        let id = data.statusKey.id
+        let statusUrl: String
+        if data.platformId.lowercased() == "misskey" {
+            statusUrl = "https://\(hostName)/notes/\(id)"
+        } else {
+            statusUrl = "https://\(hostName)/web/statuses/\(id)"
+        }
         let sheet = RepostAccountPickerSheet(
-            statusUrl: data.url,
+            statusUrl: statusUrl,
             onClose: { [weak host] in host?.dismiss(animated: true) }
         )
         let controller = UIHostingController(rootView: sheet)
