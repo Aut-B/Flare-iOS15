@@ -8,6 +8,10 @@ import FlareAppleUI
 import Combine
 
 /// Pure-UIKit renderer for the iOS `RichText` SwiftUI view.
+/// 相对行高：随字号等比缩放（正文与引用卡 small 小字都按同一倍数），大小字行距观感统一。
+/// 固定 pt 行距配小字会显得偏大/不统一，故改相对倍数；测量侧 maxLineHeight 同步乘此倍数防折叠裁切。
+private let richTextLineHeightMultiple: CGFloat = 1.4
+
 final class RichTextUIView: UIView, TimelineHeightProviding {
     // MARK: - Public inputs
 
@@ -839,7 +843,7 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         // 多行贴文、微博引用卡片正文）换行后文字上下贴得过近。加行距在测量与渲染两端共用
         // 同一份 attributed string，不会造成高度错位；短贴几乎无感。用户要求"正常宽点、别挤"→ 3→6。
         let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineSpacing = 6
+        paragraphStyle.lineHeightMultiple = richTextLineHeightMultiple
         return [
             .font: font ?? preferredFont(forTextStyle: baseTextStyle),
             .foregroundColor: color ?? baseTextColor,
@@ -1304,8 +1308,8 @@ private final class RichTextTextMeasurement {
                 lineHeight = max(lineHeight, font.lineHeight)
             }
         }
-        maxLineHeightCache = lineHeight
-        return lineHeight
+        maxLineHeightCache = lineHeight * richTextLineHeightMultiple
+        return lineHeight * richTextLineHeightMultiple
     }
 
     private struct MeasurementKey: Hashable {
@@ -1590,7 +1594,7 @@ private final class RichTextTextView: UITextView, UITextViewDelegate, RichTextTe
                 lineHeight = max(lineHeight, font.lineHeight)
             }
         }
-        return lineHeight
+        return lineHeight * richTextLineHeightMultiple
     }
 
     // iOS 15 回退：UITextItem 文本项交互是 iOS 17 才有的 UITextViewDelegate 能力。
