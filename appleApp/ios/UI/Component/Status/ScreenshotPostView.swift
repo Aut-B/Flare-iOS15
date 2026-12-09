@@ -238,11 +238,13 @@ private struct ScreenshotBodyTexts: View {
             if !post.content.original.isEmpty {
                 RichText(text: post.content.original)
                     .font(.system(size: fontSize))
+                    .lineSpacing(fontSize * 0.5)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             if screenshotShowsTranslation(post), let translation = post.content.translation {
                 RichText(text: translation)
                     .font(.system(size: fontSize))
+                    .lineSpacing(fontSize * 0.5)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
