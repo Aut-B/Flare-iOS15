@@ -426,6 +426,8 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
             }
             lines.append("")
         }
+        lines.append("")
+        lines.append(IPadLagProbe.shared.snapshotText())
         return lines.joined(separator: "\n")
     }
 

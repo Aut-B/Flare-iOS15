@@ -299,7 +299,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
                 (accessory.view as? TimelineHostedAccessoryView)?.onHeightChanged = { [weak self] in
                     guard let self, self.isViewLoaded else { return }
                     self.collectionView.prepareForLayoutChange()
-                    self.collectionView.collectionViewLayout.invalidateLayout()
+                    IPadLagProbe.shared.markInvalidate(); self.collectionView.collectionViewLayout.invalidateLayout()
                 }
             }
             guard isViewLoaded else { return }
@@ -934,7 +934,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         } else {
             collectionView.setCollectionViewLayout(makeWaterfallLayout(columns: columnCount), animated: false)
         }
-        collectionView.collectionViewLayout.invalidateLayout()
+        IPadLagProbe.shared.markInvalidate(); collectionView.collectionViewLayout.invalidateLayout()
     }
 
     private func setupDataSource() {
