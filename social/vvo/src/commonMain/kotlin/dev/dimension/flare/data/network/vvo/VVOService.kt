@@ -27,7 +27,6 @@ import io.ktor.client.HttpClient
 import io.ktor.client.HttpClientConfig
 import io.ktor.client.call.body
 import io.ktor.client.plugins.HttpTimeout
-import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.forms.append
@@ -78,15 +77,8 @@ private fun vvoKtorfit(
                 nullableFallbackJson(JSON)
             }
             // 微博风控/频控（如 getIndex 返回 HTTP 432、ContentType null、体非 JSON）时，
-            // 在反序列化前拦截，抛可展示的人话错误，避免崩成 `Expected ... 'tjl' but was 's3i'`。
-            install(HttpResponseValidator) {
-                validateResponse { response ->
-                    val code = response.status.value
-                    if (code == 432 || code == 429) {
-                        throw VVORequestBlockedException("微博暂时限制了访问（HTTP $code），请稍后重试，或点右上角用网页版打开")
-                    }
-                }
-            }
+            // 在反序列化前拦截并抛可展示的人话错误，避免崩成 `Expected ... 'tjl' but was 's3i'`。
+            install(VVOBlockPlugin)
             install(VVOHeaderPlugin) {
                 this.chocolateProvider = chocolateProvider
             }
@@ -686,6 +678,17 @@ internal object VVOWriteRequestSnapshot {
         return changed
     }
 }
+
+// 432/429（微博风控/频控）在响应到达、反序列化前就抛可展示的人话，避免崩溃成 tjl/s3i。
+private val VVOBlockPlugin =
+    createClientPlugin("VVOBlockPlugin") {
+        onResponse { response ->
+            val code = response.status.value
+            if (code == 432 || code == 429) {
+                throw VVORequestBlockedException("微博暂时限制了访问（HTTP $code），请稍后重试，或点右上角用网页版打开")
+            }
+        }
+    }
 
 private val VVOHeaderPlugin =
     createClientPlugin("VVOHeaderPlugin", ::VVOHeaderConfig) {
