@@ -717,6 +717,11 @@ private val VVOHeaderPlugin =
                     path.contains("statuses/update") ||
                     path.contains("comments/create") ||
                     path.contains("comments/reply")
+            // 读请求也补官方 ajax 标识：getIndex 等读接口少了 UA/X-Requested-With/MWeibo-Pwa
+            // 易被微博当爬虫挡到 → HTTP 432（用户主页帖子列表曾因此崩），这里对全部请求兜底补。
+            if (request.headers["User-Agent"] == null) request.headers.append("User-Agent", VVO_MOBILE_UA)
+            if (request.headers["X-Requested-With"] == null) request.headers.append("X-Requested-With", "XMLHttpRequest")
+            if (request.headers["MWeibo-Pwa"] == null) request.headers.append("MWeibo-Pwa", "1")
             if (isWrite) {
                 // 双保险：不依赖 Ktorfit 的 @Header 默认值是否真的落到 request 上，
                 // 这里在发送前确认网页端 ajax 标准头存在，缺了就补。
