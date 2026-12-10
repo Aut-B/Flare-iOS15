@@ -167,6 +167,7 @@ struct SettingsScreen: View {
             }
         }
         .navigationTitle("settings_title")
+            .navigationBarTitleDisplayMode(.inline)
     }
 }
 
