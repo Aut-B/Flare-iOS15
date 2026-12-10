@@ -1071,7 +1071,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             for content in contents where !content.text.isEmpty {
                 let bodyText = content.cacheKeyOffset == 0 ? resolvedBodyText() : resolvedBodyTranslationText()
                 // X(xQt) 英文长文在 6S 上特别占地方：单独更紧一档行高(1.2)，其余平台走全局 1.3。
-                bodyText.lineHeightMultipleOverride = (self.data?.platformId == "xQt") ? 1.2 : nil
+                bodyText.lineHeightMultipleOverride = (self.data?.platformId == "xQt") ? 1.1 : nil
                 bodyText.configure(
                     text: content.text,
                     lineLimit: bodyLineLimit,

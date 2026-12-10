@@ -11,7 +11,7 @@ import Combine
 /// 相对行高：随字号等比缩放（正文与引用卡 small 小字都按同一倍数），大小字行距观感统一。
 /// 固定 pt 行距配小字会显得偏大/不统一，故改相对倍数；测量侧 maxLineHeight 同步乘此倍数防折叠裁切。
 /// 用户实测偏宽 → 全局 1.4 收到 1.3；X(xQt) 英文长文单独更紧 1.2（见 lineHeightMultipleOverride）。
-private let richTextLineHeightMultiple: CGFloat = 1.3
+private let richTextLineHeightMultiple: CGFloat = 1.2
 
 final class RichTextUIView: UIView, TimelineHeightProviding {
     /// 该文本行高的平台自定义倍数（如 X/xQt 用 1.2）；nil 用全局 richTextLineHeightMultiple。
@@ -930,13 +930,13 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         if style.code || style.monospace {
             return addingItalicIfNeeded(
                 monospacedFont(
-                    size: style.small ? baseSize * 0.8 : baseSize,
+                    size: style.small ? baseSize : baseSize,
                     weight: style.bold ? .bold : .regular
                 ),
                 enabled: style.italic || block.isBlockQuote || block.isFigCaption
             )
         } else if style.small {
-            baseFont = systemFont(size: baseSize * 0.8, weight: style.bold ? .bold : .regular)
+            baseFont = systemFont(size: baseSize, weight: style.bold ? .bold : .regular)
         } else if style.bold {
             baseFont = systemFont(size: baseSize, weight: .bold)
         } else {
@@ -972,13 +972,13 @@ final class RichTextUIView: UIView, TimelineHeightProviding {
         if descriptor.code || descriptor.monospace {
             return addingItalicIfNeeded(
                 monospacedFont(
-                    size: descriptor.small ? baseSize * 0.8 : baseSize,
+                    size: descriptor.small ? baseSize : baseSize,
                     weight: descriptor.bold ? .bold : .regular
                 ),
                 enabled: descriptor.italic || descriptor.isBlockQuote || descriptor.isFigCaption
             )
         } else if descriptor.small {
-            baseFont = systemFont(size: baseSize * 0.8, weight: descriptor.bold ? .bold : .regular)
+            baseFont = systemFont(size: baseSize, weight: descriptor.bold ? .bold : .regular)
         } else if descriptor.bold {
             baseFont = systemFont(size: baseSize, weight: .bold)
         } else {
