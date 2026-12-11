@@ -383,12 +383,9 @@ nonisolated final class FlareDiagnostics: @unchecked Sendable {
 
     /// 写入磁盘 / zip 用。成功响应体不落盘，避免带出笔记正文。
     func exportText() async -> String {
-        let base = await Task.detached(priority: .userInitiated) {
+        await Task.detached(priority: .userInitiated) {
             self.buildExportText()
         }.value
-        // IPadLagProbe 在默认 MainActor 隔离下是 @MainActor；导出本就是 async，这里切主线程取快照再追加。
-        let lag = await MainActor.run { IPadLagProbe.shared.snapshotText() }
-        return base + "\n\n" + lag
     }
 
     private func buildExportText() -> String {
