@@ -124,6 +124,7 @@ import dev.dimension.flare.compose.ui.visibility_friends
 import dev.dimension.flare.compose.ui.visibility_self
 import dev.dimension.flare.compose.ui.vote
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineMediaLayout
@@ -1099,6 +1100,18 @@ internal fun StatusActions(
                 }
 
                 is ActionMenu.Item -> {
+                    val clickAction: () -> Unit = {
+                        action.onClicked.let { onClick ->
+                            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+                            onClick.invoke(
+                                ClickContext(
+                                    launcher = {
+                                        launcher.openUri(it)
+                                    },
+                                ),
+                            )
+                        }
+                    }
                     StatusActionButton(
                         modifier = actionModifier,
                         icon =
@@ -1116,18 +1129,9 @@ internal fun StatusActions(
                                 action.count != null &&
                                 index != displayItems.lastIndex,
                         isStretched = isStretched,
-                        onClicked = {
-                            action.onClicked.let { onClick ->
-                                haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-                                onClick.invoke(
-                                    ClickContext(
-                                        launcher = {
-                                            launcher.openUri(it)
-                                        },
-                                    ),
-                                )
-                            }
-                        },
+                        // 转发按钮：长按与短按同一动作（多账号时弹选择器），对齐 iOS「长按转发弹账号」
+                        onLongClicked = if (action.actionFamily == PostActionFamily.Repost) clickAction else null,
+                        onClicked = clickAction,
                     )
                 }
 

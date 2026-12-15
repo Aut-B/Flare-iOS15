@@ -9,7 +9,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 public fun StatusActionButton(
     icon: ImageVector,
@@ -62,6 +64,7 @@ public fun StatusActionButton(
     enabled: Boolean = true,
     withTextMinWidth: Boolean = false,
     isStretched: Boolean = false,
+    onLongClicked: (() -> Unit)? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val appearanceSettings = LocalTimelineAppearance.current
@@ -125,8 +128,9 @@ public fun StatusActionButton(
                     Modifier
                         .height(PlatformTextStyle.current.fontSize.value.dp + 2.dp)
                         .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
-                        .clickable(
+                        .combinedClickable(
                             onClick = onClicked,
+                            onLongClick = onLongClicked,
                             enabled = enabled,
                             interactionSource = interactionSource,
                             indication =
