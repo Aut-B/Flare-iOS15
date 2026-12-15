@@ -34,6 +34,7 @@ import dev.dimension.flare.ui.component.status.StatusActionExtras
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
+import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -49,6 +50,8 @@ private val EditingPlatforms = setOf("mastodon", "misskey")
 private class AndroidStatusActionExtras : StatusActionExtras {
     @Composable
     override fun ScreenshotAction(status: UiTimelineV2.Post) {
+        val iconSize = PlatformTheme.typography.caption.fontSize.value.dp
+        val tint = PlatformTheme.colorScheme.caption
         val context = LocalContext.current
         val view = LocalView.current
         val compositionContext = rememberCompositionContext()
@@ -67,26 +70,33 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                     scope.launch {
                     try {
                         val widthPx = with(density) { ShareCaptureWidth.roundToPx() }
-                        val bitmap =
-                            captureOffscreenShareBitmap(
-                                context = context,
-                                view = view,
-                                parentCompositionContext = compositionContext,
-                                lifecycleOwner = lifecycleOwner,
-                                savedStateRegistryOwner = savedStateRegistryOwner,
-                                viewModelStoreOwner = viewModelStoreOwner,
-                                widthPx = widthPx,
-                            ) {
-                                FlareTheme {
-                                    StatusShareCard(
-                                        statusKey = status.statusKey,
-                                        status = status,
-                                        replies = emptyList(),
-                                        previewStyle = SharePreviewStyle.Card,
-                                        blockInteractions = true,
-                                    )
+                        // 超限不硬失败：逐级等比降宽重渲染（对齐 iOS「超限只降采样」），最多 3 次。
+                        var bitmap: android.graphics.Bitmap? = null
+                        var tryWidth = widthPx
+                        repeat(3) {
+                            if (bitmap != null) return@repeat
+                            bitmap =
+                                captureOffscreenShareBitmap(
+                                    context = context,
+                                    view = view,
+                                    parentCompositionContext = compositionContext,
+                                    lifecycleOwner = lifecycleOwner,
+                                    savedStateRegistryOwner = savedStateRegistryOwner,
+                                    viewModelStoreOwner = viewModelStoreOwner,
+                                    widthPx = tryWidth,
+                                ) {
+                                    FlareTheme {
+                                        StatusShareCard(
+                                            statusKey = status.statusKey,
+                                            status = status,
+                                            replies = emptyList(),
+                                            previewStyle = SharePreviewStyle.Card,
+                                            blockInteractions = true,
+                                        )
+                                    }
                                 }
-                            }
+                            tryWidth = (tryWidth * 0.65f).toInt().coerceAtLeast(240)
+                        }
                         if (bitmap != null) {
                             saveBitmapToDownloads(
                                 context = context,
@@ -105,18 +115,21 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                     }
                 }
             },
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(iconSize),
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Camera,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                tint = tint,
+                modifier = Modifier.size(iconSize),
             )
         }
     }
 
     @Composable
     override fun EditAction(status: UiTimelineV2.Post) {
+        val iconSize = PlatformTheme.typography.caption.fontSize.value.dp
+        val tint = PlatformTheme.colorScheme.caption
         // 与 iOS 一致：仅「本人帖」且平台支持编辑（Mastodon/Misskey）才显示。
         // 之前只探测 editableContent，别人的帖也会成功 → 误显示编辑（用户实测 bug）。
         val specific = status.accountType as? dev.dimension.flare.model.AccountType.Specific ?: return
@@ -133,12 +146,13 @@ private class AndroidStatusActionExtras : StatusActionExtras {
         var showDialog by remember { mutableStateOf(false) }
         IconButton(
             onClick = { showDialog = true },
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(iconSize),
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Pencil,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                tint = tint,
+                modifier = Modifier.size(iconSize),
             )
         }
         if (showDialog) {
