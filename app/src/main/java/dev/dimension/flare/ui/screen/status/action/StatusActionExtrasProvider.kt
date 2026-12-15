@@ -36,6 +36,7 @@ import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
 import dev.dimension.flare.ui.component.status.LocalStatusActionIconSpec
 import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -47,6 +48,37 @@ internal fun ProvideStatusActionExtras(content: @Composable () -> Unit) {
 
 /** 服务端支持「改正文」的平台（与 iOS supportsEditing 一致）。 */
 private val EditingPlatforms = setOf("mastodon", "misskey")
+
+/** 截图前预加载这条帖的全部配图到 Coil 内存缓存（并发 ≤6），对齐 iOS ScreenshotImageLoader。 */
+private suspend fun preloadStatusImages(
+    context: android.content.Context,
+    status: UiTimelineV2.Post,
+) {
+    val urls =
+        status.images
+            .map { it.url }
+            .filter { it.isNotBlank() }
+            .distinct()
+    if (urls.isEmpty()) return
+    val loader = coil3.SingletonImageLoader.get(context)
+    urls.chunked(6).forEach { batch ->
+        kotlinx.coroutines.coroutineScope {
+            batch
+                .map { url ->
+                    kotlinx.coroutines.async {
+                        runCatching {
+                            loader.execute(
+                                coil3.request.ImageRequest
+                                    .Builder(context)
+                                    .data(url)
+                                    .build(),
+                            )
+                        }
+                    }
+                }.awaitAll()
+        }
+    }
+}
 
 private class AndroidStatusActionExtras : StatusActionExtras {
     @Composable
@@ -71,6 +103,9 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                     busy = true
                     scope.launch {
                     try {
+                        // 先按 iOS 思路把这条帖所有配图预加载到 Coil 内存缓存（并发≤6），
+                        // 再离屏渲染——避免「界面上图还没加载完」导致整帖长图缺图/失败。
+                        preloadStatusImages(context, status)
                         val widthPx = with(density) { ShareCaptureWidth.roundToPx() }
                         // 超限不硬失败：逐级等比降宽重渲染（对齐 iOS「超限只降采样」），最多 3 次。
                         var bitmap: android.graphics.Bitmap? = null

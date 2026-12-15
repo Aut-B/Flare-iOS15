@@ -18,4 +18,7 @@ internal data class NotesUpdateRequest(
     val noteId: String,
     @SerialName("text")
     val text: String,
+    /** 编辑时要保留哪些附件：回传原帖 fileIds；null/空表示不动（对齐 Mastodon 的 media_ids 语义）。 */
+    @SerialName("fileIds")
+    val fileIds: List<String>? = null,
 )

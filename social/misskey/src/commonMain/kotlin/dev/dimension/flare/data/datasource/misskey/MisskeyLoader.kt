@@ -73,10 +73,17 @@ internal class MisskeyLoader(
         statusKey: MicroBlogKey,
         content: String,
     ) {
+        // 编辑只发 text 会把附件清空（NotesUpdateRequest 缺 fileIds → 服务端视为无附件）。
+        // 先取回原帖，把原 fileIds 显式回传（对齐 Mastodon 编辑丢图修复 b0fce0bc7 的思路）。
+        val originalFileIds =
+            runCatching { service.notesShow(IPinRequest(noteId = statusKey.id)).fileIds }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
         service.notesUpdate(
             NotesUpdateRequest(
                 noteId = statusKey.id,
                 text = content,
+                fileIds = originalFileIds,
             ),
         )
     }
