@@ -98,21 +98,24 @@ public class DeepLinkPresenter(
                             event.postEvent != null -> {
                                 val postEvent = event.postEvent
                                 val allAccounts = accountRepository.allAccounts.firstOrNull().orEmpty()
-                                val current = allAccounts.firstOrNull { it.accountKey == event.accountKey }
-                                val samePlatformOthers =
+                                // current：先按 accountKey 精确匹配，匹配不到再按 host 兜底，
+                                // 避免「账号列表加载时机/键不一致」导致判定落空、静默不弹。
+                                val current =
+                                    allAccounts.firstOrNull { it.accountKey == event.accountKey }
+                                        ?: allAccounts.firstOrNull { it.accountKey.host == event.accountKey.host }
+                                // 同平台的全部账号（含自己）：数量 > 1 即弹选择器。不再用 platformAvailable
+                                // 过滤——那会把「有账号但暂时不可用」也排掉，导致该弹却不弹。
+                                val samePlatformAccounts =
                                     if (current != null) {
-                                        allAccounts.filter {
-                                            it.platformId == current.platformId &&
-                                                it.accountKey != event.accountKey &&
-                                                it.platformAvailable
-                                        }
+                                        allAccounts.filter { it.platformId == current.platformId }
                                     } else {
                                         emptyList()
                                     }
+                                val samePlatformOthers = samePlatformAccounts.filter { it.accountKey != event.accountKey }
                                 if (postEvent.isRepostAction() && samePlatformOthers.isNotEmpty()) {
-                                    // 多账号：不直接执行，先弹选择器
+                                    // 多账号：不直接执行，先弹选择器（选项含当前账号，可看清「用哪个转发」）
                                     val options =
-                                        (listOfNotNull(current) + samePlatformOthers)
+                                        samePlatformAccounts
                                             .map {
                                                 RepostAccountOption(
                                                     accountKey = it.accountKey,
