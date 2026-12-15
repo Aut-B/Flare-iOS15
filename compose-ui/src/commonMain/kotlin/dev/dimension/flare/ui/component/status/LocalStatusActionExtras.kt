@@ -7,7 +7,19 @@ package dev.dimension.flare.ui.component.status
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import dev.dimension.flare.ui.model.UiTimelineV2
+
+/** 图标规格：由 compose-ui 计算好尺寸/颜色传给 app 实现，保证与平台图标同灰同尺寸。 */
+@androidx.compose.runtime.Immutable
+public data class StatusActionIconSpec(
+    val size: Dp,
+    val tint: Color,
+)
+
+public val LocalStatusActionIconSpec: ProvidableCompositionLocal<StatusActionIconSpec?> =
+    staticCompositionLocalOf { null }
 
 public interface StatusActionExtras {
     /** 相机按钮：点一下直接出整帖长图（截图/保存）。 */

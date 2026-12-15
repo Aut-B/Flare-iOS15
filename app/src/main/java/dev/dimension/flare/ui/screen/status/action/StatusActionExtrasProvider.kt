@@ -34,7 +34,8 @@ import dev.dimension.flare.ui.component.status.StatusActionExtras
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
-import dev.dimension.flare.ui.theme.PlatformTheme
+import dev.dimension.flare.ui.component.status.LocalStatusActionIconSpec
+import androidx.compose.material3.MaterialTheme
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -50,8 +51,9 @@ private val EditingPlatforms = setOf("mastodon", "misskey")
 private class AndroidStatusActionExtras : StatusActionExtras {
     @Composable
     override fun ScreenshotAction(status: UiTimelineV2.Post) {
-        val iconSize = PlatformTheme.typography.caption.fontSize.value.dp
-        val tint = PlatformTheme.colorScheme.caption
+        val spec = LocalStatusActionIconSpec.current
+        val iconSize = spec?.size ?: 14.dp
+        val tint = spec?.tint ?: MaterialTheme.colorScheme.onSurfaceVariant
         val context = LocalContext.current
         val view = LocalView.current
         val compositionContext = rememberCompositionContext()
@@ -128,8 +130,9 @@ private class AndroidStatusActionExtras : StatusActionExtras {
 
     @Composable
     override fun EditAction(status: UiTimelineV2.Post) {
-        val iconSize = PlatformTheme.typography.caption.fontSize.value.dp
-        val tint = PlatformTheme.colorScheme.caption
+        val spec = LocalStatusActionIconSpec.current
+        val iconSize = spec?.size ?: 14.dp
+        val tint = spec?.tint ?: MaterialTheme.colorScheme.onSurfaceVariant
         // 与 iOS 一致：仅「本人帖」且平台支持编辑（Mastodon/Misskey）才显示。
         // 之前只探测 editableContent，别人的帖也会成功 → 误显示编辑（用户实测 bug）。
         val specific = status.accountType as? dev.dimension.flare.model.AccountType.Specific ?: return

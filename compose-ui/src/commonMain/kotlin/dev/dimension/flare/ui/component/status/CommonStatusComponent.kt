@@ -298,7 +298,16 @@ public fun CommonStatusComponent(
                                 )
                             }
                             // 相机：平台图标之后、时间之前（对齐 iOS header meta 行）
-                            LocalStatusActionExtras.current?.let { it.ScreenshotAction(item) }
+                            // 用与平台图标同尺寸/同灰的规格，保证视觉一致
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                LocalStatusActionIconSpec provides
+                                    StatusActionIconSpec(
+                                        size = PlatformTheme.typography.caption.fontSize.value.dp,
+                                        tint = PlatformTheme.colorScheme.caption,
+                                    ),
+                            ) {
+                                LocalStatusActionExtras.current?.let { it.ScreenshotAction(item) }
+                            }
                             if (!isDetail) {
                                 DateTimeText(
                                     item.createdAt,
@@ -307,7 +316,15 @@ public fun CommonStatusComponent(
                                 )
                             }
                             // 铅笔：时间之后（仅本人帖 + Mastodon/Misskey，内部判定）
-                            LocalStatusActionExtras.current?.let { it.EditAction(item) }
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                LocalStatusActionIconSpec provides
+                                    StatusActionIconSpec(
+                                        size = PlatformTheme.typography.caption.fontSize.value.dp,
+                                        tint = PlatformTheme.colorScheme.caption,
+                                    ),
+                            ) {
+                                LocalStatusActionExtras.current?.let { it.EditAction(item) }
+                            }
                             if (appearanceSettings.aiConfig.agent) {
                                 PlatformIconButton(
                                     onClick = {
