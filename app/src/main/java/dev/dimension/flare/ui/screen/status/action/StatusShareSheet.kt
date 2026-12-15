@@ -42,6 +42,7 @@ import androidx.compose.material3.ToggleButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionContext
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -106,6 +107,7 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.status.StatusShareImageLimits
+import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
 import dev.dimension.flare.ui.screen.compose.ShortcutComposeActivity
 import dev.dimension.flare.ui.theme.FlareTheme
@@ -173,6 +175,15 @@ internal fun StatusShareSheet(
         }.invoke()
     }
     val status = state.status.takeSuccess()
+    // 编辑已发帖：用 editableContent 探测——Mastodon/Misskey 覆写了 editStatus、
+    // 基类 PostLoader 默认 throw，所以只有支持编辑的平台会成功返回原文，天然只在这两平台显示入口。
+    var editableContent by remember(accountType, statusKey) { mutableStateOf<String?>(null) }
+    var showEditDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(accountType, statusKey) {
+        StatusManageActions.editableContent(accountType, statusKey) { content, _ ->
+            editableContent = content
+        }
+    }
     val imageLoading = remember(status, state.selectedReplies, previewTheme, previewStyle, imageAttempt) { ShareImageLoading() }
     val shareCaptureWidthPx =
         with(density) {
@@ -436,6 +447,21 @@ internal fun StatusShareSheet(
                 Text(text = stringResource(id = R.string.status_share_save_screenshot))
             }
 
+            if (editableContent != null) {
+                FilledTonalButton(onClick = { showEditDialog = true }) {
+                    Text(text = stringResource(R.string.status_edit))
+                }
+            }
+            if (showEditDialog && editableContent != null) {
+                StatusEditDialog(
+                    initialContent = editableContent.orEmpty(),
+                    onDismiss = { showEditDialog = false },
+                    onSave = { newContent ->
+                        StatusManageActions.edit(accountType, statusKey, newContent) { _ -> }
+                        showEditDialog = false
+                    },
+                )
+            }
             if (fxShareUrl != null) {
                 FilledTonalButton(
                     onClick = {

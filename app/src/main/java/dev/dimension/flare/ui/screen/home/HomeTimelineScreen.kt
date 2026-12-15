@@ -135,6 +135,7 @@ import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import dev.dimension.flare.ui.screen.status.action.RepostAccountPickerDialog
 import moe.tlaster.precompose.molecule.producePresenter
 import dev.dimension.flare.ui.component.Text as FlareText
 
@@ -240,6 +241,13 @@ internal fun HomeTimelineScreen(
                                             .fillMaxHeight(),
                                 )
                             }
+                        }
+                        tabItemState.repostAccountPicker?.let { picker ->
+                            RepostAccountPickerDialog(
+                                picker = picker,
+                                onChoose = { key -> tabItemState.chooseRepostAccount(key) },
+                                onCancel = { tabItemState.cancelRepostAccountPicker() },
+                            )
                         }
                     }
                 }

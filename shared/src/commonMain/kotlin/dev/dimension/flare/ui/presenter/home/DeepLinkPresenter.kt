@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.presenter.home
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,25 +9,45 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import dev.dimension.flare.common.deeplink.PlatformDeepLinkMatcher
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
+import dev.dimension.flare.data.datasource.microblog.PostEvent
+import dev.dimension.flare.data.datasource.microblog.SemanticPostAction
 import dev.dimension.flare.data.datasource.microblog.capabilities
 import dev.dimension.flare.data.datastore.model.LinkOpenDefaultMethod
 import dev.dimension.flare.data.datastore.model.methodFor
+import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.data.repository.accountServiceFlow
 import dev.dimension.flare.data.translation.PreTranslationService
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformRegistry
 import dev.dimension.flare.ui.model.DeeplinkEvent
 import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.route.DeeplinkRoute
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+
+/** 转发多账号选择器：点转发时若同平台有多个账号，弹层让用户选「用哪个账号转发」。 */
+@Immutable
+public data class RepostAccountOption(
+    public val accountKey: MicroBlogKey,
+    public val platformDisplayName: String,
+    public val platformIcon: IconType,
+)
+
+@Immutable
+public data class RepostAccountPicker(
+    public val postEvent: PostEvent,
+    public val options: ImmutableList<RepostAccountOption>,
+)
 
 public class DeepLinkPresenter(
     private val onRoute: (DeeplinkRoute) -> Unit,
@@ -40,6 +61,14 @@ public class DeepLinkPresenter(
     @androidx.compose.runtime.Immutable
     public interface State {
         public fun handle(url: String)
+
+        /** 转发多账号：待选择时非空；UI 侧据此渲染选择弹层。带默认实现以兼容旧消费者。 */
+        public val repostAccountPicker: RepostAccountPicker?
+            get() = null
+
+        public fun chooseRepostAccount(accountKey: MicroBlogKey) {}
+
+        public fun cancelRepostAccountPicker() {}
     }
 
     private val deepLinkFlow by lazy {
@@ -57,6 +86,9 @@ public class DeepLinkPresenter(
     @Composable
     override fun body(): State {
         var pendingUrl by remember { mutableStateOf<String?>(null) }
+        var repostPicker by remember { mutableStateOf<RepostAccountPicker?>(null) }
+        var pendingRepostEvent by remember { mutableStateOf<PostEvent?>(null) }
+
         pendingUrl?.let { url ->
             LaunchedEffect(url) {
                 if (DeeplinkEvent.isDeeplinkEvent(url)) {
@@ -64,13 +96,41 @@ public class DeepLinkPresenter(
                     if (event != null) {
                         when {
                             event.postEvent != null -> {
-                                accountServiceFlow(
-                                    accountType = AccountType.Specific(event.accountKey),
-                                    repository = accountRepository,
-                                ).firstOrNull()?.let { service ->
-                                    service.capabilities.post
-                                        ?.postEventHandler
-                                        ?.handleEvent(event.postEvent)
+                                val postEvent = event.postEvent
+                                val allAccounts = accountRepository.allAccounts.firstOrNull().orEmpty()
+                                val current = allAccounts.firstOrNull { it.accountKey == event.accountKey }
+                                val samePlatformOthers =
+                                    if (current != null) {
+                                        allAccounts.filter {
+                                            it.platformId == current.platformId &&
+                                                it.accountKey != event.accountKey &&
+                                                it.platformAvailable
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
+                                if (postEvent.isRepostAction() && samePlatformOthers.isNotEmpty()) {
+                                    // 多账号：不直接执行，先弹选择器
+                                    val options =
+                                        (listOfNotNull(current) + samePlatformOthers)
+                                            .map {
+                                                RepostAccountOption(
+                                                    accountKey = it.accountKey,
+                                                    platformDisplayName = it.platformDisplayName,
+                                                    platformIcon = it.platformIcon,
+                                                )
+                                            }.toImmutableList()
+                                    pendingRepostEvent = postEvent
+                                    repostPicker = RepostAccountPicker(postEvent = postEvent, options = options)
+                                } else {
+                                    accountServiceFlow(
+                                        accountType = AccountType.Specific(event.accountKey),
+                                        repository = accountRepository,
+                                    ).firstOrNull()?.let { service ->
+                                        service.capabilities.post
+                                            ?.postEventHandler
+                                            ?.handleEvent(postEvent)
+                                    }
                                 }
                             }
 
@@ -191,9 +251,44 @@ public class DeepLinkPresenter(
             }
         }
 
+        // 选定账号后：用所选账号重建事件并执行
+        var chosenAccountKey by remember { mutableStateOf<MicroBlogKey?>(null) }
+        LaunchedEffect(chosenAccountKey) {
+            val key = chosenAccountKey ?: return@LaunchedEffect
+            val base = pendingRepostEvent
+            chosenAccountKey = null
+            pendingRepostEvent = null
+            repostPicker = null
+            if (base != null) {
+                val rebuilt = base.withAccountKey(key)
+                if (rebuilt != null) {
+                    accountServiceFlow(
+                        accountType = AccountType.Specific(key),
+                        repository = accountRepository,
+                    ).firstOrNull()?.let { service ->
+                        service.capabilities.post
+                            ?.postEventHandler
+                            ?.handleEvent(rebuilt)
+                    }
+                }
+            }
+        }
+
         return object : State {
             override fun handle(url: String) {
                 pendingUrl = url
+            }
+
+            override val repostAccountPicker: RepostAccountPicker?
+                get() = repostPicker
+
+            override fun chooseRepostAccount(accountKey: MicroBlogKey) {
+                chosenAccountKey = accountKey
+            }
+
+            override fun cancelRepostAccountPicker() {
+                repostPicker = null
+                pendingRepostEvent = null
             }
         }
     }
@@ -204,3 +299,27 @@ private fun Map<UiAccount, PlatformDeepLinkMatcher.Match>.defaultHost(): String?
     if (hosts.size != 1) return null
     return hosts.single()
 }
+
+/** 是否为「发起转发」类事件（不含取消转发/点赞等）。 */
+private fun PostEvent.isRepostAction(): Boolean =
+    when (this) {
+        is PostEvent.Mastodon.Reblog -> !reblogged
+        is PostEvent.XQT.Retweet -> !retweeted
+        is PostEvent.Bluesky.Reblog -> repostUri == null
+        is PostEvent.Misskey.Renote -> true
+        is PostEvent.Nostr.Repost -> repostEventId == null
+        is PostEvent.Semantic -> action == SemanticPostAction.Repost
+        else -> false
+    }
+
+/** 用另一个账号重建转发事件（各平台事件都带 accountKey，可 copy 替换）。 */
+private fun PostEvent.withAccountKey(newKey: MicroBlogKey): PostEvent? =
+    when (this) {
+        is PostEvent.Mastodon.Reblog -> copy(accountKey = newKey)
+        is PostEvent.XQT.Retweet -> copy(accountKey = newKey)
+        is PostEvent.Bluesky.Reblog -> copy(accountKey = newKey)
+        is PostEvent.Misskey.Renote -> copy(accountKey = newKey)
+        is PostEvent.Nostr.Repost -> copy(accountKey = newKey)
+        is PostEvent.Semantic -> copy(accountKey = newKey)
+        else -> null
+    }

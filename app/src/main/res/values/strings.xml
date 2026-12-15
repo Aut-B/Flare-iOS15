@@ -1030,4 +1030,6 @@
     <string name="status_share_screenshot">Screenshot</string>
     <string name="status_share_save_screenshot">Save screenshot</string>
     <string name="settings_post_action_family_screenshot">Screenshot</string>
+    <string name="repost_choose_account">Choose an account to repost</string>
+    <string name="status_edit">Edit post</string>
 </resources>

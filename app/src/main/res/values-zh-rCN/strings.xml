@@ -965,4 +965,6 @@
     <string name="status_share_screenshot">截图</string>
     <string name="status_share_save_screenshot">保存截图</string>
     <string name="settings_post_action_family_screenshot">截图</string>
+    <string name="repost_choose_account">选择转发账号</string>
+    <string name="status_edit">编辑帖子</string>
 </resources>
