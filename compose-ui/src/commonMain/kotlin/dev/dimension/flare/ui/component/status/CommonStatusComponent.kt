@@ -70,6 +70,7 @@ import compose.icons.fontawesomeicons.solid.Robot
 import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import compose.icons.fontawesomeicons.solid.Tv
 import dev.dimension.flare.compose.ui.Res
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.compose.ui.bookmark_add
 import dev.dimension.flare.compose.ui.bookmark_remove
 import dev.dimension.flare.compose.ui.channel_title
@@ -508,6 +509,7 @@ public fun CommonStatusComponent(
                     ) {
                         StatusActions(
                             item.actions,
+                            status = item,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -522,6 +524,7 @@ public fun CommonStatusComponent(
                     ) {
                         StatusActions(
                             item.actions,
+                            status = item,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -1018,13 +1021,15 @@ public fun StatusVisibilityComponent(
 internal fun StatusActions(
     items: ImmutableList<ActionMenu>,
     modifier: Modifier = Modifier,
+    status: UiTimelineV2.Post? = null,
 ) {
     val appearanceSettings = LocalTimelineAppearance.current
     val displayItems =
         remember(items, appearanceSettings.postActionLayout) {
             items.applyPostActionLayout(appearanceSettings.postActionLayout).filterNot { it == ActionMenu.Divider }
         }
-    if (displayItems.isEmpty()) return
+    val extras = LocalStatusActionExtras.current
+    if (displayItems.isEmpty() && (status == null || extras == null)) return
     val haptics = LocalHapticFeedback.current
     val launcher = LocalUriHandler.current
     val isStretched = appearanceSettings.postActionStyle == PostActionStyle.Stretch
@@ -1130,6 +1135,11 @@ internal fun StatusActions(
                 // divider is only supported in group
                 ActionMenu.Divider -> {}
             }
+        }
+        // 操作行额外按钮：相机（长截图/保存）在前，编辑紧挨其右（对齐 iOS 操作行）
+        if (status != null && extras != null) {
+            extras.ScreenshotAction(status)
+            extras.EditAction(status)
         }
     }
 }

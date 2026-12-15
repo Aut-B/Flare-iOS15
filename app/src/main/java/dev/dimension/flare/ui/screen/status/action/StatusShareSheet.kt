@@ -137,7 +137,7 @@ private val ShareCardPadding = 64.dp
 private val ShareCardShapeCornerRadius = 16.dp
 private val ShareCardShadowCornerRadius = 12.dp
 private val ShareCardShadowRadius = 16.dp
-private val ShareCaptureWidth = ShareCardWidth + ShareCardPadding * 2
+internal val ShareCaptureWidth = ShareCardWidth + ShareCardPadding * 2
 private const val SHARE_LONG_CAPTURE_HEIGHT_THRESHOLD_PX = 4096
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -638,7 +638,7 @@ private fun StatusSharePreview(
 }
 
 @Composable
-private fun StatusShareCard(
+internal fun StatusShareCard(
     statusKey: MicroBlogKey,
     status: UiTimelineV2?,
     replies: List<UiTimelineV2>,
@@ -828,7 +828,7 @@ private fun View.findCaptureHostView(): ViewGroup? =
         ?: rootView as? ViewGroup
         ?: parent as? ViewGroup
 
-private suspend fun saveBitmapToDownloads(
+internal suspend fun saveBitmapToDownloads(
     context: Context,
     downloadManager: AndroidDownloadManager,
     bitmap: Bitmap,

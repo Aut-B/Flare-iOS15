@@ -72,6 +72,10 @@ fun FlareApp(content: @Composable () -> Unit) {
                         ),
                 )
             },
-        content = content,
+        content = {
+            dev.dimension.flare.ui.screen.status.action.ProvideStatusActionExtras {
+                content()
+            }
+        },
     )
 }
