@@ -51,25 +51,22 @@ internal fun ProvideStatusActionExtras(content: @Composable () -> Unit) {
 /** 服务端支持「改正文」的平台（与 iOS supportsEditing 一致）。 */
 private val EditingPlatforms = setOf("mastodon", "misskey")
 
-/** 截图前预加载这条帖的全部配图到 Coil 内存缓存（并发 ≤6），对齐 iOS ScreenshotImageLoader。
- *  覆盖：主配图、引用帖（递归 quotes）配图、链接预览卡缩略图（card.media）。只针对这一条帖，不缓存整页。 */
+/** 截图前预加载配图到 Coil 内存缓存（并发 ≤6），对齐 iOS ScreenshotImageLoader。
+ *  覆盖：本帖主配图 + 链接预览卡缩略图（card.media）。只针对这一条帖，不缓存整页。
+ *  限制：引用帖（quote）的图挂在 PostPresentation.quotes，而操作行拿到的只是 Post，
+ *  取不到引用帖数据——这部分需 Presenter 层才能覆盖，如实标注。 */
 private suspend fun preloadStatusImages(
     context: android.content.Context,
     status: UiTimelineV2.Post,
 ) {
-    val urls = mutableListOf<String>()
-
-    fun collect(post: UiTimelineV2.Post) {
-        post.images.forEach { if (it.url.isNotBlank()) urls += it.url }
-        post.card?.media?.let { if (it.url.isNotBlank()) urls += it.url }
-        post.quotes.forEach { collect(it) }
-    }
-    collect(status)
-
-    val distinct = urls.distinct()
-    if (distinct.isEmpty()) return
+    val urls =
+        buildList {
+            status.images.forEach { if (it.url.isNotBlank()) add(it.url) }
+            status.card?.media?.let { if (it.url.isNotBlank()) add(it.url) }
+        }.distinct()
+    if (urls.isEmpty()) return
     val loader = coil3.SingletonImageLoader.get(context)
-    distinct.chunked(6).forEach { batch ->
+    urls.chunked(6).forEach { batch ->
         coroutineScope {
             batch
                 .map { url ->
