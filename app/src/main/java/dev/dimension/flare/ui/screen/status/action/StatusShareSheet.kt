@@ -126,7 +126,7 @@ private enum class SharePreviewTheme {
     Dark,
 }
 
-private enum class SharePreviewStyle {
+internal enum class SharePreviewStyle {
     Card,
     Content,
 }
