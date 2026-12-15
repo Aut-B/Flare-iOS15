@@ -116,7 +116,7 @@ final class SharedVideoPlayer {
             return (player, self.position(session))
         }
         let position = position ?? MediaPlaybackMemory.shared.position(for: source.originalUrl)
-        self.usesVideoCache = usesVideoCache
+        self.usesVideoCache = false // 禁用 GSPlayer 缓存加载(loader- 约定为库内部实现，升级即可能失效) → 曾致全部 mp4 视频失败；先走原生 AVPlayerItem
         generation += 1
         stopObserving()
         player.pause()
@@ -533,12 +533,9 @@ public final class VideoPlaybackSession {
                 let forceRelay = false
                 #endif
                 // Keep remote TLS, proxy policy, and credentials in ProxyNetwork, outside GSPlayer's downloader.
-                var source = try await MediaProxy.shared.playbackSource(media: request.media, forceRelay: forceRelay)
-                let usesVideoCache = await SharedVideoPlayer.shared.canCache(source)
-                if forceRelay, !usesVideoCache, !Task.isCancelled {
-                    MediaProxy.shared.release(source: source)
-                    source = try await MediaProxy.shared.playbackSource(media: request.media, forceRelay: false)
-                }
+                let source = try await MediaProxy.shared.playbackSource(media: request.media, forceRelay: forceRelay)
+                let usesVideoCache = false // 禁用 GSPlayer 缓存路径（同上）：仍走 MediaProxy 转发以保留 headers/cookie，但用原生 AVPlayerItem
+                // 禁用缓存路径后不再因 !usesVideoCache 回退到非转发（那会丢 headers/cookie）；forceRelay 保持不变
                 let playbackFile: LivePhotoPlaybackFile?
                 do {
                     #if os(iOS)
