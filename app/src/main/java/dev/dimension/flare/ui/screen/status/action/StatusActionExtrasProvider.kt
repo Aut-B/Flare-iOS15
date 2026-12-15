@@ -4,7 +4,7 @@
 // 编辑：editableContent 探测成功（基类 PostLoader.editStatus 默认 throw，仅这两个平台覆写）才显示。
 package dev.dimension.flare.ui.screen.status.action
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -42,6 +42,9 @@ internal fun ProvideStatusActionExtras(content: @Composable () -> Unit) {
     val extras = remember { AndroidStatusActionExtras() }
     CompositionLocalProvider(LocalStatusActionExtras provides extras, content = content)
 }
+
+/** 服务端支持「改正文」的平台（与 iOS supportsEditing 一致）。 */
+private val EditingPlatforms = setOf("mastodon", "misskey")
 
 private class AndroidStatusActionExtras : StatusActionExtras {
     @Composable
@@ -91,6 +94,10 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                                 bitmap = bitmap,
                                 statusKey = status.statusKey.toString(),
                             )
+                        } else {
+                            android.widget.Toast
+                                .makeText(context, "截图失败：内容过大或图片未加载完成", android.widget.Toast.LENGTH_SHORT)
+                                .show()
                         }
                     } finally {
                         busy = false
@@ -98,17 +105,24 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                     }
                 }
             },
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.size(18.dp),
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Camera,
                 contentDescription = null,
+                modifier = Modifier.size(14.dp),
             )
         }
     }
 
     @Composable
     override fun EditAction(status: UiTimelineV2.Post) {
+        // 与 iOS 一致：仅「本人帖」且平台支持编辑（Mastodon/Misskey）才显示。
+        // 之前只探测 editableContent，别人的帖也会成功 → 误显示编辑（用户实测 bug）。
+        val specific = status.accountType as? dev.dimension.flare.model.AccountType.Specific ?: return
+        val userKey = status.user?.key ?: return
+        if (specific.accountKey.id != userKey.id || specific.accountKey.host != userKey.host) return
+        if (status.platformId.lowercase() !in EditingPlatforms) return
         var editable by remember(status.statusKey) { mutableStateOf<String?>(null) }
         LaunchedEffect(status.statusKey) {
             StatusManageActions.editableContent(status.accountType, status.statusKey) { content, _ ->
@@ -119,11 +133,12 @@ private class AndroidStatusActionExtras : StatusActionExtras {
         var showDialog by remember { mutableStateOf(false) }
         IconButton(
             onClick = { showDialog = true },
-            modifier = Modifier.padding(horizontal = 2.dp),
+            modifier = Modifier.size(18.dp),
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Pencil,
                 contentDescription = null,
+                modifier = Modifier.size(14.dp),
             )
         }
         if (showDialog) {

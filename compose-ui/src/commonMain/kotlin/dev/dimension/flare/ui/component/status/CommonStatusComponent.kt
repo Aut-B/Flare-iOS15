@@ -70,7 +70,6 @@ import compose.icons.fontawesomeicons.solid.Robot
 import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import compose.icons.fontawesomeicons.solid.Tv
 import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.compose.ui.bookmark_add
 import dev.dimension.flare.compose.ui.bookmark_remove
 import dev.dimension.flare.compose.ui.channel_title
@@ -297,6 +296,8 @@ public fun CommonStatusComponent(
                                     color = PlatformTheme.colorScheme.caption,
                                 )
                             }
+                            // 相机：平台图标之后、时间之前（对齐 iOS header meta 行）
+                            LocalStatusActionExtras.current?.let { it.ScreenshotAction(item) }
                             if (!isDetail) {
                                 DateTimeText(
                                     item.createdAt,
@@ -304,6 +305,8 @@ public fun CommonStatusComponent(
                                     color = PlatformTheme.colorScheme.caption,
                                 )
                             }
+                            // 铅笔：时间之后（仅本人帖 + Mastodon/Misskey，内部判定）
+                            LocalStatusActionExtras.current?.let { it.EditAction(item) }
                             if (appearanceSettings.aiConfig.agent) {
                                 PlatformIconButton(
                                     onClick = {
@@ -509,7 +512,6 @@ public fun CommonStatusComponent(
                     ) {
                         StatusActions(
                             item.actions,
-                            status = item,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -524,7 +526,6 @@ public fun CommonStatusComponent(
                     ) {
                         StatusActions(
                             item.actions,
-                            status = item,
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
@@ -1021,15 +1022,13 @@ public fun StatusVisibilityComponent(
 internal fun StatusActions(
     items: ImmutableList<ActionMenu>,
     modifier: Modifier = Modifier,
-    status: UiTimelineV2.Post? = null,
 ) {
     val appearanceSettings = LocalTimelineAppearance.current
     val displayItems =
         remember(items, appearanceSettings.postActionLayout) {
             items.applyPostActionLayout(appearanceSettings.postActionLayout).filterNot { it == ActionMenu.Divider }
         }
-    val extras = LocalStatusActionExtras.current
-    if (displayItems.isEmpty() && (status == null || extras == null)) return
+    if (displayItems.isEmpty()) return
     val haptics = LocalHapticFeedback.current
     val launcher = LocalUriHandler.current
     val isStretched = appearanceSettings.postActionStyle == PostActionStyle.Stretch
@@ -1135,11 +1134,6 @@ internal fun StatusActions(
                 // divider is only supported in group
                 ActionMenu.Divider -> {}
             }
-        }
-        // 操作行额外按钮：相机（长截图/保存）在前，编辑紧挨其右（对齐 iOS 操作行）
-        if (status != null && extras != null) {
-            extras.ScreenshotAction(status)
-            extras.EditAction(status)
         }
     }
 }
