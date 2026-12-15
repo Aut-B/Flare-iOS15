@@ -36,7 +36,9 @@ import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
 import dev.dimension.flare.ui.component.status.LocalStatusActionIconSpec
 import androidx.compose.material3.MaterialTheme
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import org.koin.compose.koinInject
 
@@ -62,10 +64,10 @@ private suspend fun preloadStatusImages(
     if (urls.isEmpty()) return
     val loader = coil3.SingletonImageLoader.get(context)
     urls.chunked(6).forEach { batch ->
-        kotlinx.coroutines.coroutineScope {
+        coroutineScope {
             batch
                 .map { url ->
-                    kotlinx.coroutines.async {
+                    async {
                         runCatching {
                             loader.execute(
                                 coil3.request.ImageRequest
