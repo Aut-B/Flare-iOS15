@@ -39,6 +39,9 @@ import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
 import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -53,6 +56,12 @@ internal fun ProvideStatusActionExtras(content: @Composable () -> Unit) {
 
 /** 服务端支持「改正文」的平台（与 iOS supportsEditing 一致）。 */
 private val EditingPlatforms = setOf("mastodon", "misskey")
+
+/**
+ * 截图专用 app 级 scope：不挂 composable/LaunchedEffect，列表项重组或弹层关闭都不取消。
+ * 用 Main.immediate 保证 Compose 相关工作在主线程；渲染本身是 suspend 且内部会切帧。
+ */
+private val screenshotScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
 /**
  * 截图前预加载配图到 Coil 内存缓存（并发 ≤6），对齐 iOS ScreenshotImageLoader。
@@ -150,7 +159,10 @@ private class AndroidStatusActionExtras : StatusActionExtras {
             }
             val fullPresentation = shareState.status.takeSuccess()
             LaunchedEffect(fullPresentation) {
+                // 真正的渲染/保存交给 app 级 scope：LaunchedEffect 本身会随列表项重组被取消，
+                // 但启动后的任务跑在 screenshotScope 上，不会被取消（修 JobCancellationException）。
                 val renderTarget: UiTimelineV2 = fullPresentation ?: status
+                screenshotScope.launch {
                 try {
                     preloadStatusImages(context, renderTarget)
                     val widthPx = with(density) { ShareCaptureWidth.roundToPx() }
@@ -190,7 +202,7 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                             when {
                                 err is OutOfMemoryError -> "内存不足（图过大）"
                                 err == null -> "未拿到位图（未知原因）"
-                                else -> (err::class.simpleName ?: "异常") + "：" + (err.message?.take(80) ?: "")
+                                else -> err.toString().take(120)
                             }
                         android.widget.Toast
                             .makeText(context, "截图失败：" + reason, android.widget.Toast.LENGTH_LONG)
@@ -199,6 +211,7 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 } finally {
                     busy = false
                     captureRequested = false
+                }
                 }
             }
         }
