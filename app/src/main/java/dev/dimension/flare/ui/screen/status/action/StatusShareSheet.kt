@@ -138,6 +138,9 @@ private val ShareCardShapeCornerRadius = 16.dp
 private val ShareCardShadowCornerRadius = 12.dp
 private val ShareCardShadowRadius = 16.dp
 internal val ShareCaptureWidth = ShareCardWidth + ShareCardPadding * 2
+
+/** 最近一次离屏截图失败的真实原因（OOM/尺寸/宿主等），供调用方在 Toast 里带出来。 */
+internal var lastShareCaptureError: Throwable? = null
 private const val SHARE_LONG_CAPTURE_HEIGHT_THRESHOLD_PX = 4096
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -820,6 +823,7 @@ internal suspend fun captureOffscreenShareBitmap(
             composeView.disposeComposition()
         }
     }.onFailure {
+        lastShareCaptureError = it
         it.printStackTrace()
     }.getOrNull()
 

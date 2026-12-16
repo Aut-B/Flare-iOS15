@@ -154,33 +154,29 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 try {
                     preloadStatusImages(context, renderTarget)
                     val widthPx = with(density) { ShareCaptureWidth.roundToPx() }
-                    // 超限不硬失败：逐级等比降宽重渲染，最多 3 次。
-                    var bitmap: android.graphics.Bitmap? = null
-                    var tryWidth = widthPx
-                    repeat(3) {
-                        if (bitmap != null) return@repeat
-                        bitmap =
-                            captureOffscreenShareBitmap(
-                                context = context,
-                                view = view,
-                                parentCompositionContext = compositionContext,
-                                lifecycleOwner = lifecycleOwner,
-                                savedStateRegistryOwner = savedStateRegistryOwner,
-                                viewModelStoreOwner = viewModelStoreOwner,
-                                widthPx = tryWidth,
-                            ) {
-                                FlareTheme {
-                                    StatusShareCard(
-                                        statusKey = status.statusKey,
-                                        status = renderTarget,
-                                        replies = emptyList(),
-                                        previewStyle = SharePreviewStyle.Card,
-                                        blockInteractions = true,
-                                    )
-                                }
+                    // 不再降宽重试：降宽会让文字换行变多、总高度更大，counterproductive。
+                    // 上限已在 StatusShareImageLimits 放宽到 40M px；失败时把真实原因带出来。
+                    lastShareCaptureError = null
+                    val bitmap =
+                        captureOffscreenShareBitmap(
+                            context = context,
+                            view = view,
+                            parentCompositionContext = compositionContext,
+                            lifecycleOwner = lifecycleOwner,
+                            savedStateRegistryOwner = savedStateRegistryOwner,
+                            viewModelStoreOwner = viewModelStoreOwner,
+                            widthPx = widthPx,
+                        ) {
+                            FlareTheme {
+                                StatusShareCard(
+                                    statusKey = status.statusKey,
+                                    status = renderTarget,
+                                    replies = emptyList(),
+                                    previewStyle = SharePreviewStyle.Card,
+                                    blockInteractions = true,
+                                )
                             }
-                        tryWidth = (tryWidth * 0.65f).toInt().coerceAtLeast(240)
-                    }
+                        }
                     if (bitmap != null) {
                         saveBitmapToDownloads(
                             context = context,
@@ -189,8 +185,15 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                             statusKey = status.statusKey.toString(),
                         )
                     } else {
+                        val err = lastShareCaptureError
+                        val reason =
+                            when {
+                                err is OutOfMemoryError -> "内存不足（图过大）"
+                                err == null -> "未拿到位图（未知原因）"
+                                else -> (err::class.simpleName ?: "异常") + "：" + (err.message?.take(80) ?: "")
+                            }
                         android.widget.Toast
-                            .makeText(context, "截图失败：内容过大或图片未加载完成", android.widget.Toast.LENGTH_SHORT)
+                            .makeText(context, "截图失败：" + reason, android.widget.Toast.LENGTH_LONG)
                             .show()
                     }
                 } finally {
