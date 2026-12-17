@@ -398,7 +398,7 @@ internal class VVOService private constructor(
                             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                         )
                         header("Accept-Language", "zh-CN,zh;q=0.9")
-                        if (hops > 0) header(HttpHeaders.Referer, "https://weibo.com/")
+                        if (hops > 0) header("Referer", "https://weibo.com/")
                     }
                 lastStatus = response.status.value
                 val setCookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
