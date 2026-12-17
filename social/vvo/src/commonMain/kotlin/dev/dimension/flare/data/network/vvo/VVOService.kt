@@ -19,6 +19,7 @@ import dev.dimension.flare.data.network.vvo.api.createTimelineApi
 import dev.dimension.flare.data.network.vvo.api.createUserApi
 import dev.dimension.flare.data.network.vvo.model.Config
 import dev.dimension.flare.data.network.vvo.model.EmojiData
+import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.UploadResponse
 import dev.dimension.flare.data.network.vvo.model.VVOResponse
 import dev.dimension.flare.data.platform.VVoCredential
@@ -347,6 +348,9 @@ internal class VVOService private constructor(
 
     private suspend fun currentChocolate(): String? = currentCredential()?.chocolate
 
+    /// 当前凭据里的 cookie 原文（网页版转发要拿它和 XSRF-TOKEN 同源配对）。
+    suspend fun currentCookieHeader(): String = currentChocolate().orEmpty()
+
     /// 微博网页版（weibo.com/ajax）要的 XSRF-TOKEN 在 cookie 里。
     /// **不再按长度判废**：208 的「6 位短值判废」只是假设（认为 6 位是
     /// m.weibo.cn 的 st 残留），但从没有服务端报文证明短值一定无效；
@@ -363,23 +367,30 @@ internal class VVOService private constructor(
     /// 网页版 XSRF-TOKEN 只有访问过 weibo.com 才会由服务端 Set-Cookie 下发；
     /// m.weibo.cn 登录的 cookie 里通常没有。转发前先 warm-up GET weibo.com，
     /// 把响应里新下发的 XSRF-TOKEN（以及被刷新的 SUB/SUBP）merge 回 cookie 并落库。
-    /// 拿不到返回 null，由调用方决定兜底（不再在这里直接判死）。
-    suspend fun warmupWebXsrf(): String? {
-        val cred = currentCredential() ?: return webXsrfToken()
+    /// 返回的 cookieHeader 是**含这个 token 的那一份 cookie**——网页版请求的
+    /// X-Xsrf-Token 与 Cookie 必须同源：warm-up 轮换了 token 而凭据流还没把新
+    /// cookie 推给请求时，header 是新 token、cookie 是旧的，weibo.com 直接拒。
+    suspend fun warmupWebXsrf(): VVOWebXsrf {
+        val cred = currentCredential()
+            ?: return VVOWebXsrf(token = null, cookieHeader = "", note = "无凭据")
         return try {
-            val client = httpClientFactory {
-                install(VVOHeaderPlugin) {
-                    chocolateProvider = { cred.chocolate }
-                }
-            }
-            // 两次尝试：第一次没拿到 token 时立刻再 GET 一次——服务端有时第一次
-            // 只回 302/登录跳转并顺手种 cookie，第二次才带上完整 Set-Cookie。
+            // 不挂 VVOHeaderPlugin：它会给请求补 Referer=https://m.weibo.cn/、
+            // X-Requested-With 等 m 站 ajax 头，weibo.com 看到「m 站 referer 的 ajax
+            // 请求」不会按正常页面下发 XSRF-TOKEN（warm-up 总拿不到 token 的嫌疑之一）。
+            // 手动跟重定向：Ktor 自动跟随会丢掉 302 那一跳的 Set-Cookie，而
+            // XSRF-TOKEN 常常就种在 302 上。
+            val client = httpClientFactory { followRedirects = false }
+            var cookie = cred.chocolate
+            var merged: String? = null
             var token: String? = null
-            var mergedCookie: String? = null
-            repeat(2) { attempt ->
-                if (token != null) return@repeat
+            var hops = 0
+            var lastStatus = 0
+            var setCookieCount = 0
+            var url = "https://weibo.com/"
+            while (hops < 4 && token == null) {
                 val response =
-                    client.get("https://weibo.com/") {
+                    client.get(url) {
+                        header(HttpHeaders.Cookie, cookie)
                         // weibo.com 反爬：不带浏览器 UA 可能回反爬页、根本不下发 XSRF-TOKEN Set-Cookie。
                         header(HttpHeaders.UserAgent, VVO_WEB_BROWSER_UA)
                         header(
@@ -387,47 +398,104 @@ internal class VVOService private constructor(
                             "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
                         )
                         header("Accept-Language", "zh-CN,zh;q=0.9")
-                        if (attempt > 0) header("Referer", "https://weibo.com/")
+                        if (hops > 0) header(HttpHeaders.Referer, "https://weibo.com/")
                     }
+                lastStatus = response.status.value
                 val setCookies = response.headers.getAll(HttpHeaders.SetCookie).orEmpty()
+                setCookieCount += setCookies.size
                 if (setCookies.isNotEmpty()) {
-                    mergeVvoCookieHeader(
-                        currentCookieHeader = mergedCookie ?: cred.chocolate,
-                        setCookieHeaders = setCookies,
-                    )?.let { mergedCookie = it }
+                    mergeVvoCookieHeader(currentCookieHeader = cookie, setCookieHeaders = setCookies)?.let {
+                        cookie = it
+                        merged = it
+                    }
+                    // 短值也收——由服务端判定，不在本地拦。
+                    pickWebXsrfToken(setCookies.mapNotNull { it.toSetCookiePairOrNull() })?.let { token = it }
                 }
-                // 只认这次响应自己下发的 token；短值也收——由服务端判定，不在本地拦。
-                token =
-                    pickWebXsrfToken(
-                        setCookies.mapNotNull { it.toSetCookiePairOrNull() }
-                    )
                 if (token == null) {
-                    VVOWriteRequestSnapshot.update(
-                        "warmup第${attempt + 1}次：Set-Cookie=${setCookies.size}条 · 无XSRF-TOKEN",
-                    )
+                    val location = response.headers[HttpHeaders.Location]
+                    val next =
+                        if (lastStatus in 300..399 && !location.isNullOrBlank()) {
+                            resolveRefreshRedirectUrl(current = url, location = location)
+                        } else {
+                            null
+                        }
+                    if (next != null && next != url) {
+                        url = next
+                        hops += 1
+                    } else {
+                        break
+                    }
                 }
             }
             // 合并后的 cookie 有变化才回写；用 let 收窄，去掉多余 `!!`
-            //（Kotlin 对闭包内捕获的 var 已能判非空，`!!` 会触发 -Werror）。
-            mergedCookie?.let { merged ->
-                if (merged != cred.chocolate) {
-                    onCredentialRefreshed(cred.copy(chocolate = merged))
+            merged?.let { m ->
+                if (m != cred.chocolate) {
+                    onCredentialRefreshed(cred.copy(chocolate = m))
                 }
             }
             // 响应没给就用 cookie 里现有的（可能是 6 位短值）：照样发送并在诊断里标长度。
-            val resolved = token ?: webXsrfToken()
-            VVOWriteRequestSnapshot.update(
-                "warmup=done · 来源=${if (token != null) "Set-Cookie" else if (resolved != null) "cookie(未刷新)" else "无"}" +
-                    " · 长度=${resolved?.length ?: 0}" +
-                    " · 短值=${resolved != null && resolved.length < VVO_MIN_XSRF_LENGTH}",
+            val resolved =
+                token
+                    ?: pickWebXsrfToken(cookie.split(';').mapNotNull { it.toCookiePairOrNull() })
+            val source =
+                when {
+                    token != null -> "Set-Cookie"
+                    resolved != null -> "cookie(未刷新)"
+                    else -> "无"
+                }
+            VVOWebXsrf(
+                token = resolved,
+                cookieHeader = cookie,
+                note = "hops=$hops status=$lastStatus SetCookie=${setCookieCount}条 来源=$source 长度=${resolved?.length ?: 0}",
             )
-            resolved
         } catch (t: Throwable) {
-            VVOWriteRequestSnapshot.update("warmup失败(${t.message ?: "unknown"})")
-            webXsrfToken()
+            val existing =
+                pickWebXsrfToken(cred.chocolate.split(';').mapNotNull { it.toCookiePairOrNull() })
+            VVOWebXsrf(
+                token = existing,
+                cookieHeader = cred.chocolate,
+                note = "warmup异常(${t.message?.take(80) ?: "unknown"}) 沿用cookie长度=${existing?.length ?: 0}",
+            )
         }
     }
+
+    /// 网页版转发一次尝试：成功（ok!=0）返回 response，失败返回失败原因（给诊断/用户看）。
+    /// xsrfToken 与 cookieHeader 必须是同一份 cookie 里的一对。
+    suspend fun repostStatusWebAttempt(
+        url: String,
+        id: String,
+        comment: String,
+        visible: String?,
+        xsrfToken: String,
+        cookieHeader: String,
+    ): Pair<VVOResponse<Status>?, String?> =
+        try {
+            val response =
+                repostStatusWeb(
+                    url = url,
+                    id = id,
+                    comment = comment,
+                    visible = visible,
+                    xsrfToken = xsrfToken,
+                    cookie = cookieHeader,
+                )
+            if (response.ok == 0L) {
+                val http = response.httpCode?.let { " http=$it" }.orEmpty()
+                null to "被拒(ok=0 msg=${response.msg ?: "无"}$http)"
+            } else {
+                response to null
+            }
+        } catch (t: Throwable) {
+            null to "异常(${t.message?.take(120) ?: "unknown"})"
+        }
 }
+
+/// 网页版转发用的一次 XSRF 解析结果：token 与它所在的 cookie 必须成对使用。
+internal data class VVOWebXsrf(
+    val token: String?,
+    val cookieHeader: String,
+    val note: String,
+)
 
 /// 从 cookie 对里挑 XSRF-TOKEN：同名多份取最长，空值忽略（顶层函数，便于单测）。
 internal fun pickWebXsrfToken(pairs: List<Pair<String, String>>): String? =
@@ -661,6 +729,7 @@ internal object VVOWriteRequestSnapshot {
     // 普通 var 在 Kotlin/Native 新内存模型下可跨线程访问，最坏情况只是快照
     // 偶尔滞后一次，不影响转发逻辑本身。
     private var text: String = ""
+    private var attempt: String = ""
     private var lastStHash: Int = 0
     private var hasLast: Boolean = false
 
@@ -669,6 +738,18 @@ internal object VVOWriteRequestSnapshot {
     }
 
     fun read(): String = text
+
+    /**
+     * 一次写操作的「尝试链」摘要（已有 token → 网页版结果 → warm-up → 网页版结果）。
+     * 单独存一份，不被 plugin 的 on-wire 快照覆盖——兜底请求发出时 plugin 会 update()，
+     * 以前直接把网页版失败原因冲掉，诊断里只剩兜底那一条（分不清是网页版被拒还是
+     * 网页版成功过、只是兜底被限流）。
+     */
+    fun setAttempt(value: String) {
+        attempt = value
+    }
+
+    fun readAttempt(): String = attempt
 
     /**
      * 本次 st 与上一次写操作相比是否变了。只存哈希、不存 st 本身，
@@ -704,14 +785,18 @@ private val VVOHeaderPlugin =
                     request.url.encodedPath.contains("normal_repost")
             chocolateProvider?.let { provider ->
                 val chocolate = provider()
-                if (!chocolate.isNullOrBlank()) {
+                // 请求自己带了 Cookie（网页版转发传的同源 cookie）就不再追加，
+                // 否则线上会出现两条 Cookie 头，服务端只认其中一条。
+                if (!chocolate.isNullOrBlank() && request.headers["Cookie"] == null) {
                     request.headers.append("Cookie", chocolate)
                 }
             }
-            request.headers.append(
-                "Referer",
-                if (isWebRepost) "https://weibo.com/" else "https://$vvoHost/",
-            )
+            if (request.headers["Referer"] == null) {
+                request.headers.append(
+                    "Referer",
+                    if (isWebRepost) "https://weibo.com/" else "https://$vvoHost/",
+                )
+            }
             // 写操作抓真实请求头快照（此处 request 已带上 Ktorfit 的 @Header 默认值，
             // 所以能反映「补头是否真的发出去」）。只记有无与 st 长度，绝不记值。
             val path = request.url.encodedPath

@@ -79,6 +79,11 @@ internal interface StatusApi {
         @Field("is_repost") isRepost: Int = 0,
         @Field("visible") visible: String? = null,
         @Header("X-Xsrf-Token") xsrfToken: String,
+        // XSRF 必须与 Cookie 同源：X-Xsrf-Token 是从哪一份 cookie 里取的 XSRF-TOKEN，
+        // Cookie 头就发哪一份。之前这里不带 Cookie，靠 plugin 从凭据流里取——warm-up
+        // 刚 Set-Cookie 轮换完 token 时凭据流还没推新值，header 是新 token、cookie 是旧的，
+        // weibo.com 直接拒（「首条成功、后面全失败」的最大嫌疑）。
+        @Header("Cookie") cookie: String,
         // weibo.com 网页版必须用桌面 UA：208 这里默认用的是 m 站移动 UA，
         // 和 normal_repost 的网页会话不匹配（反爬页/风控的直接诱因之一）。
         @Header("User-Agent") userAgent: String = VVO_WEB_BROWSER_UA,

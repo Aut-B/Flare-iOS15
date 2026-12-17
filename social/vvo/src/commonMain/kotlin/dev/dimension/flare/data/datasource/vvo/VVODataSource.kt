@@ -38,6 +38,7 @@ import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
+import dev.dimension.flare.data.network.vvo.VVO_MIN_XSRF_LENGTH
 import dev.dimension.flare.data.network.vvo.VVOService
 import dev.dimension.flare.data.network.vvo.VVOWriteRequestSnapshot
 import dev.dimension.flare.data.network.vvo.model.StatusDetailItem
@@ -473,6 +474,8 @@ internal class VVODataSource(
         // 否则每次发评论都会在 requireNotNull 上直接崩掉。
         val visible = data.visibility?.toVvoVisible()
         val st = ensureLogin()
+        // 每次写操作重新记「尝试链」（网页版 warm-up/被拒原因），不被兜底请求覆盖。
+        VVOWriteRequestSnapshot.setAttempt("")
 
         val mediaIds =
             data.medias.mapIndexed { index, (it, _) ->
@@ -488,7 +491,7 @@ internal class VVODataSource(
         // 这里统一检查 ok/http_code/msg，把真实原因抛出去。
         // 本次写操作的请求摘要（无敏感值），失败时进诊断 weibo.txt，
         // 供与官方报文逐字段对照：endpoint / method / header 有无 / body 字段。
-        val requestDetail = buildString {
+        var requestDetail = buildString {
             // 用真实 endpoint 路径，不用函数名——之前把 repost 写成 repostStatus，
             // 诊断里显示成 api/statuses/repostStatus，误导成「路由错了」。
             val kind = when (composeStatus) {
@@ -533,49 +536,87 @@ internal class VVODataSource(
                     picId = mediaId,
                 )
             } else if (composeStatus is ComposeStatus.Quote) {
-                // 真修：走微博网页版转发，body 不含 st/_s/from。
-                // XSRF 用 weibo.com 同域 cookie 的 XSRF-TOKEN（warm-up 拿到的优先）。
-                // 2026-12-05 真机纠正：**拿不到 token 时不再本地拒绝发送**——
-                // 「不拿 st 顶替」那道预检让请求根本没出网（诊断 REQ=0），
-                // 比「发出去被服务端拒」更糟：既没结果也没有真实报文可查。
-                val webXsrf = service.warmupWebXsrf()
+                // 网页版转发（weibo.com/ajax/statuses/normal_repost）：body 不含 st/_s/from。
+                // XSRF 用 weibo.com 的 XSRF-TOKEN，**且 X-Xsrf-Token 与 Cookie 必须同源**
+                // （token 从哪份 cookie 里取，Cookie 头就发哪份）。
+                // 2026-12-17 真机诊断（build244）：首条成功，259s 后两条都回
+                // `errno=20016 update weibo too fast!`，而 on-wire 快照是 m.weibo.cn 兜底那条
+                // → 网页版先失败了（失败原因被兜底覆盖，诊断里看不到）。最大嫌疑：
+                // warm-up 轮换了 XSRF-TOKEN，但凭据流还没推新 cookie，header 新 token + 旧 cookie
+                // 被 weibo.com 拒 → 走兜底 → 被 m 站限频。这里把 cookie 显式传给网页版请求，
+                // 并把每次尝试的结果记进「尝试链」带进诊断。
                 val repostId = composeStatus.statusKey.id
                 val idShape = if (repostId.all { it.isDigit() }) "数字" else "非数字(bid?)"
-                VVOWriteRequestSnapshot.update(
-                    "warmup=done · XSRF-TOKEN=${if (webXsrf == null) "无(照样发)" else "有(len=${webXsrf.length})"}" +
-                        " · id形态=$idShape · id长度=${repostId.length}" +
-                        " · endpoint=https://weibo.com/ajax/statuses/normal_repost",
-                )
+                val trace = StringBuilder()
                 var webResponse: VVOResponse<*>? = null
                 var webFailure: String? = null
-                if (webXsrf != null) {
-                    try {
-                        val candidate =
-                            service.repostStatusWeb(
+
+                // ① 凭据里已有够长的 XSRF-TOKEN：cookie/header 同源直接发，不先 warm-up 轮换
+                val existingToken = service.webXsrfToken()
+                if (!existingToken.isNullOrBlank() && existingToken.length >= VVO_MIN_XSRF_LENGTH) {
+                    trace.append("已有token(len=${existingToken.length})")
+                    val (okResponse, failure) =
+                        service.repostStatusWebAttempt(
+                            url = "https://weibo.com/ajax/statuses/normal_repost",
+                            id = repostId,
+                            comment = data.content,
+                            visible = visible,
+                            xsrfToken = existingToken,
+                            cookieHeader = service.currentCookieHeader(),
+                        )
+                    if (okResponse != null) {
+                        webResponse = okResponse
+                        trace.append(" → 成功")
+                    } else {
+                        webFailure = "网页版${failure ?: "被拒"}"
+                        trace.append(" → ").append(failure ?: "被拒")
+                    }
+                } else {
+                    trace.append("已有token=")
+                        .append(if (existingToken.isNullOrBlank()) "无" else "短值(len=${existingToken.length})跳过")
+                }
+
+                // ② warm-up GET weibo.com 拿/刷新 XSRF-TOKEN，用 warm-up 合并后的那份
+                // cookie 发（同源，防错配）。
+                if (webResponse == null) {
+                    val warm = service.warmupWebXsrf()
+                    trace.append(" · warmup[").append(warm.note).append("]")
+                    if (warm.token != null) {
+                        val (okResponse, failure) =
+                            service.repostStatusWebAttempt(
                                 url = "https://weibo.com/ajax/statuses/normal_repost",
                                 id = repostId,
                                 comment = data.content,
                                 visible = visible,
-                                xsrfToken = webXsrf,
+                                xsrfToken = warm.token,
+                                cookieHeader = warm.cookieHeader,
                             )
-                        // 网页版返回 ok=0 也走兜底：不能等外层 requireOk 抛出去。
-                        if (candidate.ok == 0L) {
-                            webFailure = "网页版被拒：${candidate.msg ?: "ok=0"}"
+                        if (okResponse != null) {
+                            webResponse = okResponse
+                            trace.append(" → 成功")
                         } else {
-                            webResponse = candidate
+                            webFailure = "网页版(warmup)${failure ?: "被拒"}"
+                            trace.append(" → ").append(failure ?: "被拒")
                         }
-                    } catch (t: Throwable) {
-                        webFailure = "网页版异常：${t.message ?: "unknown"}"
+                    } else {
+                        webFailure = "网页版没有 XSRF-TOKEN"
+                        trace.append(" → 无token")
                     }
-                } else {
-                    webFailure = "网页版没有 XSRF-TOKEN"
                 }
+                VVOWriteRequestSnapshot.setAttempt(trace.toString())
+
                 if (webResponse == null) {
                     // 兜底：m.weibo.cn 转发（st 鉴权）。网页版因会话/token 不匹配失败时，
                     // 用移动端通路把内容发出去；两条都失败才把两份原因一起抛给用户。
                     VVOWriteRequestSnapshot.update(
-                        "fallback=m.weibo.cn/st · 网页版原因=${webFailure?.take(120) ?: "unknown"}",
+                        "fallback=m.weibo.cn/st · id形态=$idShape · id长度=${repostId.length} · 网页版原因=${webFailure?.take(120) ?: "unknown"}",
                     )
+                    // 最终失败的是兜底那条，请求摘要要如实写成 m.weibo.cn（以前写成网页版，误导诊断）。
+                    requestDetail =
+                        "POST m.weibo.cn/api/statuses/repost[兜底] · body[id/content/st/mid" +
+                            (if (mediaId != null) "/picId" else "") +
+                            (if (visible != null) "/visible" else "") +
+                            "]"
                     webResponse =
                         try {
                             service.repostStatus(
@@ -586,7 +627,7 @@ internal class VVODataSource(
                                 visible = visible,
                             )
                         } catch (t: Throwable) {
-                            throw Exception("$webFailure；m.weibo.cn 兜底也失败：${t.message}")
+                            throw Exception("$webFailure；m.weibo.cn 兜底也失败：${t.message} | 尝试: $trace")
                         }
                 }
                 requireNotNull(webResponse) { webFailure ?: "微博转发失败" }
@@ -600,9 +641,13 @@ internal class VVODataSource(
             }
         // 到这里请求已经发出去，快照就是本次 on-wire 的真实请求头。
         val realHeaders = VVOWriteRequestSnapshot.read()
-        response.requireOk(
-            if (realHeaders.isEmpty()) requestDetail else "$requestDetail | $realHeaders",
-        )
+        val attemptTrace = VVOWriteRequestSnapshot.readAttempt()
+        val detail =
+            buildString {
+                append(if (realHeaders.isEmpty()) requestDetail else "$requestDetail | $realHeaders")
+                if (attemptTrace.isNotEmpty()) append(" | 网页版尝试: ").append(attemptTrace)
+            }
+        response.requireOk(detail)
     }
 
     override fun composeConfig(type: ComposeType): ComposeConfig =
