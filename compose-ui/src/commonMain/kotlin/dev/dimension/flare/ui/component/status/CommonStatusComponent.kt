@@ -595,6 +595,27 @@ internal fun StatusMediasComponent(
                 )
             }
         }
+        if (LocalScreenshotMediaMode.current && item.images.isNotEmpty()) {
+            // 截图模式：对齐 iOS ScreenshotMediaStack —— 每图纵向堆叠、满宽、按原比例、不裁切。
+            androidx.compose.foundation.layout.Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item.images.forEach { media ->
+                    val ratio = media.aspectRatio.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
+                    NetworkImage(
+                        model = media,
+                        contentDescription = media.description,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(ratio),
+                        contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
+                    )
+                }
+            }
+            return
+        }
         StatusMediaComponent(
             post = item,
             data = item.images,

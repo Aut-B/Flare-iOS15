@@ -32,6 +32,7 @@ import compose.icons.fontawesomeicons.solid.Pencil
 import dev.dimension.flare.common.AndroidDownloadManager
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.LocalNetworkImageAllowHardware
+import dev.dimension.flare.ui.component.status.LocalScreenshotMediaMode
 import dev.dimension.flare.ui.component.status.LocalStatusActionExtras
 import dev.dimension.flare.ui.component.status.LocalStatusActionIconSpec
 import dev.dimension.flare.ui.component.status.StatusActionExtras
@@ -161,7 +162,12 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 }.invoke()
             }
             val fullPresentation = shareState.status.takeSuccess()
+            // 只触发一次：LaunchedEffect 的 key 是 fullPresentation，presentation 从 null→有值会重跑，
+            // 导致「一次截图保存两张」。用 guard 保证一次点击只截一次。
+            var captureStarted by remember { mutableStateOf(false) }
             LaunchedEffect(fullPresentation) {
+                if (captureStarted) return@LaunchedEffect
+                captureStarted = true
                 // 真正的渲染/保存交给 app 级 scope：LaunchedEffect 本身会随列表项重组被取消，
                 // 但启动后的任务跑在 screenshotScope 上，不会被取消（修 JobCancellationException）。
                 val renderTarget: UiTimelineV2 = fullPresentation ?: status
@@ -184,7 +190,10 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                         ) {
                             // 软件 Canvas 不支持硬件位图：截图里的图片必须解码成 software bitmap，
                             // 否则软件渲染 drawBitmap 会抛「Software rendering doesn't support hardware bitmaps」。
-                            CompositionLocalProvider(LocalNetworkImageAllowHardware provides false) {
+                            CompositionLocalProvider(
+                                LocalNetworkImageAllowHardware provides false,
+                                LocalScreenshotMediaMode provides true,
+                            ) {
                                 FlareTheme {
                                     StatusShareCard(
                                         statusKey = status.statusKey,

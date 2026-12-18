@@ -133,7 +133,7 @@ internal enum class SharePreviewStyle {
 
 private val SharePreviewMaxHeight = 360.dp
 private val ShareCardWidth = 360.dp
-private val ShareCardPadding = 64.dp
+private val ShareCardPadding = 18.dp
 private val ShareCardShapeCornerRadius = 16.dp
 private val ShareCardShadowCornerRadius = 12.dp
 private val ShareCardShadowRadius = 16.dp
