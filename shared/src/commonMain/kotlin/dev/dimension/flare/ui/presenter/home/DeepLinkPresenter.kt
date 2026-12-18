@@ -103,6 +103,8 @@ public class DeepLinkPresenter(
         var repostPicker by remember { mutableStateOf<RepostAccountPicker?>(null) }
         var pendingRepostEvent by remember { mutableStateOf<PostEvent?>(null) }
         var chosenAccountKey by remember { mutableStateOf<MicroBlogKey?>(null) }
+        // CompositionLocal 必须在 composable 上下文读，不能放进 LaunchedEffect。
+        val repostPickerHost = LocalRepostPickerHost.current
 
         pendingUrl?.let { url ->
             LaunchedEffect(url) {
@@ -141,9 +143,8 @@ public class DeepLinkPresenter(
                                     pendingRepostEvent = postEvent
                                     val picker = RepostAccountPicker(postEvent = postEvent, options = options)
                                     // 优先走全局 host（任何界面都能弹）；未 provide 时回退本地 state。
-                                    val host = LocalRepostPickerHost.current
-                                    if (host != null) {
-                                        host.show(picker) { key -> chosenAccountKey = key }
+                                    if (repostPickerHost != null) {
+                                        repostPickerHost.show(picker) { key -> chosenAccountKey = key }
                                     } else {
                                         repostPicker = picker
                                     }
