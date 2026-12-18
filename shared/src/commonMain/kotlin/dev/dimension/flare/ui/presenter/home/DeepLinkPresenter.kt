@@ -49,6 +49,20 @@ public data class RepostAccountPicker(
     public val options: ImmutableList<RepostAccountOption>,
 )
 
+/**
+ * 全局「转发选账号」宿主：任意界面（时间线/详情页/其他 tab）点转发都走同一弹层。
+ * app 在根部 provide 实现并渲染；未提供时回退到 presenter 本地 state（iOS/Desktop 兼容）。
+ */
+public interface RepostPickerHost {
+    public fun show(
+        picker: RepostAccountPicker,
+        onChoose: (MicroBlogKey) -> Unit,
+    )
+}
+
+public val LocalRepostPickerHost: androidx.compose.runtime.ProvidableCompositionLocal<RepostPickerHost?> =
+    androidx.compose.runtime.staticCompositionLocalOf { null }
+
 public class DeepLinkPresenter(
     private val onRoute: (DeeplinkRoute) -> Unit,
     private val onLink: (String) -> Unit,
@@ -88,6 +102,7 @@ public class DeepLinkPresenter(
         var pendingUrl by remember { mutableStateOf<String?>(null) }
         var repostPicker by remember { mutableStateOf<RepostAccountPicker?>(null) }
         var pendingRepostEvent by remember { mutableStateOf<PostEvent?>(null) }
+        var chosenAccountKey by remember { mutableStateOf<MicroBlogKey?>(null) }
 
         pendingUrl?.let { url ->
             LaunchedEffect(url) {
@@ -124,7 +139,14 @@ public class DeepLinkPresenter(
                                                 )
                                             }.toImmutableList()
                                     pendingRepostEvent = postEvent
-                                    repostPicker = RepostAccountPicker(postEvent = postEvent, options = options)
+                                    val picker = RepostAccountPicker(postEvent = postEvent, options = options)
+                                    // 优先走全局 host（任何界面都能弹）；未 provide 时回退本地 state。
+                                    val host = LocalRepostPickerHost.current
+                                    if (host != null) {
+                                        host.show(picker) { key -> chosenAccountKey = key }
+                                    } else {
+                                        repostPicker = picker
+                                    }
                                 } else {
                                     accountServiceFlow(
                                         accountType = AccountType.Specific(event.accountKey),
@@ -255,7 +277,6 @@ public class DeepLinkPresenter(
         }
 
         // 选定账号后：用所选账号重建事件并执行
-        var chosenAccountKey by remember { mutableStateOf<MicroBlogKey?>(null) }
         LaunchedEffect(chosenAccountKey) {
             val key = chosenAccountKey ?: return@LaunchedEffect
             val base = pendingRepostEvent

@@ -73,8 +73,10 @@ fun FlareApp(content: @Composable () -> Unit) {
                 )
             },
         content = {
-            dev.dimension.flare.ui.screen.status.action.ProvideStatusActionExtras {
-                content()
+            dev.dimension.flare.ui.screen.status.action.ProvideRepostPickerHost {
+                dev.dimension.flare.ui.screen.status.action.ProvideStatusActionExtras {
+                    content()
+                }
             }
         },
     )

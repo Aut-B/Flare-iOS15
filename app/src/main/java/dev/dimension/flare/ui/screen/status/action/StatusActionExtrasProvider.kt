@@ -205,6 +205,19 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                                 err == null -> "未拿到位图（未知原因）"
                                 else -> err.toString().take(120)
                             }
+                        // 落一份失败日志，便于用户导出/我们对症（Android/data/dev.dimension.flare/files/FlareShot/）
+                        runCatching {
+                            val dir = java.io.File(context.getExternalFilesDir(null), "FlareShot")
+                            dir.mkdirs()
+                            java.io.File(dir, "last_error.txt").writeText(
+                                buildString {
+                                    appendLine("time=${System.currentTimeMillis()}")
+                                    appendLine("statusKey=${status.statusKey}")
+                                    appendLine("error=${err?.toString()}")
+                                    appendLine(err?.stackTraceToString()?.take(3000))
+                                },
+                            )
+                        }
                         android.widget.Toast
                             .makeText(context, "截图失败：" + reason, android.widget.Toast.LENGTH_LONG)
                             .show()
