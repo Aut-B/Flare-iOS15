@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -40,7 +41,6 @@ import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
 import dev.dimension.flare.ui.presenter.status.action.StatusManageActions
 import dev.dimension.flare.ui.theme.FlareTheme
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -60,9 +60,10 @@ private val EditingPlatforms = setOf("mastodon", "misskey")
 
 /**
  * 截图专用 app 级 scope：不挂 composable/LaunchedEffect，列表项重组或弹层关闭都不取消。
- * 用 Main.immediate 保证 Compose 相关工作在主线程；渲染本身是 suspend 且内部会切帧。
+ * 必须用 AndroidUiDispatcher.Main —— 它自带 MonotonicFrameClock；用普通 Dispatchers.Main
+ * 时截图里的 withFrameNanos 会抛「A MonotonicFrameClock is not available in this CoroutineContext」。
  */
-private val screenshotScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private val screenshotScope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main)
 
 /**
  * 截图前预加载配图到 Coil 内存缓存（并发 ≤6），对齐 iOS ScreenshotImageLoader。
