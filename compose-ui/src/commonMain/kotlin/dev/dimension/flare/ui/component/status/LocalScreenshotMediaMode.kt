@@ -3,6 +3,8 @@
 // 而不是时间线的网格/轮播（那会裁切、统一宽高）。只在截图卡里 provide true。
 package dev.dimension.flare.ui.component.status
 
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
 
-public val LocalScreenshotMediaMode = staticCompositionLocalOf { false }
+public val LocalScreenshotMediaMode: ProvidableCompositionLocal<Boolean> =
+    staticCompositionLocalOf { false }

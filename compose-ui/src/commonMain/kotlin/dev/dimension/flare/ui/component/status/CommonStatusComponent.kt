@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -130,6 +131,7 @@ import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.component.AvatarComponentDefaults
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.EmojiImage
@@ -602,7 +604,14 @@ internal fun StatusMediasComponent(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 item.images.forEach { media ->
-                    val ratio = media.aspectRatio.takeIf { it.isFinite() && it > 0f } ?: (16f / 9f)
+                    val ratio =
+                        when (media) {
+                            is dev.dimension.flare.ui.model.UiMedia.Image ->
+                                media.aspectRatio.takeIf { it.isFinite() && it > 0f }
+                            is dev.dimension.flare.ui.model.UiMedia.Video ->
+                                media.aspectRatio.takeIf { it.isFinite() && it > 0f }
+                            else -> null
+                        } ?: (16f / 9f)
                     NetworkImage(
                         model = media,
                         contentDescription = media.description,
