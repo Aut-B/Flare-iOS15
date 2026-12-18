@@ -31,6 +31,7 @@ import compose.icons.fontawesomeicons.solid.Camera
 import compose.icons.fontawesomeicons.solid.Pencil
 import dev.dimension.flare.common.AndroidDownloadManager
 import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.LocalNetworkImageAllowHardware
 import dev.dimension.flare.ui.component.status.LocalStatusActionExtras
 import dev.dimension.flare.ui.component.status.LocalStatusActionIconSpec
 import dev.dimension.flare.ui.component.status.StatusActionExtras
@@ -181,14 +182,18 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                             viewModelStoreOwner = viewModelStoreOwner,
                             widthPx = widthPx,
                         ) {
-                            FlareTheme {
-                                StatusShareCard(
-                                    statusKey = status.statusKey,
-                                    status = renderTarget,
-                                    replies = emptyList(),
-                                    previewStyle = SharePreviewStyle.Card,
-                                    blockInteractions = true,
-                                )
+                            // 软件 Canvas 不支持硬件位图：截图里的图片必须解码成 software bitmap，
+                            // 否则软件渲染 drawBitmap 会抛「Software rendering doesn't support hardware bitmaps」。
+                            CompositionLocalProvider(LocalNetworkImageAllowHardware provides false) {
+                                FlareTheme {
+                                    StatusShareCard(
+                                        statusKey = status.statusKey,
+                                        status = renderTarget,
+                                        replies = emptyList(),
+                                        previewStyle = SharePreviewStyle.Card,
+                                        blockInteractions = true,
+                                    )
+                                }
                             }
                         }
                     if (bitmap != null) {
