@@ -176,7 +176,10 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                     // 但为内存安全给个 3000px 上限；超高/超像素时下方会用 1080 兜底重渲染。
                     val maxOriginalWidth = maxImageWidthPx(renderTarget)
                     val widthPx = maxOriginalWidth.coerceIn(1080, 3000)
-                    val designWidthDp = ShareCaptureWidth.value
+                    // 关键：density 必须按「截图卡片的内容宽」算，不能用 ShareCaptureWidth（那是含 padding 的）。
+                    // Content 样式内容宽 = ShareCardWidth(360dp)；360dp × (width/360) = width，内容正好铺满画布，
+                    // 否则会出现「内容只占左边一部分、右边一大块空白」（用户实测 bug）。
+                    val designWidthDp = ShareCardWidth.value
                     lastShareCaptureError = null
 
                     suspend fun render(width: Int): android.graphics.Bitmap? {
