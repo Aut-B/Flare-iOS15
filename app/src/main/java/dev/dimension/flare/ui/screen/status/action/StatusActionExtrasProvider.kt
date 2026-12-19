@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -131,7 +130,6 @@ private class AndroidStatusActionExtras : StatusActionExtras {
         val lifecycleOwner = LocalLifecycleOwner.current
         val savedStateRegistryOwner = LocalSavedStateRegistryOwner.current
         val viewModelStoreOwner = LocalViewModelStoreOwner.current
-        val density = LocalDensity.current
         val downloadManager = koinInject<AndroidDownloadManager>()
         var busy by remember { mutableStateOf(false) }
         var captureRequested by remember { mutableStateOf(false) }
@@ -174,7 +172,11 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 screenshotScope.launch {
                 try {
                     preloadStatusImages(context, renderTarget)
-                    val widthPx = with(density) { ShareCaptureWidth.roundToPx() }
+                    // 对齐 iOS：最终输出宽度固定 1080px（iOS 按 1080px 起算，单图预加载上限 1400px 防糊）。
+                    // 不按设备密度算——2x 屏上按 396dp 只有 ~792px，多图小字必糊。
+                    val widthPx = 1080
+                    val designWidthDp = ShareCaptureWidth.value
+                    val targetDensity = if (designWidthDp > 0f) widthPx.toFloat() / designWidthDp else 3f
                     // 不再降宽重试：降宽会让文字换行变多、总高度更大，counterproductive。
                     // 上限已在 StatusShareImageLimits 放宽到 40M px；失败时把真实原因带出来。
                     lastShareCaptureError = null
@@ -188,18 +190,21 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                             viewModelStoreOwner = viewModelStoreOwner,
                             widthPx = widthPx,
                         ) {
-                            // 软件 Canvas 不支持硬件位图：截图里的图片必须解码成 software bitmap，
-                            // 否则软件渲染 drawBitmap 会抛「Software rendering doesn't support hardware bitmaps」。
+                            // 软件 Canvas 不支持硬件位图：截图里的图片必须解码成 software bitmap。
+                            // 同时固定 density 让 396dp 布局正好渲染成 1080px（与 iOS 同分辨率）。
                             CompositionLocalProvider(
                                 LocalNetworkImageAllowHardware provides false,
                                 LocalScreenshotMediaMode provides true,
+                                androidx.compose.ui.platform.LocalDensity provides
+                                    androidx.compose.ui.unit.Density(targetDensity, fontScale = 1f),
                             ) {
                                 FlareTheme {
                                     StatusShareCard(
                                         statusKey = status.statusKey,
                                         status = renderTarget,
                                         replies = emptyList(),
-                                        previewStyle = SharePreviewStyle.Card,
+                                        // 用户要「只要内容、不要边框」：用 Content 样式（无卡片 padding/阴影/圆角）。
+                                        previewStyle = SharePreviewStyle.Content,
                                         blockInteractions = true,
                                     )
                                 }
