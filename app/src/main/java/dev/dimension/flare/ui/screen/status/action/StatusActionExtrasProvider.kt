@@ -172,44 +172,49 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 screenshotScope.launch {
                 try {
                     preloadStatusImages(context, renderTarget)
-                    // 对齐 iOS：最终输出宽度固定 1080px（iOS 按 1080px 起算，单图预加载上限 1400px 防糊）。
-                    // 不按设备密度算——2x 屏上按 396dp 只有 ~792px，多图小字必糊。
-                    val widthPx = 1080
+                    // 用户要「按原图保存」：输出宽 = 所有配图原始像素宽的最大值（不做 1080 上限）。
+                    // 但为内存安全给个 3000px 上限；超高/超像素时下方会用 1080 兜底重渲染。
+                    val maxOriginalWidth = maxImageWidthPx(renderTarget)
+                    val widthPx = maxOriginalWidth.coerceIn(1080, 3000)
                     val designWidthDp = ShareCaptureWidth.value
-                    val targetDensity = if (designWidthDp > 0f) widthPx.toFloat() / designWidthDp else 3f
-                    // 不再降宽重试：降宽会让文字换行变多、总高度更大，counterproductive。
-                    // 上限已在 StatusShareImageLimits 放宽到 40M px；失败时把真实原因带出来。
                     lastShareCaptureError = null
-                    val bitmap =
-                        captureOffscreenShareBitmap(
+
+                    suspend fun render(width: Int): android.graphics.Bitmap? {
+                        val densityForWidth = if (designWidthDp > 0f) width.toFloat() / designWidthDp else 3f
+                        return captureOffscreenShareBitmap(
                             context = context,
                             view = view,
                             parentCompositionContext = compositionContext,
                             lifecycleOwner = lifecycleOwner,
                             savedStateRegistryOwner = savedStateRegistryOwner,
                             viewModelStoreOwner = viewModelStoreOwner,
-                            widthPx = widthPx,
+                            widthPx = width,
                         ) {
-                            // 软件 Canvas 不支持硬件位图：截图里的图片必须解码成 software bitmap。
-                            // 同时固定 density 让 396dp 布局正好渲染成 1080px（与 iOS 同分辨率）。
                             CompositionLocalProvider(
                                 LocalNetworkImageAllowHardware provides false,
                                 LocalScreenshotMediaMode provides true,
                                 androidx.compose.ui.platform.LocalDensity provides
-                                    androidx.compose.ui.unit.Density(targetDensity, fontScale = 1f),
+                                    androidx.compose.ui.unit.Density(densityForWidth, fontScale = 1f),
                             ) {
                                 FlareTheme {
                                     StatusShareCard(
                                         statusKey = status.statusKey,
                                         status = renderTarget,
                                         replies = emptyList(),
-                                        // 用户要「只要内容、不要边框」：用 Content 样式（无卡片 padding/阴影/圆角）。
                                         previewStyle = SharePreviewStyle.Content,
                                         blockInteractions = true,
                                     )
                                 }
                             }
                         }
+                    }
+
+                    var bitmap = render(widthPx)
+                    if (bitmap == null && widthPx > 1080) {
+                        // 原图宽渲染超像素上限/内存不足 → 回退 1080 兜底（不整张失败）。
+                        lastShareCaptureError = null
+                        bitmap = render(1080)
+                    }
                     if (bitmap != null) {
                         saveBitmapToDownloads(
                             context = context,
@@ -290,5 +295,29 @@ private class AndroidStatusActionExtras : StatusActionExtras {
                 },
             )
         }
+    }
+}
+
+/** 取这条帖（含引用帖）所有配图的最大原始像素宽；没有图返回 0。 */
+private fun maxImageWidthPx(item: UiTimelineV2): Int {
+    fun widthOf(m: dev.dimension.flare.ui.model.UiMedia): Float =
+        when (m) {
+            is dev.dimension.flare.ui.model.UiMedia.Image -> m.width
+            is dev.dimension.flare.ui.model.UiMedia.Video -> m.width
+            else -> 0f
+        }
+
+    fun collect(post: UiTimelineV2.Post): Int = post.images.maxOfOrNull(::widthOf)?.toInt() ?: 0
+
+    return when (item) {
+        is UiTimelineV2.TimelinePostItem -> {
+            val own = collect(item.post)
+            val repost = item.presentation.repost?.let(::collect) ?: 0
+            val quotes = item.presentation.quotes.maxOfOrNull(::collect) ?: 0
+            maxOf(own, repost, quotes)
+        }
+
+        is UiTimelineV2.Post -> collect(item)
+        else -> 0
     }
 }
