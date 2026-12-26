@@ -22,6 +22,7 @@ import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.isLightTheme
 
 public val LocalStatusBackgroundColor: ProvidableCompositionLocal<Color?> = staticCompositionLocalOf { null }
+public val LocalUseSemanticNotificationIcons: ProvidableCompositionLocal<Boolean> = staticCompositionLocalOf { false }
 internal val LocalStatusQuoteAttachmentShape: ProvidableCompositionLocal<Shape?> = staticCompositionLocalOf { null }
 
 public fun UiTimelineV2.Post.hasVisiblePostActions(

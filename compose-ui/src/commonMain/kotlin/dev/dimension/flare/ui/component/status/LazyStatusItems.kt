@@ -55,6 +55,7 @@ public fun LazyStaggeredGridScope.status(
     pagingState: PagingState<UiTimelineV2>,
     detailStatusKey: MicroBlogKey? = null,
     onLoadGap: ((UiTimelineV2.Gap) -> Unit)? = null,
+    emptyContent: (@Composable () -> Unit)? = null,
 ): Unit =
     with(pagingState) {
         onSuccess {
@@ -132,15 +133,19 @@ public fun LazyStaggeredGridScope.status(
             item(
                 span = StaggeredGridItemSpan.FullLine,
             ) {
-                ListEmptyView(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
+                if (emptyContent != null) {
+                    emptyContent()
+                } else {
+                    ListEmptyView(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
 //                            .animateItem()
-                            .clickable {
-                                refresh()
-                            },
-                )
+                                .clickable {
+                                    refresh()
+                                },
+                    )
+                }
             }
         }
     }

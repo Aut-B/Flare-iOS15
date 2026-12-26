@@ -1,23 +1,30 @@
 package dev.dimension.flare.ui.component.status
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
@@ -207,8 +214,11 @@ import dev.dimension.flare.compose.ui.misskey_notification_item_role_assigned
 import dev.dimension.flare.compose.ui.misskey_notification_item_scheduled_note_post_failed
 import dev.dimension.flare.compose.ui.misskey_notification_item_scheduled_note_posted
 import dev.dimension.flare.compose.ui.misskey_notification_item_test
+import dev.dimension.flare.compose.ui.notification_actor_summary_one_other
+import dev.dimension.flare.compose.ui.notification_actor_summary_others
 import dev.dimension.flare.compose.ui.notification_item_accept_follow_request
 import dev.dimension.flare.compose.ui.notification_item_reject_follow_request
+import dev.dimension.flare.compose.ui.profile_open_user
 import dev.dimension.flare.compose.ui.timeline_load_missing_posts
 import dev.dimension.flare.compose.ui.timeline_loading_missing_posts
 import dev.dimension.flare.compose.ui.timeline_retry_missing_posts
@@ -218,24 +228,25 @@ import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.vvoHost
+import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.FAIcon
-import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.VerticalDivider
 import dev.dimension.flare.ui.component.platform.PlatformButton
-import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.mapper.MisskeyAchievement
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
+import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -431,6 +442,11 @@ private fun UserListContent(
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
+    val lightTheme = isLightTheme()
+    val quoteSurfaceColor =
+        PlatformTheme.colorScheme.cardAlt.copy(
+            alpha = if (lightTheme) 0.42f else 0.36f,
+        )
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -441,31 +457,116 @@ private fun UserListContent(
                 topMessageOnly = false,
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .padding(),
+                        .fillMaxWidth(),
             )
         }
-        LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(data.users.size) {
-                val user = data.users[it]
-                PlatformCard(
-                    modifier = Modifier.width(256.dp),
+        when {
+            data.users.size == 1 -> {
+                val user = data.users.first()
+                CommonStatusHeaderComponent(
+                    data = user,
+                    onUserClick = {
+                        user.onClicked.invoke(
+                            ClickContext(
+                                launcher = {
+                                    uriHandler.openUri(it)
+                                },
+                            ),
+                        )
+                    },
+                )
+            }
+
+            data.users.size > 1 -> {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    CommonStatusHeaderComponent(
-                        data = user,
-                        onUserClick = {
-                            user.onClicked.invoke(
-                                ClickContext(
-                                    launcher = {
-                                        uriHandler.openUri(it)
+                    items(
+                        count = data.users.size,
+                        key = { index -> "${data.users[index].key}:$index" },
+                    ) { index ->
+                        val user = data.users[index]
+                        val displayName = user.name.innerText.ifBlank { user.handle.display }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        user.onClicked.invoke(
+                                            ClickContext(
+                                                launcher = {
+                                                    uriHandler.openUri(it)
+                                                },
+                                            ),
+                                        )
                                     },
-                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            AvatarComponent(
+                                data = user.avatar,
+                                size = 36.dp,
+                                contentDescription = stringResource(Res.string.profile_open_user, displayName),
+                                modifier =
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = PlatformTheme.colorScheme.cardAlt,
+                                        shape = CircleShape,
+                                    ),
                             )
-                        },
-                        modifier = Modifier.padding(8.dp),
-                    )
+                        }
+                    }
+                }
+                val showsSummary =
+                    data.message?.user == null &&
+                        data.message?.type !is UiTimelineV2.Message.Type.Raw
+                if (showsSummary) {
+                    val names =
+                        data.users
+                            .map { user ->
+                                user.name.innerText
+                                    .ifBlank { user.handle.display }
+                                    .trim()
+                            }.filter { it.isNotEmpty() }
+                    val summaryText =
+                        when {
+                            names.isEmpty() -> {
+                                null
+                            }
+
+                            names.size == 1 -> {
+                                names[0]
+                            }
+
+                            names.size == 2 -> {
+                                "${names[0]}, ${names[1]}"
+                            }
+
+                            names.size == 3 -> {
+                                stringResource(
+                                    Res.string.notification_actor_summary_one_other,
+                                    "${names[0]}, ${names[1]}",
+                                )
+                            }
+
+                            else -> {
+                                stringResource(
+                                    Res.string.notification_actor_summary_others,
+                                    "${names[0]}, ${names[1]}",
+                                    names.size - 2,
+                                )
+                            }
+                        }
+                    if (summaryText != null) {
+                        PlatformText(
+                            text = summaryText,
+                            style = PlatformTheme.typography.caption,
+                            color = StatusComponentDefaults.secondaryColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -473,6 +574,7 @@ private fun UserListContent(
         if (status != null) {
             CompositionLocalProvider(
                 LocalStatusQuoteAttachmentShape provides StatusComponentDefaults.quoteAttachmentShape,
+                LocalStatusBackgroundColor provides quoteSurfaceColor,
                 LocalTimelineAppearance provides
                     LocalTimelineAppearance.current.copy(
                         postActionStyle = PostActionStyle.Hidden,
@@ -482,11 +584,8 @@ private fun UserListContent(
                     item = status,
                     modifier =
                         Modifier
-                            .border(
-                                FlareDividerDefaults.thickness,
-                                color = FlareDividerDefaults.color,
-                                shape = StatusComponentDefaults.quoteShape,
-                            ).clip(StatusComponentDefaults.quoteShape)
+                            .clip(StatusComponentDefaults.quoteShape)
+                            .background(quoteSurfaceColor)
                             .padding(StatusComponentDefaults.quotePadding),
                     isQuote = true,
                 )
@@ -774,11 +873,17 @@ private fun TopMessageComponent(
         }
 
     if (text != null) {
-        val iconColor =
+        val defaultIconColor =
             when {
                 usePostStyle -> StatusComponentDefaults.secondaryColor
                 topMessageOnly -> PlatformContentColor.current
                 else -> PlatformTheme.colorScheme.caption
+            }
+        val iconColor =
+            if (LocalUseSemanticNotificationIcons.current) {
+                semanticNotificationIconColor(data.icon, fallback = defaultIconColor)
+            } else {
+                defaultIconColor
             }
         StatusRetweetHeaderComponent(
             icon = icon,
@@ -788,7 +893,7 @@ private fun TopMessageComponent(
             standalone = topMessageOnly && usePostStyle,
             isAbovePost = isPost && !isGallery,
             iconColor = iconColor,
-            textColor = if (topMessageOnly && !isGallery) StatusComponentDefaults.contentColor else iconColor,
+            textColor = if (topMessageOnly && !isGallery) StatusComponentDefaults.contentColor else defaultIconColor,
             textStyle =
                 if (usePostStyle) {
                     PlatformTheme.typography.postBody
@@ -829,6 +934,38 @@ private fun TopMessageComponent(
                     }.then(modifier)
                     .fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun semanticNotificationIconColor(
+    icon: UiIcon,
+    fallback: Color,
+): Color {
+    val light = isLightTheme()
+    return when (icon) {
+        UiIcon.Like,
+        UiIcon.Unlike,
+        UiIcon.Heart,
+        UiIcon.Favourite,
+        UiIcon.React,
+        -> if (light) Color(0xFFE91E63) else Color(0xFFF472B6)
+
+        UiIcon.Retweet,
+        UiIcon.Unretweet,
+        -> PlatformTheme.colorScheme.retweetColor
+
+        UiIcon.Reply,
+        UiIcon.Comment,
+        UiIcon.Quote,
+        UiIcon.Mention,
+        -> PlatformTheme.colorScheme.primary
+
+        UiIcon.Follow -> if (light) Color(0xFF5C6BC0) else Color(0xFF9FA8DA)
+
+        UiIcon.Poll -> if (light) Color(0xFF8E24AA) else Color(0xFFCE93D8)
+
+        else -> fallback
     }
 }
 
