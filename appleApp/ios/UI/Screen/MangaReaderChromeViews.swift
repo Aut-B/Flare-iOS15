@@ -7,6 +7,7 @@ import SwiftUIBackports
 import UIKit
 
 struct IOSMangaReaderChromeFrames: Equatable {
+    var edgeScrims: CGRect?
     var dock: CGRect?
     var chaptersButton: CGRect?
     var settingsButton: CGRect?
@@ -15,12 +16,27 @@ struct IOSMangaReaderChromeFrames: Equatable {
     var titleButton: CGRect?
 
     mutating func merge(_ next: IOSMangaReaderChromeFrames) {
+        if let edgeScrims = next.edgeScrims { self.edgeScrims = edgeScrims }
         if let dock = next.dock { self.dock = dock }
         if let chaptersButton = next.chaptersButton { self.chaptersButton = chaptersButton }
         if let settingsButton = next.settingsButton { self.settingsButton = settingsButton }
         if let scrubberCapsule = next.scrubberCapsule { self.scrubberCapsule = scrubberCapsule }
         if let translateButton = next.translateButton { self.translateButton = translateButton }
         if let titleButton = next.titleButton { self.titleButton = titleButton }
+    }
+}
+
+@MainActor
+final class IOSMangaReaderChromeActionBridge {
+    var openTitleChapters: (() -> Void)?
+    var openDockChapters: (() -> Void)?
+    var openSettings: (() -> Void)?
+    private(set) var showChapters = false
+    private(set) var showSettings = false
+
+    func updateOverlayState(showChapters: Bool, showSettings: Bool) {
+        self.showChapters = showChapters
+        self.showSettings = showSettings
     }
 }
 
@@ -51,7 +67,16 @@ struct IOSMangaReaderEdgeScrims: View {
             )
             .frame(height: 145)
         }
-        .ignoresSafeArea(edges: [.top, .bottom])
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: IOSMangaReaderChromeFramesPreferenceKey.self,
+                    value: IOSMangaReaderChromeFrames(edgeScrims: proxy.frame(in: .global))
+                )
+            }
+            .allowsHitTesting(false)
+        }
+        .ignoresSafeArea()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -64,6 +89,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
     let hasMoreMenuActions: Bool
     let onBack: () -> Void
     let onOpenChapters: () -> Void
+    var actionBridge: IOSMangaReaderChromeActionBridge?
     @ViewBuilder let moreMenuContent: () -> MoreMenuContent
 
     private var translationTarget: (ready: PageMediaStatusReady, item: ImageTranslationItem)? {
@@ -90,9 +116,6 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
     }
 
     static func translationAccessibilityLabel(for item: ImageTranslationItem) -> String {
-        if item.loading {
-            return FlareAppleUILocalization.string("Translating image", fallback: "Translating image")
-        }
         if item.showingTranslated {
             return FlareAppleUILocalization.string("Show original", fallback: "Show original")
         }
@@ -102,12 +125,23 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
         return FlareAppleUILocalization.string("Translate image", fallback: "Translate image")
     }
 
+    static func translationAccessibilityValue(for item: ImageTranslationItem) -> String {
+        item.loading
+            ? FlareAppleUILocalization.string("Translating image", fallback: "Translating image")
+            : ""
+    }
+
     static func isTranslationActive(for item: ImageTranslationItem) -> Bool {
         item.showingTranslated && !item.loading
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        let openTitleChaptersAction: () -> Void = {
+            if hasChapterDirectory {
+                onOpenChapters()
+            }
+        }
+        return HStack(spacing: 10) {
             Button(action: onBack) {
                 Image(systemName: "chevron.backward")
                     .font(.body.weight(.semibold))
@@ -123,11 +157,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
             .backport
             .glassEffect(.regularInteractive, in: .circle, fallbackBackground: .regularMaterial)
 
-            Button {
-                if hasChapterDirectory {
-                    onOpenChapters()
-                }
-            } label: {
+            Button(action: openTitleChaptersAction) {
                 VStack(alignment: .center, spacing: 1) {
                     Text(verbatim: state.chapterTitle)
                         .font(.subheadline.weight(.semibold))
@@ -207,6 +237,12 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
         .foregroundStyle(.white)
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .onAppear {
+            actionBridge?.openTitleChapters = openTitleChaptersAction
+        }
+        .onChange(of: hasChapterDirectory) { _, _ in
+            actionBridge?.openTitleChapters = openTitleChaptersAction
+        }
     }
 
     private func translationButton(ready: PageMediaStatusReady, item: ImageTranslationItem) -> some View {
@@ -249,13 +285,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
         }
         .accessibilityIdentifier("manga_reader_translate_button")
         .accessibilityLabel(Text(verbatim: Self.translationAccessibilityLabel(for: item)))
-        .accessibilityValue(
-            Text(
-                verbatim: item.loading
-                    ? FlareAppleUILocalization.string("Translating image", fallback: "Translating image")
-                    : ""
-            )
-        )
+        .accessibilityValue(Text(verbatim: Self.translationAccessibilityValue(for: item)))
         .accessibilityAddTraits(item.showingTranslated && !item.loading ? .isSelected : [])
     }
 }
@@ -272,6 +302,21 @@ struct IOSMangaReaderBottomDock: View {
     @Binding var scrubbingPageIndex: Int
     @Binding var settingsMeasuredHeight: CGFloat
     let onOpenExternalURL: ((String) -> Void)?
+    var actionBridge: IOSMangaReaderChromeActionBridge?
+
+    private var openDockChaptersAction: () -> Void {
+        {
+            if hasChapterDirectory {
+                showChapters = true
+            }
+        }
+    }
+
+    private var openSettingsAction: () -> Void {
+        {
+            showSettings = true
+        }
+    }
 
     var body: some View {
         VStack(spacing: 8) {
@@ -305,6 +350,20 @@ struct IOSMangaReaderBottomDock: View {
         .frame(maxWidth: 640)
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
+        .onAppear {
+            actionBridge?.openDockChapters = openDockChaptersAction
+            actionBridge?.openSettings = openSettingsAction
+            actionBridge?.updateOverlayState(showChapters: showChapters, showSettings: showSettings)
+        }
+        .onChange(of: hasChapterDirectory) { _, _ in
+            actionBridge?.openDockChapters = openDockChaptersAction
+        }
+        .onChange(of: showChapters) { _, newValue in
+            actionBridge?.updateOverlayState(showChapters: newValue, showSettings: showSettings)
+        }
+        .onChange(of: showSettings) { _, newValue in
+            actionBridge?.updateOverlayState(showChapters: showChapters, showSettings: newValue)
+        }
     }
 
     private var pageCalloutPill: some View {
@@ -335,11 +394,7 @@ struct IOSMangaReaderBottomDock: View {
     }
 
     private var chaptersButton: some View {
-        Button {
-            if hasChapterDirectory {
-                showChapters = true
-            }
-        } label: {
+        Button(action: openDockChaptersAction) {
             Image(systemName: "list.bullet")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(hasChapterDirectory ? Color.white : Color.white.opacity(0.4))
@@ -471,9 +526,7 @@ struct IOSMangaReaderBottomDock: View {
     }
 
     private var settingsButton: some View {
-        Button {
-            showSettings = true
-        } label: {
+        Button(action: openSettingsAction) {
             Image(systemName: "slider.horizontal.3")
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.white)

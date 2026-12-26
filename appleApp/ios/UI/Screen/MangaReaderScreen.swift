@@ -293,6 +293,7 @@ struct MangaReaderContentView: View {
     let onSavePage: ((any UiMedia, any UiMedia, Int) -> Void)?
     let onSharePage: ((any UiMedia, any UiMedia, Int) -> Void)?
     let onOpenExternalURL: ((String) -> Void)?
+    let chromeActionBridge: IOSMangaReaderChromeActionBridge?
 
     @State private var showSettings = false
     @State private var showChapters = false
@@ -307,7 +308,8 @@ struct MangaReaderContentView: View {
         controller: MangaReaderInteractionController? = nil,
         onSavePage: ((any UiMedia, any UiMedia, Int) -> Void)? = nil,
         onSharePage: ((any UiMedia, any UiMedia, Int) -> Void)? = nil,
-        onOpenExternalURL: ((String) -> Void)? = nil
+        onOpenExternalURL: ((String) -> Void)? = nil,
+        chromeActionBridge: IOSMangaReaderChromeActionBridge? = nil
     ) {
         self.state = state
         self._hudVisible = hudVisible
@@ -316,6 +318,7 @@ struct MangaReaderContentView: View {
         self.onSavePage = onSavePage
         self.onSharePage = onSharePage
         self.onOpenExternalURL = onOpenExternalURL
+        self.chromeActionBridge = chromeActionBridge
     }
 
     struct VisiblePageTarget {
@@ -436,6 +439,7 @@ struct MangaReaderContentView: View {
                             hasMoreMenuActions: hasMoreMenuActions,
                             onBack: goBack,
                             onOpenChapters: { showChapters = true },
+                            actionBridge: chromeActionBridge,
                             moreMenuContent: { moreMenuContent }
                         )
                         .preference(key: IOSMangaReaderShareButtonVisiblePreferenceKey.self, value: canShareAnyVisiblePage)
@@ -456,7 +460,8 @@ struct MangaReaderContentView: View {
                             isScrubbing: $isScrubbing,
                             scrubbingPageIndex: $scrubbingPageIndex,
                             settingsMeasuredHeight: $settingsMeasuredHeight,
-                            onOpenExternalURL: onOpenExternalURL
+                            onOpenExternalURL: onOpenExternalURL,
+                            actionBridge: chromeActionBridge
                         )
                         .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }

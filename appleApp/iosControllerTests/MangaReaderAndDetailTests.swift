@@ -4137,6 +4137,7 @@ final class MangaReaderAndDetailTests: XCTestCase {
                 guard let dock = hostModel.chromeFrames.dock,
                       let chapters = hostModel.chromeFrames.chaptersButton,
                       let settings = hostModel.chromeFrames.settingsButton,
+                      hostModel.chromeFrames.edgeScrims != nil,
                       hostModel.chromeFrames.scrubberCapsule != nil,
                       hostModel.scrubberLeadingLabelFrame != nil,
                       hostModel.scrubberTrailingLabelFrame != nil,
@@ -4149,6 +4150,10 @@ final class MangaReaderAndDetailTests: XCTestCase {
                     abs(settings.maxX - expectedDockMaxX) <= 2.0
             }
             window.layoutIfNeeded()
+
+            let scrimsFrame = try XCTUnwrap(hostModel.chromeFrames.edgeScrims)
+            XCTAssertEqual(scrimsFrame.width, window.bounds.width, accuracy: 1.0)
+            XCTAssertEqual(scrimsFrame.height, window.bounds.height, accuracy: 1.0)
 
             let slider: UISlider = try XCTUnwrap(visibleSubviews(ofType: UISlider.self, in: window).first)
             let sliderFrame = slider.convert(slider.bounds, to: window)
@@ -4246,7 +4251,7 @@ final class MangaReaderAndDetailTests: XCTestCase {
         let page0Original = try XCTUnwrap((pages[0].status as? PageMediaStatusReady)?.original)
         let page0Image = try XCTUnwrap(page0Original as? UiMediaImage)
         let loadingTranslation = StatefulIOSImageTranslationState()
-        loadingTranslation.itemsByURL[page0Original.url] = ImageTranslationItem(
+        let loadingItem = ImageTranslationItem(
             loading: true,
             translated: nil,
             showingTranslated: false,
@@ -4255,6 +4260,19 @@ final class MangaReaderAndDetailTests: XCTestCase {
             previousWasShown: false,
             errorDetails: nil,
             errorDetailsVisible: false
+        )
+        loadingTranslation.itemsByURL[page0Original.url] = loadingItem
+        XCTAssertEqual(
+            IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityLabel(for: loadingItem),
+            FlareAppleUILocalization.string("Translate image", fallback: "Translate image")
+        )
+        XCTAssertEqual(
+            IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityValue(for: loadingItem),
+            FlareAppleUILocalization.string("Translating image", fallback: "Translating image")
+        )
+        XCTAssertNotEqual(
+            IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityLabel(for: loadingItem),
+            IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityValue(for: loadingItem)
         )
         let loadingState = FakeMangaReaderState(
             direction: .rtl,
@@ -4401,16 +4419,19 @@ final class MangaReaderAndDetailTests: XCTestCase {
             IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityLabel(for: idleItem),
             FlareAppleUILocalization.string("Show translation", fallback: "Show translation")
         )
+        XCTAssertEqual(IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityValue(for: idleItem), "")
         XCTAssertFalse(IOSMangaReaderTopHudBar<EmptyView>.isTranslationActive(for: idleItem))
         XCTAssertEqual(
             IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityLabel(for: activeItem),
             FlareAppleUILocalization.string("Show original", fallback: "Show original")
         )
+        XCTAssertEqual(IOSMangaReaderTopHudBar<EmptyView>.translationAccessibilityValue(for: activeItem), "")
         XCTAssertTrue(IOSMangaReaderTopHudBar<EmptyView>.isTranslationActive(for: activeItem))
 
         // 2. Empty pages (locked/loading/error chapter) on iPad 800x600 regular size class:
-        //    bottom dock Chapters & Settings stay mounted (>= 44pt) while UISlider is absent,
-        //    and opening Chapters (via title or Chapters button) presents the chapter popover cleanly.
+        //    exercise MangaReaderContentView's actual wiring (edge scrims bleed edge-to-edge,
+        //    bottom dock Chapters & Settings stay mounted >= 44pt while UISlider is absent,
+        //    title/Chapters/Settings actions open real popovers, and Escape dismisses them cleanly).
         let emptyState = FakeMangaReaderState(
             direction: .rtl,
             pages: [],
@@ -4422,12 +4443,16 @@ final class MangaReaderAndDetailTests: XCTestCase {
         emptyState.selectedChapterGroupId = "main"
         emptyState.chapterItems = [ReaderChapterItem(chapter: ch1, isCurrent: true, isRead: false, lastPageIndex: 0)]
 
+        let emptyController = MangaReaderInteractionController()
+        let actionBridge = IOSMangaReaderChromeActionBridge()
         var emptyFrames = IOSMangaReaderChromeFrames()
         let emptyHost = UIHostingController(
             rootView: MangaReaderContentView(
                 state: emptyState,
                 hudVisible: .constant(true),
-                goBack: {}
+                goBack: {},
+                controller: emptyController,
+                chromeActionBridge: actionBridge
             )
             .environment(\.horizontalSizeClass, .regular)
             .onPreferenceChange(IOSMangaReaderChromeFramesPreferenceKey.self) { emptyFrames = $0 }
@@ -4436,11 +4461,23 @@ final class MangaReaderAndDetailTests: XCTestCase {
         window.rootViewController = emptyHost
 
         try await eventually(window: window) {
-            emptyFrames.chaptersButton != nil &&
+            emptyController.isBound &&
+                emptyFrames.edgeScrims != nil &&
+                emptyFrames.chaptersButton != nil &&
                 emptyFrames.settingsButton != nil &&
-                emptyFrames.titleButton != nil
+                emptyFrames.titleButton != nil &&
+                actionBridge.openTitleChapters != nil &&
+                actionBridge.openDockChapters != nil &&
+                actionBridge.openSettings != nil
         }
         window.layoutIfNeeded()
+
+        // Verify edge scrims bleed edge-to-edge across the full window (including horizontal safe-area insets).
+        let scrimsFrame = try XCTUnwrap(emptyFrames.edgeScrims)
+        XCTAssertEqual(scrimsFrame.width, window.bounds.width, accuracy: 1.0)
+        XCTAssertEqual(scrimsFrame.height, window.bounds.height, accuracy: 1.0)
+        XCTAssertEqual(scrimsFrame.minX, window.bounds.minX, accuracy: 1.0)
+        XCTAssertEqual(scrimsFrame.minY, window.bounds.minY, accuracy: 1.0)
 
         XCTAssertTrue(
             visibleSubviews(ofType: UISlider.self, in: emptyHost.view).isEmpty,
@@ -4463,24 +4500,52 @@ final class MangaReaderAndDetailTests: XCTestCase {
             "Settings button must stay mounted in the bottom dock even when pages is empty"
         )
 
-        let popoverModel = DockPopoverModel()
-        let dockPopoverHost = UIHostingController(
-            rootView: DockPopoverTestHost(model: popoverModel, state: emptyState)
-        )
-        dockPopoverHost.traitOverrides.horizontalSizeClass = .regular
-        window.rootViewController = dockPopoverHost
-        window.layoutIfNeeded()
-        try await Task.sleep(for: .milliseconds(30))
-
-        popoverModel.showChapters = true
+        // Top title action -> showChapters -> .popover -> Escape dismisses cleanly.
+        actionBridge.openTitleChapters?()
         try await eventually(window: window) {
-            dockPopoverHost.presentedViewController != nil
+            actionBridge.showChapters &&
+                emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController != nil
         }
-        let presentedChapters = try XCTUnwrap(dockPopoverHost.presentedViewController)
-        XCTAssertEqual(presentedChapters.modalPresentationStyle, .popover)
-        popoverModel.showChapters = false
+        XCTAssertEqual(emptyHost.presentedViewController?.modalPresentationStyle, .popover)
+        XCTAssertTrue(emptyController.handleKey(.escape))
         try await eventually(window: window) {
-            dockPopoverHost.presentedViewController == nil
+            !actionBridge.showChapters &&
+                !actionBridge.showSettings &&
+                !emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController == nil
+        }
+
+        // Bottom dock Chapters button action -> showChapters -> .popover -> Escape dismisses cleanly.
+        actionBridge.openDockChapters?()
+        try await eventually(window: window) {
+            actionBridge.showChapters &&
+                emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController != nil
+        }
+        XCTAssertEqual(emptyHost.presentedViewController?.modalPresentationStyle, .popover)
+        XCTAssertTrue(emptyController.handleKey(.escape))
+        try await eventually(window: window) {
+            !actionBridge.showChapters &&
+                !actionBridge.showSettings &&
+                !emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController == nil
+        }
+
+        // Bottom dock Settings button action -> showSettings -> .popover -> Escape dismisses cleanly.
+        actionBridge.openSettings?()
+        try await eventually(window: window) {
+            actionBridge.showSettings &&
+                emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController != nil
+        }
+        XCTAssertEqual(emptyHost.presentedViewController?.modalPresentationStyle, .popover)
+        XCTAssertTrue(emptyController.handleKey(.escape))
+        try await eventually(window: window) {
+            !actionBridge.showChapters &&
+                !actionBridge.showSettings &&
+                !emptyController.isOverlayPresented &&
+                emptyHost.presentedViewController == nil
         }
     }
 
@@ -6099,42 +6164,6 @@ final class MangaReaderAndDetailTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(15))
         }
         XCTAssertTrue(condition(), file: file, line: line)
-    }
-}
-
-@MainActor
-@Observable
-private final class DockPopoverModel {
-    var showChapters = false
-    var showSettings = false
-    var isScrubbing = false
-    var scrubbingPageIndex = 0
-    var settingsMeasuredHeight: CGFloat = 0
-}
-
-private struct DockPopoverTestHost: View {
-    @Bindable var model: DockPopoverModel
-    let state: any MangaReaderPresenterState
-
-    var body: some View {
-        VStack {
-            Spacer(minLength: 0)
-            IOSMangaReaderBottomDock(
-                state: state,
-                isWideViewport: true,
-                hasChapterDirectory: true,
-                horizontalSizeClass: .regular,
-                reduceMotion: false,
-                showChapters: $model.showChapters,
-                showSettings: $model.showSettings,
-                isScrubbing: $model.isScrubbing,
-                scrubbingPageIndex: $model.scrubbingPageIndex,
-                settingsMeasuredHeight: $model.settingsMeasuredHeight,
-                onOpenExternalURL: nil
-            )
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .environment(\.horizontalSizeClass, .regular)
     }
 }
 
