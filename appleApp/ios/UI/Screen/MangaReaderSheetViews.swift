@@ -6,6 +6,8 @@ import SwiftUI
 import UIKit
 
 struct IOSMangaReaderSettingsSheet: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     static let minDetentHeight: CGFloat = 200
     static let maxDetentHeight: CGFloat = 480
     static let navigationBarAllowance: CGFloat = 56
@@ -90,10 +92,21 @@ struct IOSMangaReaderSettingsSheet: View {
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(Color.flareSecondaryLabel)
 
-                HStack(spacing: 10) {
+                Group {
                     let directions: [MangaReadingDirection] = [.rtl, .ltr, .webtoon]
-                    ForEach(directions, id: \.name) { direction in
-                        directionCard(for: direction)
+                    if dynamicTypeSize.isAccessibilitySize {
+                        VStack(spacing: 8) {
+                            ForEach(directions, id: \.name) { direction in
+                                directionCard(for: direction)
+                            }
+                        }
+                    } else {
+                        HStack(spacing: 10) {
+                            ForEach(directions, id: \.name) { direction in
+                                directionCard(for: direction)
+                            }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .sensoryFeedback(.selection, trigger: state.direction)
@@ -118,15 +131,16 @@ struct IOSMangaReaderSettingsSheet: View {
                 Image(systemName: directionSymbol(for: direction))
                     .font(.title3.weight(.medium))
                     .foregroundStyle(isSelected ? Color.accentColor : Color.flareSecondaryLabel)
+                    .accessibilityHidden(true)
 
                 Text(verbatim: direction.localizedLabel)
                     .font(.caption.weight(isSelected ? .semibold : .medium))
                     .foregroundStyle(isSelected ? Color.accentColor : Color.flareLabel)
-                    .lineLimit(1)
+                    .lineLimit(2)
                     .minimumScaleFactor(0.75)
                     .multilineTextAlignment(.center)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 8)
             .padding(.vertical, 14)
             .flareTextBackground(.flareSecondarySystemGroupedBackground)
@@ -272,6 +286,34 @@ struct IOSMangaReaderChapterListSheet: View {
         state.selectChapter(chapterId: item.chapter.id)
         onDismiss?()
         return nil
+    }
+
+    static func chapterRowAccessibilityStatus(item: ReaderChapterItem, isCurrent: Bool) -> String? {
+        var parts: [String] = []
+        if isCurrent {
+            parts.append(
+                FlareAppleUILocalization.string(
+                    "manga_reader_chapter_status_current",
+                    fallback: "Current"
+                )
+            )
+        }
+        if item.chapter.locked {
+            parts.append(
+                FlareAppleUILocalization.string(
+                    "manga_locked_chapter_title",
+                    fallback: "Locked chapter"
+                )
+            )
+        } else if item.isRead {
+            parts.append(
+                FlareAppleUILocalization.string(
+                    "manga_reader_chapter_status_read",
+                    fallback: "Read"
+                )
+            )
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
     private var navigationTitleText: String {
@@ -443,12 +485,24 @@ struct IOSMangaReaderChapterListSheet: View {
             HStack(spacing: 4) {
                 Text(verbatim: selectedGroupLabel)
                     .lineLimit(1)
+                    .truncationMode(.tail)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
             }
             .font(.subheadline.weight(.medium))
+            .frame(maxWidth: 112, alignment: .leading)
         }
         .accessibilityIdentifier("manga_reader_chapter_group_menu")
+        .accessibilityLabel(
+            Text(
+                verbatim: FlareAppleUILocalization.string(
+                    "manga_reader_chapter_group_selector",
+                    fallback: "Chapter group"
+                )
+            )
+        )
+        .accessibilityValue(Text(verbatim: selectedGroupLabel))
     }
 
     private func singleGroupHeader(_ label: String) -> some View {
@@ -590,14 +644,7 @@ private struct IOSMangaReaderChapterRowView: View {
                         Image(systemName: "lock.fill")
                             .font(.caption)
                             .foregroundStyle(Color.flareSecondaryLabel)
-                            .accessibilityLabel(
-                                Text(
-                                    verbatim: FlareAppleUILocalization.string(
-                                        "manga_locked_chapter_title",
-                                        fallback: "Locked chapter"
-                                    )
-                                )
-                            )
+                            .accessibilityHidden(true)
                     } else if item.isRead {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.subheadline)
@@ -679,6 +726,10 @@ private struct IOSMangaReaderChapterRowView: View {
             }
         }
         .accessibilityIdentifier("manga_reader_chapter_row_\(item.chapter.id)")
+        .accessibilityAddTraits(isCurrent ? .isSelected : [])
+        .accessibilityValue(
+            Text(verbatim: IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(item: item, isCurrent: isCurrent) ?? "")
+        )
     }
 }
 

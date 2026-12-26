@@ -3838,7 +3838,22 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertTrue(renderedPDF.contains(MangaReadingDirection.ltr.localizedLabel), renderedPDF)
         XCTAssertTrue(renderedPDF.contains(MangaReadingDirection.webtoon.localizedLabel), renderedPDF)
 
-        // 5. Verify backward-compatible compactSpacing & onScrubbingChanged parameters on MangaReaderScrubberView
+        // 5. Accessibility Dynamic Type stacks the 3 direction cards vertically instead of cramming 3 columns
+        var accessibilityMeasuredHeight: CGFloat = 0
+        let accessibilityHost = UIHostingController(
+            rootView: IOSMangaReaderSettingsSheet(
+                state: narrowState,
+                isWideViewport: false,
+                showsCloseButton: true,
+                onDismiss: {},
+                onMeasuredHeightChange: { accessibilityMeasuredHeight = $0 }
+            )
+            .environment(\.dynamicTypeSize, .accessibility3)
+        )
+        window.rootViewController = accessibilityHost
+        try await eventually(window: window) { accessibilityMeasuredHeight > narrowMeasuredHeight + 60 }
+
+        // 6. Verify backward-compatible compactSpacing & onScrubbingChanged parameters on MangaReaderScrubberView
         let scrubberHost = UIHostingController(
             rootView: MangaReaderScrubberView(
                 pageCount: 10,
@@ -4009,6 +4024,68 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertNil(unlockedPrompt)
         XCTAssertEqual(fakeState.selectedChapterId, "ch-2")
         XCTAssertTrue(dismissed)
+
+        // 6. VoiceOver status distinguishes current, read, locked, and unread chapters cleanly
+        let currentStatus = IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(
+            item: ReaderChapterItem(chapter: ch1Current, isCurrent: true, isRead: false, lastPageIndex: 0),
+            isCurrent: true
+        )
+        let readStatus = IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(
+            item: ReaderChapterItem(chapter: ch0Read, isCurrent: false, isRead: true, lastPageIndex: 11),
+            isCurrent: false
+        )
+        let lockedStatus = IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(
+            item: ReaderChapterItem(chapter: ch3Locked, isCurrent: false, isRead: false, lastPageIndex: 0),
+            isCurrent: false
+        )
+        let unreadStatus = IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(
+            item: ReaderChapterItem(chapter: ch2Resume, isCurrent: false, isRead: false, lastPageIndex: 5),
+            isCurrent: false
+        )
+        XCTAssertNotNil(currentStatus)
+        XCTAssertNotNil(readStatus)
+        XCTAssertNotNil(lockedStatus)
+        XCTAssertNil(unreadStatus)
+        XCTAssertEqual(Set([currentStatus, readStatus, lockedStatus].compactMap { $0 }).count, 3)
+
+        // 7. Compact 375 pt width with a long group name keeps groupMenu constrained without overlapping trailing toolbar buttons
+        fakeState.chapterGroups = [
+            UiMangaChapterGroup(id: "main", title: UiTextRaw(string: "Very Long Chapter Group Name That Must Not Crowd Toolbar"), chapters: [ch0Read, ch1Current]),
+            UiMangaChapterGroup(id: "extras", title: UiTextRaw(string: "Extras"), chapters: [ch0Read]),
+        ]
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 600)
+        let compactToolbarHost = UIHostingController(
+            rootView: IOSMangaReaderChapterListSheet(
+                state: fakeState,
+                showsCloseButton: true,
+                onDismiss: {}
+            )
+        )
+        window.rootViewController = compactToolbarHost
+        window.layoutIfNeeded()
+        try await eventually(window: window) {
+            self.visibleSubviews(ofType: UIButton.self, in: compactToolbarHost.view).contains {
+                $0.showsMenuAsPrimaryAction && $0.bounds.width > 0
+            }
+        }
+        let compactButtons = visibleSubviews(ofType: UIButton.self, in: compactToolbarHost.view).filter {
+            $0.convert($0.bounds, to: window).minY < 100
+        }
+        let compactMenuButton = try XCTUnwrap(compactButtons.first(where: \.showsMenuAsPrimaryAction))
+        let compactMenuFrame = compactMenuButton.convert(compactMenuButton.bounds, to: window)
+        XCTAssertLessThanOrEqual(
+            compactMenuFrame.width,
+            148,
+            "Long group name must truncate instead of crowding compact toolbar: \(compactMenuFrame)"
+        )
+        let trailingButtons = compactButtons.filter { !$0.showsMenuAsPrimaryAction }
+        if let trailingMinX = trailingButtons.map({ $0.convert($0.bounds, to: window).minX }).min() {
+            XCTAssertLessThan(
+                compactMenuFrame.maxX,
+                trailingMinX,
+                "Constrained groupMenu (\(compactMenuFrame)) must not overlap trailing toolbar buttons (\(trailingMinX))"
+            )
+        }
     }
 
     func testIOSReaderBottomScrubberCapsuleAndWideViewportBounds() async throws {
