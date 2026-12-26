@@ -7,7 +7,6 @@ import SwiftUIBackports
 import FlareAppleCore
 
 struct NotificationScreen: View {
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
     @Environment(\.self) private var environment
@@ -38,26 +37,12 @@ struct NotificationScreen: View {
         }
     }
 
-    private var selectedAccountItem: NotificationAccountItem? {
-        notificationItems.first { $0.stableKey == selectedAccountStableKey }
-    }
-
     private var resolvedSelectedFilter: NotificationFilter? {
         if let current = presenter.state.selectedFilter,
            supportedFilters.contains(where: { $0.filterKind == current.filterKind }) {
             return current
         }
         return supportedFilters.first ?? presenter.state.selectedFilter
-    }
-
-    private var accountSummaries: [NotificationAccountSummary] {
-        notificationItems.map { item in
-            NotificationAccountSummary(
-                stableKey: item.stableKey,
-                displayHandle: item.profile.handle.display,
-                unreadCount: Int(item.badge)
-            )
-        }
     }
 
     private var contentKey: String {
@@ -81,14 +66,6 @@ struct NotificationScreen: View {
     }
 
     var body: some View {
-        let horizontalHeader = NotificationHeaderPresentation(
-            accounts: accountSummaries,
-            selectedStableKey: selectedAccountStableKey,
-            canSwitchAccount: presenter.state.canSwitchAccount,
-            isRegularWidth: horizontalSizeClass == .regular,
-            hasVerticalToolbar: false
-        )
-
         GeometryReader { proxy in
             let isMultipleColumn = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width) > 1
             UITimelinePagingView(
@@ -118,20 +95,19 @@ struct NotificationScreen: View {
             }
         }
         .detectScrolling()
-        .modifier(
-            NotificationNavigationChrome(
-                horizontalHeader: horizontalHeader,
-                accounts: notificationItems,
-                selectedAccount: selectedAccountItem,
-                selectedStableKey: selectedAccountStableKey,
-                isRegularWidth: horizontalSizeClass == .regular,
-                canSwitchAccount: presenter.state.canSwitchAccount,
-                accountSummaries: accountSummaries,
-                onSelectAccount: { item in
-                    presenter.state.setAccount(profile: item.profile)
+        .toolbar {
+            if presenter.state.canSwitchAccount {
+                ToolbarItem {
+                    NotificationAccountsMenu(
+                        items: notificationItems,
+                        selectedStableKey: selectedAccountStableKey,
+                        onSelectAccount: { item in
+                            presenter.state.setAccount(profile: item.profile)
+                        }
+                    )
                 }
-            )
-        )
+            }
+        }
     }
 
     private func filterAccessories(isMultipleColumn: Bool) -> [UITimelineCollectionViewAccessoryItem] {
@@ -178,234 +154,94 @@ struct NotificationScreen: View {
 
         return [
             UITimelineCollectionViewAccessoryItem(
-                id: "notification_filter_bar",
+                id: "notification_filters",
                 view: filterAccessoryView
             ),
         ]
     }
 }
 
-// MARK: - Navigation Chrome
+// MARK: - Account Toolbar Menu
 
-struct NotificationNavigationChrome: ViewModifier {
-    let horizontalHeader: NotificationHeaderPresentation
-    let accounts: [NotificationAccountItem]
-    let selectedAccount: NotificationAccountItem?
-    let selectedStableKey: String?
-    let isRegularWidth: Bool
-    let canSwitchAccount: Bool
-    let accountSummaries: [NotificationAccountSummary]
-    let onSelectAccount: (NotificationAccountItem) -> Void
-
-    private var navigationTitleText: Text {
-        if let titleHandle = horizontalHeader.titleHandle {
-            Text(verbatim: titleHandle)
-        } else {
-            Text("home_tab_notifications_title")
-        }
-    }
-
-    private var effectiveNavigationSubtitle: String {
-        if #available(iOS 26.0, *), horizontalHeader.accountChromeMode == .compactTitleMenu {
-            return ""
-        }
-        return horizontalHeader.subtitle.localizedString ?? ""
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .navigationTitle(navigationTitleText)
-            .navigationBarTitleDisplayMode(.inline)
-            .backport.navigationSubtitle(effectiveNavigationSubtitle)
-            .modifier(ScrollMinimizingNavigationBar())
-            .toolbar {
-                if #available(iOS 27.1, *) {
-                    NotificationDuoAwareToolbar(
-                        accounts: accounts,
-                        selectedAccount: selectedAccount,
-                        selectedStableKey: selectedStableKey,
-                        isRegularWidth: isRegularWidth,
-                        canSwitchAccount: canSwitchAccount,
-                        accountSummaries: accountSummaries,
-                        onSelectAccount: onSelectAccount
-                    )
-                } else {
-                    NotificationStandardToolbar(
-                        header: horizontalHeader,
-                        accounts: accounts,
-                        selectedAccount: selectedAccount,
-                        selectedStableKey: selectedStableKey,
-                        onSelectAccount: onSelectAccount
-                    )
-                }
-            }
-    }
-}
-
-@available(iOS 27.1, *)
-private struct NotificationDuoAwareToolbar: ToolbarContent {
-    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
-
-    let accounts: [NotificationAccountItem]
-    let selectedAccount: NotificationAccountItem?
-    let selectedStableKey: String?
-    let isRegularWidth: Bool
-    let canSwitchAccount: Bool
-    let accountSummaries: [NotificationAccountSummary]
-    let onSelectAccount: (NotificationAccountItem) -> Void
-
-    private var header: NotificationHeaderPresentation {
-        NotificationHeaderPresentation(
-            accounts: accountSummaries,
-            selectedStableKey: selectedStableKey,
-            canSwitchAccount: canSwitchAccount,
-            isRegularWidth: isRegularWidth,
-            hasVerticalToolbar: toolbarVerticalEdge != nil
-        )
-    }
-
-    var body: some ToolbarContent {
-        NotificationStandardToolbar(
-            header: header,
-            accounts: accounts,
-            selectedAccount: selectedAccount,
-            selectedStableKey: selectedStableKey,
-            onSelectAccount: onSelectAccount
-        )
-    }
-}
-
-private struct NotificationStandardToolbar: ToolbarContent {
-    let header: NotificationHeaderPresentation
-    let accounts: [NotificationAccountItem]
-    let selectedAccount: NotificationAccountItem?
+struct NotificationAccountsMenu: View {
+    let items: [NotificationAccountItem]
     let selectedStableKey: String?
     let onSelectAccount: (NotificationAccountItem) -> Void
 
-    var body: some ToolbarContent {
-        switch header.accountChromeMode {
-        case .none:
-            ToolbarItemGroup(placement: .primaryAction) {}
-
-        case .compactTitleMenu:
-            if let selectedAccount {
-                ToolbarItem(placement: .title) {
-                    HStack(spacing: 6) {
-                        AvatarView(data: selectedAccount.profile.avatar)
-                            .frame(width: 20, height: 20)
-                        Text(verbatim: selectedAccount.profile.handle.display)
-                            .font(.headline)
-                            .lineLimit(1)
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-                if #available(iOS 26.0, *), let subtitle = header.subtitle.localizedString {
-                    ToolbarItem(placement: .subtitle) {
-                        Text(verbatim: subtitle)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                ToolbarTitleMenu {
-                    NotificationAccountMenuItems(
-                        accounts: accounts,
-                        selectedStableKey: selectedStableKey,
-                        onSelectAccount: onSelectAccount
-                    )
-                }
-            }
-
-        case .regularTitleMenu:
-            ToolbarTitleMenu {
-                NotificationAccountMenuItems(
-                    accounts: accounts,
-                    selectedStableKey: selectedStableKey,
-                    onSelectAccount: onSelectAccount
-                )
-            }
-
-        case .verticalToolbarAvatarMenu(let showsOtherAccountsUnreadDot):
-            ToolbarItem(placement: .primaryAction) {
-                Menu {
-                    NotificationAccountMenuItems(
-                        accounts: accounts,
-                        selectedStableKey: selectedStableKey,
-                        onSelectAccount: onSelectAccount
-                    )
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        if let selectedAccount {
-                            AvatarView(data: selectedAccount.profile.avatar)
-                                .frame(width: 28, height: 28)
-                        } else {
-                            Image(systemName: "person.crop.circle")
-                        }
-                        if showsOtherAccountsUnreadDot {
-                            Circle()
-                                .fill(Color.accentColor)
-                                .frame(width: 8, height: 8)
-                                .overlay {
-                                    Circle()
-                                        .stroke(Color(.systemBackground), lineWidth: 1.5)
-                                }
-                                .offset(x: 1, y: -1)
-                        }
-                    }
-                }
-                .accessibilityLabel(Text(verbatim: verticalMenuAccessibilityLabel))
-            }
+    private var accountSummaries: [NotificationAccountSummary] {
+        items.map { item in
+            NotificationAccountSummary(
+                stableKey: item.stableKey,
+                displayHandle: item.profile.handle.display,
+                unreadCount: Int(item.badge)
+            )
         }
     }
 
-    private var verticalMenuAccessibilityLabel: String {
-        let base = selectedAccount?.profile.handle.display
-            ?? FlareAppleUILocalization.string("home_tab_notifications_title")
-        if let subtitle = header.subtitle.localizedString {
-            return "\(base), \(subtitle)"
-        }
-        return base
+    private var totalUnreadCount: Int {
+        NotificationAccountsSummary.totalUnreadCount(in: accountSummaries)
     }
-}
 
-private struct NotificationAccountMenuItems: View {
-    let accounts: [NotificationAccountItem]
-    let selectedStableKey: String?
-    let onSelectAccount: (NotificationAccountItem) -> Void
+    private var selectedItem: NotificationAccountItem? {
+        items.first(where: { $0.stableKey == selectedStableKey })
+    }
 
     var body: some View {
-        ForEach(accounts, id: \.stableKey) { item in
-            Toggle(
-                isOn: Binding(
-                    get: { selectedStableKey == item.stableKey },
-                    set: { isSelected in
-                        if isSelected {
-                            onSelectAccount(item)
+        if !items.isEmpty {
+            Menu {
+                ForEach(items, id: \.stableKey) { item in
+                    Toggle(
+                        isOn: Binding(
+                            get: { selectedStableKey == item.stableKey },
+                            set: { isSelected in
+                                if isSelected {
+                                    onSelectAccount(item)
+                                }
+                            }
+                        )
+                    ) {
+                        Label {
+                            Text(verbatim: item.profile.handle.display)
+                        } icon: {
+                            AvatarView(data: item.profile.avatar)
+                        }
+                        if item.badge > 0 {
+                            Text(verbatim: notificationUnreadCountString(Int(item.badge)))
                         }
                     }
-                )
-            ) {
-                Label {
-                    Text(verbatim: item.profile.handle.display)
-                } icon: {
-                    menuPlatformIcon(for: item.profile.platformIcon)
                 }
-                if item.badge > 0 {
-                    Text(verbatim: notificationUnreadCountString(Int(item.badge)))
+            } label: {
+                if let selectedItem {
+                    let selectedAccount = selectedItem.profile
+                    HStack(spacing: 8) {
+                        AvatarView(data: selectedAccount.avatar)
+                            .frame(width: 24, height: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(verbatim: selectedAccount.handle.display)
+                                .lineLimit(1)
+                            if totalUnreadCount > 0 {
+                                Text(verbatim: notificationUnreadCountString(totalUnreadCount))
+                                    .font(.caption2)
+                                    .flareSecondaryText()
+                                    .lineLimit(1)
+                            }
+                        }
+                        Image(fontAwesome: .chevronDown)
+                            .font(.footnote)
+                            .flareSecondaryText()
+                            .scaledToFit()
+                            .frame(width: 8, height: 8)
+                            .padding(8)
+                            .background(
+                                Circle()
+                                    .fill(Color.secondary.opacity(0.2))
+                            )
+                            .scaleEffect(0.66)
+                    }
+                } else {
+                    Text("home_tab_notifications_title")
                 }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func menuPlatformIcon(for icon: IconType) -> some View {
-        switch onEnum(of: icon) {
-        case .material(let material):
-            Image(fontAwesome: material.icon.fontAwesomeIcon)
-        case .mixed(let mixed):
-            Image(fontAwesome: mixed.icon.fontAwesomeIcon)
-        case .avatar, .url, .favIcon:
-            Image(systemName: "person.crop.circle")
         }
     }
 }
@@ -508,31 +344,6 @@ private func notificationUnreadCountString(_ count: Int) -> String {
         fallback: "%lld unread",
         arguments: [Int64(count)]
     )
-}
-
-extension NotificationHeaderSubtitle {
-    var localizedString: String? {
-        switch self {
-        case .none:
-            return nil
-        case .notificationsLabel:
-            return FlareAppleUILocalization.string("home_tab_notifications_title")
-        case .unreadCount(let count):
-            return notificationUnreadCountString(count)
-        case .notificationsWithUnread(let count):
-            return FlareAppleUILocalization.string(
-                "notification_subtitle_with_unread",
-                fallback: "Notifications · %lld unread",
-                arguments: [Int64(count)]
-            )
-        case .notificationsWithOtherAccountsUnread(let count):
-            return FlareAppleUILocalization.string(
-                "notification_subtitle_other_unread",
-                fallback: "Notifications · %lld in other accounts",
-                arguments: [Int64(count)]
-            )
-        }
-    }
 }
 
 private extension NotificationFilter {

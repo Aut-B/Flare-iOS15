@@ -272,81 +272,39 @@ final class NotificationUIKitTests: XCTestCase {
         }
     }
 
-    func testNotificationNavigationChromeAttachesTitleMenuInCompactAndRegular() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    func testNotificationAccountsMenuSizesCleanlyWithAndWithoutUnread() {
         let alice = makeProfile(id: "1", name: "Alice", handle: "alice")
         let bob = makeProfile(id: "2", name: "Bob", handle: "bob")
-        let items = [
+
+        let withUnread = [
             NotificationAccountItem(stableKey: "example.social:1", profile: alice, badge: 3),
             NotificationAccountItem(stableKey: "example.social:2", profile: bob, badge: 2),
         ]
-        let summaries = items.map {
-            NotificationAccountSummary(stableKey: $0.stableKey, displayHandle: $0.profile.handle.display, unreadCount: Int($0.badge))
-        }
+        let noUnread = [
+            NotificationAccountItem(stableKey: "example.social:1", profile: alice, badge: 0),
+            NotificationAccountItem(stableKey: "example.social:2", profile: bob, badge: 0),
+        ]
 
-        for (sizeClass, width, label) in [(UserInterfaceSizeClass.compact, CGFloat(390), "compact"), (.regular, CGFloat(820), "regular")] {
-            let header = NotificationHeaderPresentation(
-                accounts: summaries,
-                selectedStableKey: items[0].stableKey,
-                canSwitchAccount: true,
-                isRegularWidth: sizeClass == .regular,
-                hasVerticalToolbar: false
+        for (label, items, selectedKey) in [
+            ("unread", withUnread, Optional("example.social:1")),
+            ("zeroUnread", noUnread, Optional("example.social:1")),
+            ("fallbackTitle", noUnread, Optional<String>.none),
+        ] {
+            let host = UIHostingController(
+                rootView: NotificationAccountsMenu(
+                    items: items,
+                    selectedStableKey: selectedKey,
+                    onSelectAccount: { _ in }
+                )
             )
-            let root = NavigationStack {
-                Color.clear
-                    .modifier(
-                        NotificationNavigationChrome(
-                            horizontalHeader: header,
-                            accounts: items,
-                            selectedAccount: items[0],
-                            selectedStableKey: items[0].stableKey,
-                            isRegularWidth: sizeClass == .regular,
-                            canSwitchAccount: true,
-                            accountSummaries: summaries,
-                            onSelectAccount: { _ in }
-                        )
-                    )
-            }
-            .environment(\.horizontalSizeClass, sizeClass)
-
-            let host = UIHostingController(rootView: root)
-            if sizeClass == .regular {
-                host.traitOverrides.horizontalSizeClass = .regular
-            } else {
-                host.traitOverrides.horizontalSizeClass = .compact
-            }
-            let window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: width, height: 844)
-            window.rootViewController = host
-            window.makeKeyAndVisible()
-            defer {
-                window.isHidden = true
-                window.rootViewController = nil
-                previousKeyWindow?.makeKey()
-            }
-
-            for _ in 0..<25 {
-                host.view.layoutIfNeeded()
-                try? await Task.sleep(for: .milliseconds(10))
-            }
-
-            let navController = try XCTUnwrap(findNavigationController(from: host), "Missing UINavigationController for \(label)")
-            let navItem = try XCTUnwrap(navController.topViewController?.navigationItem)
-            XCTAssertNotNil(navItem.titleMenuProvider, "Expected ToolbarTitleMenu to attach in \(label)")
-            if #available(iOS 26.0, *) {
-                if sizeClass == .compact {
-                    XCTAssertNotNil(navItem.titleView, "Expected custom compact title view with avatar")
-                    XCTAssertNotNil(navItem.subtitleView, "Expected compact ToolbarItem(.subtitle) view")
-                } else {
-                    XCTAssertNotNil(navItem.subtitle, "Expected native regular navigationSubtitle")
-                    XCTAssertFalse(navItem.subtitle?.isEmpty ?? true)
-                }
-            }
+            let size = host.sizeThatFits(in: CGSize(width: 320, height: CGFloat.greatestFiniteMagnitude))
+            XCTAssertGreaterThan(size.width, 0, "Expected non-zero width for \(label)")
+            XCTAssertGreaterThan(size.height, 0, "Expected non-zero height for \(label)")
+            XCTAssertLessThan(size.height, 80, "Expected compact toolbar height for \(label)")
         }
     }
 
-    func testNotificationNavigationChromePreservesChildIdentityAcrossUnreadAndSizeClassFlips() async throws {
+    func testNotificationAccountsMenuToolbarPreservesChildIdentityAcrossAccountAndUnreadChanges() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let alice = makeProfile(id: "1", name: "Alice", handle: "alice")
@@ -367,7 +325,7 @@ final class NotificationUIKitTests: XCTestCase {
         final class Model: ObservableObject {
             @Published var unreadCount: Int32 = 0
             @Published var canSwitch = false
-            @Published var sizeClass: UserInterfaceSizeClass = .compact
+            @Published var selectedKey: String? = "a:1"
         }
 
         struct Harness: View {
@@ -383,32 +341,20 @@ final class NotificationUIKitTests: XCTestCase {
                         NotificationAccountItem(stableKey: "b:2", profile: bob, badge: 1),
                     ]
                     : [NotificationAccountItem(stableKey: "a:1", profile: alice, badge: model.unreadCount)]
-                let summaries = items.map {
-                    NotificationAccountSummary(stableKey: $0.stableKey, displayHandle: $0.profile.handle.display, unreadCount: Int($0.badge))
-                }
-                let header = NotificationHeaderPresentation(
-                    accounts: summaries,
-                    selectedStableKey: items[0].stableKey,
-                    canSwitchAccount: model.canSwitch,
-                    isRegularWidth: model.sizeClass == .regular,
-                    hasVerticalToolbar: false
-                )
                 NavigationStack {
                     IdentitySentinel(counter: counter)
-                        .modifier(
-                            NotificationNavigationChrome(
-                                horizontalHeader: header,
-                                accounts: items,
-                                selectedAccount: items[0],
-                                selectedStableKey: items[0].stableKey,
-                                isRegularWidth: model.sizeClass == .regular,
-                                canSwitchAccount: model.canSwitch,
-                                accountSummaries: summaries,
-                                onSelectAccount: { _ in }
-                            )
-                        )
+                        .toolbar {
+                            if model.canSwitch {
+                                ToolbarItem {
+                                    NotificationAccountsMenu(
+                                        items: items,
+                                        selectedStableKey: model.selectedKey,
+                                        onSelectAccount: { _ in }
+                                    )
+                                }
+                            }
+                        }
                 }
-                .environment(\.horizontalSizeClass, model.sizeClass)
             }
         }
 
@@ -434,28 +380,19 @@ final class NotificationUIKitTests: XCTestCase {
         await pump()
         XCTAssertEqual(counter.makeCount, 1)
 
-        // Single-account unread 0 -> 3 -> 0 must not recreate child UIViewController.
+        model.canSwitch = true
         model.unreadCount = 3
         await pump()
-        XCTAssertEqual(counter.makeCount, 1, "Flipping single-account unread 0 -> 3 recreated child controller")
+        XCTAssertEqual(counter.makeCount, 1, "Showing toolbar account menu recreated child controller")
 
+        model.selectedKey = "b:2"
         model.unreadCount = 0
         await pump()
-        XCTAssertEqual(counter.makeCount, 1, "Flipping single-account unread 3 -> 0 recreated child controller")
+        XCTAssertEqual(counter.makeCount, 1, "Switching account or clearing unread recreated child controller")
 
-        // Multi-account compact <-> regular flip must not recreate child UIViewController.
-        model.canSwitch = true
-        model.unreadCount = 2
+        model.canSwitch = false
         await pump()
-        XCTAssertEqual(counter.makeCount, 1, "Switching to multi-account recreated child controller")
-
-        model.sizeClass = .regular
-        await pump()
-        XCTAssertEqual(counter.makeCount, 1, "Unfolding compact -> regular recreated child controller")
-
-        model.sizeClass = .compact
-        await pump()
-        XCTAssertEqual(counter.makeCount, 1, "Folding regular -> compact recreated child controller")
+        XCTAssertEqual(counter.makeCount, 1, "Hiding toolbar account menu recreated child controller")
     }
 
     func testUserListUIViewResetsAvatarScrollOffsetOnReuseAndAlignsRTLOverflow() throws {
@@ -646,18 +583,6 @@ final class NotificationUIKitTests: XCTestCase {
 
         view.prepareForPoolRemoval()
         XCTAssertNil(compat.onTapped, "prepareForPoolRemoval must clear singleUserView.onTapped to avoid retaining old profile")
-    }
-
-    private func findNavigationController(from root: UIViewController) -> UINavigationController? {
-        if let nav = root as? UINavigationController {
-            return nav
-        }
-        for child in root.children {
-            if let nav = findNavigationController(from: child) {
-                return nav
-            }
-        }
-        return nil
     }
 
     private func makeProfile(id: String, name: String, handle: String) -> UiProfile {

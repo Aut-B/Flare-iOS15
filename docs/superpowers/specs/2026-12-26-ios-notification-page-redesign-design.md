@@ -1,5 +1,7 @@
 # iOS 通知页原生化重构设计文档
 
+> **最终真机/Duo 验证修订（2026-12-26）**：在 iPhone Duo 模拟器上实测 `ToolbarTitleMenu`、Duo 竖向栏圆形头像按钮与内联账号下拉胶囊后，用户拍板**账号切换入口回归原有 `.toolbar` 中的 `NotificationAccountsMenu` 形态**（保留本地化未读文案与去除冗余状态同步逻辑），**`type` 筛选保留本次重构后的列表顶部内联 `NotificationFilterBar`（`FlareTabBarStyle` + `accessoryItems` + `contentKey` 无闪烁切换）**，同时保留语义色通知图标、重构后的 `UserListUIView` 与原生 `UIContentUnavailableView` 空状态。
+
 ## 1. 背景与目标（Intent & Why）
 
 当前 iOS 端通知页（[NotificationScreen.swift](file:///Users/tlaster/.gemini/antigravity/worktrees/Flare/optimize_ios_notification_page/appleApp/ios/UI/Screen/NotificationScreen.swift)）与 Flare 中其他已经原生打磨过的 iOS 页面（`HomeTimelineScreen`、`ProfileScreen`、`StatusDetailScreen`、`DiscoverScreen`、`MangaDetailScreen`）存在明显断层：

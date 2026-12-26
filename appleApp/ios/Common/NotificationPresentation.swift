@@ -13,70 +13,10 @@ nonisolated struct NotificationAccountSummary: Equatable, Sendable {
     let unreadCount: Int
 }
 
-nonisolated enum NotificationHeaderSubtitle: Equatable, Sendable {
-    case none
-    case notificationsLabel
-    case unreadCount(Int)
-    case notificationsWithUnread(Int)
-    case notificationsWithOtherAccountsUnread(Int)
-}
-
-nonisolated enum NotificationAccountChromeMode: Equatable, Sendable {
-    case none
-    case compactTitleMenu
-    case regularTitleMenu
-    case verticalToolbarAvatarMenu(showsOtherAccountsUnreadDot: Bool)
-}
-
-nonisolated struct NotificationHeaderPresentation: Equatable, Sendable {
-    let titleHandle: String?
-    let subtitle: NotificationHeaderSubtitle
-    let accountChromeMode: NotificationAccountChromeMode
-    let selectedAccountUnreadCount: Int
-    let otherAccountsUnreadCount: Int
-
-    init(
-        accounts: [NotificationAccountSummary],
-        selectedStableKey: String?,
-        canSwitchAccount: Bool,
-        isRegularWidth: Bool,
-        hasVerticalToolbar: Bool
-    ) {
-        let selectedAccount = accounts.first { $0.stableKey == selectedStableKey }
-        let selectedUnread = max(selectedAccount?.unreadCount ?? 0, 0)
-        let otherUnread = accounts.reduce(0) { partialResult, account in
-            guard account.stableKey != selectedAccount?.stableKey else {
-                return partialResult
-            }
-            return partialResult + max(account.unreadCount, 0)
-        }
-
-        self.selectedAccountUnreadCount = selectedUnread
-        self.otherAccountsUnreadCount = otherUnread
-
-        if canSwitchAccount, let selectedAccount {
-            self.titleHandle = selectedAccount.displayHandle
-            if selectedUnread > 0 {
-                self.subtitle = .notificationsWithUnread(selectedUnread)
-            } else if otherUnread > 0 {
-                self.subtitle = .notificationsWithOtherAccountsUnread(otherUnread)
-            } else {
-                self.subtitle = .notificationsLabel
-            }
-
-            if hasVerticalToolbar {
-                self.accountChromeMode = .verticalToolbarAvatarMenu(
-                    showsOtherAccountsUnreadDot: otherUnread > 0
-                )
-            } else if isRegularWidth {
-                self.accountChromeMode = .regularTitleMenu
-            } else {
-                self.accountChromeMode = .compactTitleMenu
-            }
-        } else {
-            self.titleHandle = nil
-            self.subtitle = selectedUnread > 0 ? .unreadCount(selectedUnread) : .none
-            self.accountChromeMode = .none
+nonisolated enum NotificationAccountsSummary {
+    static func totalUnreadCount(in accounts: [NotificationAccountSummary]) -> Int {
+        accounts.reduce(0) { partialResult, account in
+            partialResult + max(account.unreadCount, 0)
         }
     }
 }
