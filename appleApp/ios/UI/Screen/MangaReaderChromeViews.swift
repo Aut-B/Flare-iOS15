@@ -309,7 +309,7 @@ struct IOSMangaReaderBottomDock: View {
     @State private var scrubberCapsuleWidth: CGFloat = 0
 
     static func showsInlineChapterJumpButtons(capsuleWidth: CGFloat, isAccessibilitySize: Bool) -> Bool {
-        !isAccessibilitySize && capsuleWidth >= 256
+        !isAccessibilitySize && capsuleWidth >= 244
     }
 
     static func pageCalloutPercent(
@@ -410,13 +410,13 @@ struct IOSMangaReaderBottomDock: View {
                 .foregroundStyle(.white)
             Text(verbatim: "\(percent)%")
                 .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.68))
+                .foregroundStyle(.white.opacity(isScrubbing ? 0.90 : 0.68))
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, isScrubbing && !reduceMotion ? 14 : 12)
         .padding(.vertical, 6)
         .backport
         .glassEffect(.regular, in: .capsule, fallbackBackground: .regularMaterial)
-        .scaleEffect(isScrubbing ? 1.08 : 1.0)
+        .scaleEffect(isScrubbing && !reduceMotion ? 1.08 : 1.0)
         .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: isScrubbing)
         .allowsHitTesting(false)
         .accessibilityIdentifier("manga_reader_page_callout")
@@ -486,6 +486,7 @@ struct IOSMangaReaderBottomDock: View {
             capsuleWidth: scrubberCapsuleWidth,
             isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
         )
+        let jumpButtonWidth: CGFloat = scrubberCapsuleWidth < 280 ? 28 : 32
 
         return HStack(spacing: 4) {
             if showJumpButtons {
@@ -496,7 +497,7 @@ struct IOSMangaReaderBottomDock: View {
                 } label: {
                     Image(systemName: "backward.end.fill")
                         .font(.subheadline)
-                        .frame(width: 32, height: 32)
+                        .frame(width: jumpButtonWidth, height: 32)
                         .contentShape(Rectangle())
                         .accessibilityHidden(true)
                 }
@@ -530,7 +531,7 @@ struct IOSMangaReaderBottomDock: View {
                 } label: {
                     Image(systemName: "forward.end.fill")
                         .font(.subheadline)
-                        .frame(width: 32, height: 32)
+                        .frame(width: jumpButtonWidth, height: 32)
                         .contentShape(Rectangle())
                         .accessibilityHidden(true)
                 }

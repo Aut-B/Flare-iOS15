@@ -4153,11 +4153,11 @@ final class MangaReaderAndDetailTests: XCTestCase {
     }
 
     func testIOSReaderBottomScrubberCapsuleAndWideViewportBounds() async throws {
-        // Inline chapter jump buttons require non-AX Dynamic Type and capsule width >= 256pt.
+        // Inline chapter jump buttons require non-AX Dynamic Type and capsule width >= 244pt (preserves standard 393pt iPhone 253pt capsule).
         XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 0, isAccessibilitySize: false))
         XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 235, isAccessibilitySize: false))
-        XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 253, isAccessibilitySize: false))
-        XCTAssertTrue(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 256, isAccessibilitySize: false))
+        XCTAssertTrue(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 244, isAccessibilitySize: false))
+        XCTAssertTrue(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 253, isAccessibilitySize: false))
         XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 532, isAccessibilitySize: true))
 
         let pages = makeSamplePages(count: 20)
@@ -5729,6 +5729,7 @@ final class MangaReaderAndDetailTests: XCTestCase {
         var headerFetchURLs: [String] = []
         var suspendNextHeaderFetch = false
         var suspendedHeaderContinuation: CheckedContinuation<[String: String], Never>?
+        var currentTime = Date(timeIntervalSince1970: 1_000)
 
         let proxyImages = ProxyMediaImages(
             observeChanges: false,
@@ -5748,7 +5749,8 @@ final class MangaReaderAndDetailTests: XCTestCase {
                     return ["Authorization": "Bearer dm-secret"]
                 }
                 return [:]
-            }
+            },
+            now: { currentTime }
         )
 
         let dmMedia = UiMediaImage(
@@ -5775,10 +5777,16 @@ final class MangaReaderAndDetailTests: XCTestCase {
             preparedOther.requestModifier.modified(for: URLRequest(url: otherURL))?.value(forHTTPHeaderField: "Authorization")
         )
 
-        // Repeating the exact same URL hits both route and account header caches.
+        // Repeating the exact same URL within TTL hits both route and account header caches.
         _ = try await proxyImages.prepare(dmMedia)
         XCTAssertEqual(routeFetchCount, 1)
         XCTAssertEqual(headerFetchURLs.count, 2)
+
+        // Advancing past accountHeadersTTL refreshes account headers even without a proxy revision change.
+        currentTime.addTimeInterval(ProxyMediaImages.accountHeadersTTL + 1)
+        _ = try await proxyImages.prepare(dmMedia)
+        XCTAssertEqual(routeFetchCount, 1)
+        XCTAssertEqual(headerFetchURLs.count, 3)
 
         // Explicit invalidation increments generation and forces fresh route + header fetches.
         proxyImages.invalidatePreparationCache()
@@ -5786,7 +5794,7 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertEqual(proxyImages.accountHeadersCacheCount, 0)
         _ = try await proxyImages.prepare(dmMedia)
         XCTAssertEqual(routeFetchCount, 2)
-        XCTAssertEqual(headerFetchURLs.count, 3)
+        XCTAssertEqual(headerFetchURLs.count, 4)
 
         // In-flight prepare crossing invalidatePreparationCache() must not repopulate the new generation.
         let staleTarget = UiMediaImage(

@@ -36,7 +36,13 @@ public final class ProxyMediaImages {
         let url: String
     }
 
+    private struct CachedAccountHeaders {
+        let headers: [String: String]
+        let cachedAt: Date
+    }
+
     private static let maxAccountHeadersCacheEntries = 256
+    static let accountHeadersTTL: TimeInterval = 15
 
     public static let shared = ProxyMediaImages()
     public private(set) var revision: UInt64 = 0
@@ -44,9 +50,10 @@ public final class ProxyMediaImages {
     @ObservationIgnored private var observation: AnyCancellable?
     @ObservationIgnored private var downloaders: [String: (ProxyRef, String, ImageDownloader)] = [:]
     @ObservationIgnored private var routeCache: [RouteCacheKey: ProxySnapshot] = [:]
-    @ObservationIgnored private var accountHeadersCache: [AccountHeadersCacheKey: [String: String]] = [:]
+    @ObservationIgnored private var accountHeadersCache: [AccountHeadersCacheKey: CachedAccountHeaders] = [:]
     @ObservationIgnored private let fetchRoute: @MainActor (ProxyRef) async throws -> ProxySnapshot
     @ObservationIgnored private let fetchAccountHeaders: @MainActor (String, ProxyRef) async throws -> [String: String]
+    @ObservationIgnored private let now: @MainActor () -> Date
 
     var routeCacheCount: Int { routeCache.count }
     var accountHeadersCacheCount: Int { accountHeadersCache.count }
@@ -58,10 +65,12 @@ public final class ProxyMediaImages {
         },
         fetchAccountHeaders: @escaping @MainActor (String, ProxyRef) async throws -> [String: String] = {
             try await MediaRequestHeaders.shared.accountHeaders(url: $0, proxy: $1)
-        }
+        },
+        now: @escaping @MainActor () -> Date = { .now }
     ) {
         self.fetchRoute = fetchRoute
         self.fetchAccountHeaders = fetchAccountHeaders
+        self.now = now
         guard observeChanges else { return }
         observation = ProxyNetwork.shared.changes.toPublisher()
             .receive(on: DispatchQueue.main)
@@ -109,16 +118,21 @@ public final class ProxyMediaImages {
             route = resolvedRoute
         }
         let headersKey = AccountHeadersCacheKey(generation: startGeneration, proxy: media.proxy, url: url.absoluteString)
+        let currentNow = now()
         let accountHeaders: [String: String]
-        if let cachedHeaders = accountHeadersCache[headersKey] {
-            accountHeaders = cachedHeaders
+        if let cachedEntry = accountHeadersCache[headersKey],
+           currentNow.timeIntervalSince(cachedEntry.cachedAt) < Self.accountHeadersTTL {
+            accountHeaders = cachedEntry.headers
         } else {
             let resolvedHeaders = try await fetchAccountHeaders(url.absoluteString, media.proxy)
             if cacheGeneration == startGeneration {
                 if accountHeadersCache.count >= Self.maxAccountHeadersCacheEntries {
                     accountHeadersCache.removeAll()
                 }
-                accountHeadersCache[headersKey] = resolvedHeaders
+                accountHeadersCache[headersKey] = CachedAccountHeaders(
+                    headers: resolvedHeaders,
+                    cachedAt: now()
+                )
             }
             accountHeaders = resolvedHeaders
         }
