@@ -4086,10 +4086,94 @@ final class MangaReaderAndDetailTests: XCTestCase {
                 "Constrained groupMenu (\(compactMenuFrame)) must not overlap trailing toolbar buttons (\(trailingMinX))"
             )
         }
+
+        // 8. At Accessibility Dynamic Type (.accessibility3), chapter rows stack metadata segments and expand cleanly
+        let validUploadedAt = KotlinInstant.companion.fromEpochMilliseconds(
+            epochMilliseconds: 1_700_000_000_000
+        ).toUi()
+        XCTAssertNotNil(validUploadedAt.displayDate)
+        let richChapter = UiMangaChapter(
+            id: "ch-rich",
+            title: "Chapter 42: Extended Accessibility Title",
+            subtitle: "Volume 5 Special Edition Subtitle",
+            uploadedAt: validUploadedAt,
+            locked: false,
+            url: nil
+        )
+        let richState = FakeMangaReaderState(direction: .rtl, pages: pages, slots: slots)
+        richState.chapterItems = [
+            ReaderChapterItem(chapter: richChapter, isCurrent: false, isRead: false, lastPageIndex: 5)
+        ]
+
+        @MainActor
+        struct ChapterRowSizingHost: View {
+            let state: any MangaReaderPresenterState
+            let dynamicTypeSize: DynamicTypeSize
+            let onFrames: ([String: CGRect]) -> Void
+
+            var body: some View {
+                VStack(spacing: 0) {
+                    IOSMangaReaderChapterListSheet(
+                        state: state,
+                        showsCloseButton: false,
+                        onDismiss: {}
+                    ).chapterRows
+                }
+                .environment(\.dynamicTypeSize, dynamicTypeSize)
+                .onPreferenceChange(MangaChapterFramesPreferenceKey.self, perform: onFrames)
+            }
+        }
+
+        var largeRowFrames: [String: CGRect] = [:]
+        window.frame = CGRect(x: 0, y: 0, width: 375, height: 800)
+        window.rootViewController = UIHostingController(
+            rootView: ChapterRowSizingHost(state: richState, dynamicTypeSize: .large) {
+                largeRowFrames = $0
+            }
+        )
+        window.layoutIfNeeded()
+        try await eventually(window: window) { largeRowFrames["ch-rich"] != nil }
+        let largeRowHeight = try XCTUnwrap(largeRowFrames["ch-rich"]).height
+
+        var ax3RowFrames: [String: CGRect] = [:]
+        window.rootViewController = UIHostingController(
+            rootView: ChapterRowSizingHost(state: richState, dynamicTypeSize: .accessibility3) {
+                ax3RowFrames = $0
+            }
+        )
+        window.layoutIfNeeded()
+        try await eventually(window: window) { ax3RowFrames["ch-rich"] != nil }
+        let ax3RowHeight = try XCTUnwrap(ax3RowFrames["ch-rich"]).height
+
+        XCTAssertGreaterThan(
+            ax3RowHeight,
+            largeRowHeight + 60,
+            "Chapter row should expand vertically at .accessibility3 to stack metadata (large=\(largeRowHeight), ax3=\(ax3RowHeight))"
+        )
     }
 
     func testIOSReaderBottomScrubberCapsuleAndWideViewportBounds() async throws {
+        // Inline chapter jump buttons require non-AX Dynamic Type and capsule width >= 256pt.
+        XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 0, isAccessibilitySize: false))
+        XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 235, isAccessibilitySize: false))
+        XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 253, isAccessibilitySize: false))
+        XCTAssertTrue(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 256, isAccessibilitySize: false))
+        XCTAssertFalse(IOSMangaReaderBottomDock.showsInlineChapterJumpButtons(capsuleWidth: 532, isAccessibilitySize: true))
+
         let pages = makeSamplePages(count: 20)
+        let doubleSpreadState = FakeMangaReaderState(
+            direction: .rtl,
+            pages: pages,
+            slots: [ReaderSlotDouble(leftPageIndex: 1, rightPageIndex: 0, primaryPageIndex: 0)]
+        )
+        XCTAssertEqual(
+            IOSMangaReaderBottomDock.pageCalloutPercent(state: doubleSpreadState, isScrubbing: false, scrubbingPageIndex: 0),
+            10
+        )
+        XCTAssertEqual(
+            IOSMangaReaderBottomDock.pageCalloutPercent(state: doubleSpreadState, isScrubbing: true, scrubbingPageIndex: 0),
+            5
+        )
         let slots: [any ReaderSlot] = pages.indices.map { ReaderSlotSingle(pageIndex: Int32($0)) }
         let fakeState = FakeMangaReaderState(
             direction: .rtl,
@@ -5360,6 +5444,7 @@ final class MangaReaderAndDetailTests: XCTestCase {
         final class Recorder {
             var startedKeys: [String] = []
             var cancelledKeys: [String] = []
+            var optionsByKey: [String: KingfisherOptionsInfo] = [:]
             var activeCount = 0
             var peakConcurrency = 0
             var continuations: [String: CheckedContinuation<Void, Never>] = [:]
@@ -5369,8 +5454,9 @@ final class MangaReaderAndDetailTests: XCTestCase {
                 self.cachedKeys = cachedKeys
             }
 
-            func recordStart(key: String) -> String {
+            func recordStart(key: String, options: KingfisherOptionsInfo) -> String {
                 startedKeys.append(key)
+                optionsByKey[key] = options
                 activeCount += 1
                 peakConcurrency = max(peakConcurrency, activeCount)
                 return "\(key)#\(startedKeys.filter { $0 == key }.count)"
@@ -5389,9 +5475,9 @@ final class MangaReaderAndDetailTests: XCTestCase {
         let recorder = Recorder(cachedKeys: [media[1].cacheKey])
         let prefetcher = MangaReaderPrefetcher(
             isMemoryCached: { recorder.cachedKeys.contains($0) },
-            retrieveMedia: { item, _ in
+            retrieveMedia: { item, options in
                 let key = item.cacheKey
-                let token = recorder.recordStart(key: key)
+                let token = recorder.recordStart(key: key, options: options)
                 await withTaskCancellationHandler {
                     await withCheckedContinuation { continuation in
                         if Task.isCancelled {
@@ -5439,6 +5525,37 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertTrue(recorder.cancelledKeys.contains(media[5].cacheKey))
         XCTAssertTrue(recorder.cancelledKeys.contains(media[6].cacheKey))
         XCTAssertEqual(recorder.startedKeys.count, rev1Starts + 3)
+
+        // Owned session-scoped translated export files must be prefetched with .cacheMemoryOnly; remote URLs must not.
+        prefetcher.cancelAll()
+        try await Task.sleep(for: .milliseconds(20))
+        let ownedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("translated-exports", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("owned.png")
+        XCTAssertTrue(ImageTranslationExportFile.isOwned(ownedURL))
+        let ownedMedia = UiMediaImage(
+            url: ownedURL.absoluteString,
+            previewUrl: ownedURL.absoluteString,
+            description: "owned",
+            height: 1400,
+            width: 1000,
+            sensitive: false,
+            customHeaders: nil,
+            proxy: ProxyRef.Global.shared
+        )
+        prefetcher.update(targets: [ownedMedia, media[2]], displayScale: 3, revision: 3)
+        try await Task.sleep(for: .milliseconds(30))
+        let ownedOptions = try XCTUnwrap(recorder.optionsByKey[ownedMedia.cacheKey])
+        let remoteOptions = try XCTUnwrap(recorder.optionsByKey[media[2].cacheKey])
+        XCTAssertTrue(
+            KingfisherParsedOptionsInfo(ownedOptions).cacheMemoryOnly,
+            "Session-scoped translated export URLs must prefetch with .cacheMemoryOnly"
+        )
+        XCTAssertFalse(
+            KingfisherParsedOptionsInfo(remoteOptions).cacheMemoryOnly,
+            "Ordinary remote URLs must not prefetch with .cacheMemoryOnly"
+        )
 
         prefetcher.cancelAll()
         try await Task.sleep(for: .milliseconds(20))

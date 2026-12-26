@@ -581,6 +581,8 @@ private enum IOSReaderChapterMetaSegment: Identifiable {
 }
 
 private struct IOSMangaReaderChapterRowView: View {
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     let item: ReaderChapterItem
     let isCurrent: Bool
     let index: Int
@@ -662,31 +664,27 @@ private struct IOSMangaReaderChapterRowView: View {
                         .multilineTextAlignment(.leading)
 
                     if !metadataSegments.isEmpty {
-                        HStack(spacing: 4) {
-                            ForEach(Array(metadataSegments.enumerated()), id: \.element.id) { segIdx, segment in
-                                if segIdx > 0 {
-                                    Text(verbatim: "·")
-                                        .foregroundStyle(Color.flareSecondaryLabel)
-                                }
-                                switch segment {
-                                case .subtitle(let subtitle):
-                                    Text(verbatim: subtitle)
-                                        .foregroundStyle(Color.flareSecondaryLabel)
-                                        .lineLimit(1)
-                                case .resumePage(let label):
-                                    Text(verbatim: label)
-                                        .foregroundStyle(Color.accentColor)
-                                        .fontWeight(.medium)
-                                        .lineLimit(1)
-                                        .layoutPriority(1)
-                                case .uploadedAt(let uploadedAt):
-                                    DateTimeText(data: uploadedAt)
-                                        .foregroundStyle(Color.flareSecondaryLabel)
-                                        .lineLimit(1)
+                        if dynamicTypeSize.isAccessibilitySize {
+                            VStack(alignment: .leading, spacing: 2) {
+                                ForEach(metadataSegments, id: \.id) { segment in
+                                    metadataSegmentView(segment, wrapsLines: true)
                                 }
                             }
+                            .font(.caption)
+                            .multilineTextAlignment(.leading)
+                        } else {
+                            HStack(spacing: 4) {
+                                ForEach(Array(metadataSegments.enumerated()), id: \.element.id) { segIdx, segment in
+                                    if segIdx > 0 {
+                                        Text(verbatim: "·")
+                                            .foregroundStyle(Color.flareSecondaryLabel)
+                                            .accessibilityHidden(true)
+                                    }
+                                    metadataSegmentView(segment, wrapsLines: false)
+                                }
+                            }
+                            .font(.caption)
                         }
-                        .font(.caption)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -730,6 +728,26 @@ private struct IOSMangaReaderChapterRowView: View {
         .accessibilityValue(
             Text(verbatim: IOSMangaReaderChapterListSheet.chapterRowAccessibilityStatus(item: item, isCurrent: isCurrent) ?? "")
         )
+    }
+
+    @ViewBuilder
+    private func metadataSegmentView(_ segment: IOSReaderChapterMetaSegment, wrapsLines: Bool) -> some View {
+        switch segment {
+        case .subtitle(let subtitle):
+            Text(verbatim: subtitle)
+                .foregroundStyle(Color.flareSecondaryLabel)
+                .lineLimit(wrapsLines ? nil : 1)
+        case .resumePage(let label):
+            Text(verbatim: label)
+                .foregroundStyle(Color.accentColor)
+                .fontWeight(.medium)
+                .lineLimit(wrapsLines ? nil : 1)
+                .layoutPriority(wrapsLines ? 0 : 1)
+        case .uploadedAt(let uploadedAt):
+            DateTimeText(data: uploadedAt)
+                .foregroundStyle(Color.flareSecondaryLabel)
+                .lineLimit(wrapsLines ? nil : 1)
+        }
     }
 }
 

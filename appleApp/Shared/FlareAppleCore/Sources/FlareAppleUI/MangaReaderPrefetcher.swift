@@ -1,4 +1,5 @@
 import CoreGraphics
+import FlareAppleCore
 import Foundation
 import Kingfisher
 @preconcurrency import KotlinSharedUI
@@ -121,11 +122,14 @@ public final class MangaReaderPrefetcher {
             let key = media.cacheKey
             guard inFlight[key] == nil, !isMemoryCached(key) else { continue }
 
-            let options: KingfisherOptionsInfo = [
+            var options: KingfisherOptionsInfo = [
                 .cacheOriginalImage,
                 .backgroundDecode,
                 .scaleFactor(lastDisplayScale),
             ]
+            if URL(string: media.url).map(ImageTranslationExportFile.isOwned) == true {
+                options.append(.cacheMemoryOnly)
+            }
             let token = UUID()
             let task = Task { @MainActor [weak self] in
                 guard let self else { return }

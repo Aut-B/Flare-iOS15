@@ -254,6 +254,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(.white)
+                        .accessibilityHidden(true)
                 } else {
                     Image(systemName: "translate")
                         .font(.body)
@@ -303,6 +304,31 @@ struct IOSMangaReaderBottomDock: View {
     @Binding var settingsMeasuredHeight: CGFloat
     let onOpenExternalURL: ((String) -> Void)?
     var actionBridge: IOSMangaReaderChromeActionBridge?
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var scrubberCapsuleWidth: CGFloat = 0
+
+    static func showsInlineChapterJumpButtons(capsuleWidth: CGFloat, isAccessibilitySize: Bool) -> Bool {
+        !isAccessibilitySize && capsuleWidth >= 256
+    }
+
+    static func pageCalloutPercent(
+        state: any MangaReaderPresenterState,
+        isScrubbing: Bool,
+        scrubbingPageIndex: Int
+    ) -> Int {
+        let total = state.pages.count
+        let clampedPage = min(max(isScrubbing ? scrubbingPageIndex : Int(state.currentPageIndex), 0), max(total - 1, 0))
+        let percentPage: Int
+        if !isScrubbing && state.direction != .webtoon,
+           state.slots.indices.contains(Int(state.currentSlotIndex)),
+           let doubleSlot = state.slots[Int(state.currentSlotIndex)] as? ReaderSlotDouble {
+            percentPage = min(max(Int(max(doubleSlot.leftPageIndex, doubleSlot.rightPageIndex)), 0), max(total - 1, 0)) + 1
+        } else {
+            percentPage = clampedPage + 1
+        }
+        return Int(((Double(percentPage) / Double(max(total, 1))) * 100.0).rounded())
+    }
 
     private var openDockChaptersAction: () -> Void {
         {
@@ -372,7 +398,11 @@ struct IOSMangaReaderBottomDock: View {
         let badgeText = isScrubbing
             ? "\(clampedPage + 1) / \(total)"
             : formatMangaReaderPageBadge(state: state)
-        let percent = Int(((Double(clampedPage + 1) / Double(max(total, 1))) * 100.0).rounded())
+        let percent = Self.pageCalloutPercent(
+            state: state,
+            isScrubbing: isScrubbing,
+            scrubbingPageIndex: scrubbingPageIndex
+        )
 
         return HStack(spacing: 6) {
             Text(verbatim: badgeText)
@@ -452,66 +482,68 @@ struct IOSMangaReaderBottomDock: View {
             ? FlareAppleUILocalization.string("manga_reader_previous_chapter", fallback: "Previous chapter")
             : FlareAppleUILocalization.string("manga_reader_next_chapter", fallback: "Next chapter")
 
-        return GeometryReader { proxy in
-            let showJumpButtons = proxy.size.width >= 224
-            HStack(spacing: 4) {
-                if showJumpButtons {
-                    Button {
-                        if let leftTarget {
-                            state.openAdjacentChapter(boundary: leftTarget)
-                        }
-                    } label: {
-                        Image(systemName: "backward.end.fill")
-                            .font(.subheadline)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                            .accessibilityHidden(true)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(leftTarget == nil ? .white.opacity(0.35) : .white)
-                    .disabled(leftTarget == nil)
-                    .accessibilityIdentifier(isRtl ? "manga_reader_next_chapter" : "manga_reader_previous_chapter")
-                    .accessibilityLabel(Text(verbatim: leftLabel))
-                }
+        let showJumpButtons = Self.showsInlineChapterJumpButtons(
+            capsuleWidth: scrubberCapsuleWidth,
+            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
+        )
 
-                MangaReaderScrubberView(
-                    pageCount: state.pages.count,
-                    currentPageIndex: Int(state.currentPageIndex),
-                    isRtl: isRtl,
-                    compactSpacing: true,
-                    onScrubbingChanged: { scrubbing, page in
-                        isScrubbing = scrubbing
-                        scrubbingPageIndex = page
-                    },
-                    onPageSelected: { page in
-                        state.goToPage(pageIndex: Int32(page))
+        return HStack(spacing: 4) {
+            if showJumpButtons {
+                Button {
+                    if let leftTarget {
+                        state.openAdjacentChapter(boundary: leftTarget)
                     }
-                )
-
-                if showJumpButtons {
-                    Button {
-                        if let rightTarget {
-                            state.openAdjacentChapter(boundary: rightTarget)
-                        }
-                    } label: {
-                        Image(systemName: "forward.end.fill")
-                            .font(.subheadline)
-                            .frame(width: 32, height: 32)
-                            .contentShape(Rectangle())
-                            .accessibilityHidden(true)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(rightTarget == nil ? .white.opacity(0.35) : .white)
-                    .disabled(rightTarget == nil)
-                    .accessibilityIdentifier(isRtl ? "manga_reader_previous_chapter" : "manga_reader_next_chapter")
-                    .accessibilityLabel(Text(verbatim: rightLabel))
+                } label: {
+                    Image(systemName: "backward.end.fill")
+                        .font(.subheadline)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                        .accessibilityHidden(true)
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(leftTarget == nil ? .white.opacity(0.35) : .white)
+                .disabled(leftTarget == nil)
+                .accessibilityIdentifier(isRtl ? "manga_reader_next_chapter" : "manga_reader_previous_chapter")
+                .accessibilityLabel(Text(verbatim: leftLabel))
             }
-            .padding(.horizontal, showJumpButtons ? 6 : 12)
-            .frame(width: proxy.size.width, height: proxy.size.height)
+
+            MangaReaderScrubberView(
+                pageCount: state.pages.count,
+                currentPageIndex: Int(state.currentPageIndex),
+                isRtl: isRtl,
+                compactSpacing: true,
+                onScrubbingChanged: { scrubbing, page in
+                    isScrubbing = scrubbing
+                    scrubbingPageIndex = page
+                },
+                onPageSelected: { page in
+                    state.goToPage(pageIndex: Int32(page))
+                }
+            )
+
+            if showJumpButtons {
+                Button {
+                    if let rightTarget {
+                        state.openAdjacentChapter(boundary: rightTarget)
+                    }
+                } label: {
+                    Image(systemName: "forward.end.fill")
+                        .font(.subheadline)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Rectangle())
+                        .accessibilityHidden(true)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(rightTarget == nil ? .white.opacity(0.35) : .white)
+                .disabled(rightTarget == nil)
+                .accessibilityIdentifier(isRtl ? "manga_reader_previous_chapter" : "manga_reader_next_chapter")
+                .accessibilityLabel(Text(verbatim: rightLabel))
+            }
         }
-        .frame(height: 44)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, showJumpButtons ? 6 : 12)
+        .padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 6 : 0)
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { scrubberCapsuleWidth = $0 }
         .background {
             GeometryReader { proxy in
                 Color.clear.preference(
