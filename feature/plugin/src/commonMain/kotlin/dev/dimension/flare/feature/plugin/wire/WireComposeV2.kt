@@ -8,7 +8,9 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonTransformingSerializer
 import kotlinx.serialization.json.jsonObject
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class ComposeConfigV2(
     // V1 did not declare modes; only its adapter supplies the legacy defaults.
@@ -52,6 +54,7 @@ public data class ComposeConfigV2(
     )
 }
 
+@HiddenFromObjC
 @Serializable
 public data class ComposeAssetV1(
     val handle: String,
@@ -60,6 +63,7 @@ public data class ComposeAssetV1(
     val description: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class ComposePollV1(
     val options: List<String>,
@@ -67,6 +71,7 @@ public data class ComposePollV1(
     val multiple: Boolean = false,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class ComposeRequestV2(
     val text: String,
@@ -96,6 +101,7 @@ internal object LegacyComposeRequestV1Serializer : JsonTransformingSerializer<Co
     }
 }
 
+@HiddenFromObjC
 @Serializable
 public sealed interface ComposeReferenceV2 {
     public val key: EntityKeyV1
@@ -113,6 +119,7 @@ public sealed interface ComposeReferenceV2 {
     ) : ComposeReferenceV2
 }
 
+@HiddenFromObjC
 @Serializable
 public data class ComposeResultV1(
     val post: PostV1,

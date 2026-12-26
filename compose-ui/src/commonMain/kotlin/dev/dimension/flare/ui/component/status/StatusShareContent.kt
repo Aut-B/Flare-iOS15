@@ -20,12 +20,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.share_replies_children
-import dev.dimension.flare.compose.ui.share_replies_empty
-import dev.dimension.flare.compose.ui.share_replies_failed
-import dev.dimension.flare.compose.ui.share_replies_more
-import dev.dimension.flare.compose.ui.share_replies_retry
 import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.model.MicroBlogKey
@@ -39,8 +33,9 @@ import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
 import dev.dimension.flare.ui.presenter.status.shareReplyAccessibilityLabel
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun StatusShareContent(
@@ -123,7 +118,7 @@ public fun StatusShareReplyList(
                 }
                 if (reply.statusKey in state.expandableReplies) {
                     PlatformTextButton(onClick = { state.loadReplyChildren(reply.statusKey) }, enabled = !state.loading) {
-                        PlatformText(stringResource(Res.string.share_replies_children))
+                        PlatformText(composeString(ComposeUiString.share_replies_children))
                     }
                 }
             }
@@ -135,19 +130,19 @@ public fun StatusShareReplyList(
 
                     state.error != null -> {
                         Column {
-                            PlatformText(stringResource(Res.string.share_replies_failed))
-                            PlatformButton(onClick = state::loadMore) { PlatformText(stringResource(Res.string.share_replies_retry)) }
+                            PlatformText(composeString(ComposeUiString.share_replies_failed))
+                            PlatformButton(onClick = state::loadMore) { PlatformText(composeString(ComposeUiString.share_replies_retry)) }
                         }
                     }
 
                     state.hasMore -> {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            PlatformButton(onClick = state::loadMore) { PlatformText(stringResource(Res.string.share_replies_more)) }
+                            PlatformButton(onClick = state::loadMore) { PlatformText(composeString(ComposeUiString.share_replies_more)) }
                         }
                     }
 
                     state.replies.isEmpty() -> {
-                        PlatformText(stringResource(Res.string.share_replies_empty))
+                        PlatformText(composeString(ComposeUiString.share_replies_empty))
                     }
                 }
             }

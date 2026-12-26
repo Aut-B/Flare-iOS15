@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param line
  */
 @Serializable
-internal data class Location(
+internal class Location(
     @SerialName(value = "column")
     val column: kotlin.Int,
     @SerialName(value = "line")

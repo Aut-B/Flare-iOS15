@@ -1,0 +1,162 @@
+{
+  "omitProperties": {
+    "chat.bsky.convo.defs#convoView": [
+      "kind",
+      "lastReaction",
+      "status"
+    ],
+    "chat.bsky.convo.defs#messageView": [
+      "embed",
+      "reactions",
+      "replyTo"
+    ],
+    "chat.bsky.convo.defs#messageInput": [
+      "embed",
+      "replyTo"
+    ],
+    "chat.bsky.convo.listConvos#main": [
+      "parameters.readState",
+      "parameters.status",
+      "parameters.kind",
+      "parameters.lockStatus"
+    ],
+    "chat.bsky.actor.defs#profileViewBasic": [
+      "kind",
+      "verification"
+    ],
+    "app.bsky.embed.external#view": [
+      "data"
+    ],
+    "app.bsky.embed.external#viewExternal": [
+      "source",
+      "associatedRefs",
+      "associatedProfiles"
+    ],
+    "app.bsky.actor.defs#profileViewBasic": [
+      "verification",
+      "status"
+    ],
+    "app.bsky.actor.defs#profileView": [
+      "verification",
+      "status"
+    ],
+    "app.bsky.actor.defs#profileViewDetailed": [
+      "verification",
+      "status",
+      "links"
+    ],
+    "app.bsky.actor.defs#viewerState": [
+      "mutedByList",
+      "blockingByList",
+      "knownFollowers",
+      "activitySubscription"
+    ],
+    "app.bsky.actor.defs#profileAssociated": [
+      "chat",
+      "activitySubscription",
+      "germ"
+    ],
+    "app.bsky.feed.defs#postView": [
+      "threadgate"
+    ],
+    "app.bsky.feed.defs#viewerState": [
+      "knownLikers"
+    ],
+    "app.bsky.feed.defs#replyRef": [
+      "grandparentAuthor"
+    ],
+    "app.bsky.feed.defs#generatorView": [
+      "descriptionFacets"
+    ],
+    "app.bsky.feed.post#main": [
+      "labels",
+      "entities"
+    ],
+    "app.bsky.graph.defs#listView": [
+      "descriptionFacets",
+      "viewer"
+    ],
+    "app.bsky.graph.getFollowers#main": [
+      "parameters.sort"
+    ],
+    "app.bsky.graph.getFollows#main": [
+      "parameters.sort"
+    ],
+    "app.bsky.graph.getLists#main": [
+      "parameters.purposes"
+    ],
+    "app.bsky.graph.list#main": [
+      "labels"
+    ],
+    "app.bsky.notification.listNotifications#notification": [
+      "starterPack"
+    ],
+    "app.bsky.unspecced.getPostThreadV2#main": [
+      "output.threadgate"
+    ],
+    "com.atproto.moderation.createReport#main": [
+      "input.modTool"
+    ],
+    "com.atproto.repo.applyWrites#main": [
+      "output.commit",
+      "output.results"
+    ],
+    "com.atproto.repo.createRecord#main": [
+      "output.commit",
+      "output.validationStatus"
+    ],
+    "com.atproto.repo.putRecord#main": [
+      "output.commit",
+      "output.validationStatus"
+    ],
+    "com.atproto.repo.deleteRecord#main": [
+      "output.commit"
+    ],
+    "com.atproto.server.createSession#main": [
+      "output.status"
+    ],
+    "com.atproto.server.getSession#main": [
+      "output.status"
+    ],
+    "com.atproto.server.refreshSession#main": [
+      "output.status"
+    ],
+    "com.atproto.server.describeServer#main": [
+      "output.links",
+      "output.contact"
+    ]
+  },
+  "keepUnionRefs": {
+    "chat.bsky.convo.getLog#main:output.logs.items": [
+      "chat.bsky.convo.defs#logCreateMessage",
+      "chat.bsky.convo.defs#logDeleteMessage"
+    ],
+    "chat.bsky.convo.defs#convoView:lastMessage": [
+      "#messageView",
+      "#deletedMessageView"
+    ],
+    "chat.bsky.convo.getMessages#main:output.messages.items": [
+      "chat.bsky.convo.defs#messageView",
+      "chat.bsky.convo.defs#deletedMessageView"
+    ],
+    "app.bsky.embed.record#view:record": [
+      "#viewRecord"
+    ],
+    "app.bsky.unspecced.getPostThreadV2#threadItem:value": [
+      "app.bsky.unspecced.defs#threadItemPost"
+    ],
+    "com.atproto.moderation.createReport#main:input.subject": [
+      "com.atproto.repo.strongRef"
+    ],
+    "com.atproto.moderation.createReport#main:output.subject": [
+      "com.atproto.repo.strongRef"
+    ],
+    "com.atproto.repo.applyWrites#main:input.writes.items": [
+      "#delete"
+    ]
+  },
+  "replaceWithUnknownArray": [
+    "app.bsky.actor.getPreferences#main:output.preferences",
+    "app.bsky.actor.putPreferences#main:input.preferences"
+  ]
+}

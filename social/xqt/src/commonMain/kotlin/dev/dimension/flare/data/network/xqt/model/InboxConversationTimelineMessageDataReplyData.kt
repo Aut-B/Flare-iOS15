@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
  * @param attachment
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataReplyData(
+internal class InboxConversationTimelineMessageDataReplyData(
     @SerialName(value = "id")
     val id: kotlin.String? = null,
     @SerialName(value = "time")

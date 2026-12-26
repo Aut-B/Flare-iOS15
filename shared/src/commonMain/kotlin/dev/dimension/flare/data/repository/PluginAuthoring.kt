@@ -2,8 +2,10 @@ package dev.dimension.flare.data.repository
 
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
 /** App-owned plugin files; the agent never receives filesystem or account access. */
+@HiddenFromObjC
 public interface PluginAuthoring {
     public val plugins: StateFlow<List<AuthoredPlugin>>
 
@@ -31,6 +33,7 @@ public interface PluginAuthoring {
     public suspend fun cancelUpdate(pluginId: String)
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginSource(
     val plugin: AuthoredPlugin,
@@ -52,6 +55,7 @@ public data class AuthoredPlugin(
         get() = phase == PluginAuthoringPhase.Validating || phase == PluginAuthoringPhase.WaitingForOperations
 }
 
+@HiddenFromObjC
 public fun authoredPluginPlatformId(id: String): String = id.removePrefix("local.").replace('.', '_')
 
 @Serializable

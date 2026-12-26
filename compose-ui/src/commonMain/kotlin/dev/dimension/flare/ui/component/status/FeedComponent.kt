@@ -12,8 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.feed_open_article
 import dev.dimension.flare.ui.component.BilingualDivider
 import dev.dimension.flare.ui.component.BilingualTextDefaults
 import dev.dimension.flare.ui.component.DateTimeText
@@ -25,8 +23,9 @@ import dev.dimension.flare.ui.component.asBilingualOriginal
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun FeedComponent(
@@ -34,7 +33,7 @@ internal fun FeedComponent(
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
-    val openArticleLabel = stringResource(Res.string.feed_open_article)
+    val openArticleLabel = composeString(ComposeUiString.feed_open_article)
     val appearance = LocalTimelineAppearance.current
     val showOriginal = appearance.aiConfig.showOriginalWithTranslation
     val visibleTitleParts = data.visibleTitleParts(showOriginal)

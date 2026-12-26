@@ -20,7 +20,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class MixedTimelinePresenter(
     id: String,
     private val fallbackSubTimelinePresenter: List<TimelinePresenter> = emptyList(),
@@ -92,6 +94,7 @@ public class MixedTimelinePresenter(
             }
 }
 
+@HiddenFromObjC
 public class SystemHomeMixedTimelinePresenter(
     id: String,
     isHomeTimeline: Boolean = false,

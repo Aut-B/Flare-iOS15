@@ -8,7 +8,6 @@ import dev.dimension.flare.data.network.misskey.api.model.ChannelsCreateRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsFeaturedRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsFollowRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsFollowedRequest
-import dev.dimension.flare.data.network.misskey.api.model.ChannelsSearchRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsUpdateRequest
 
 internal interface ChannelsApi {
@@ -143,25 +142,6 @@ internal interface ChannelsApi {
     @POST("channels/owned")
     suspend fun channelsOwned(
         @Body channelsFollowedRequest: ChannelsFollowedRequest,
-        @Header("Content-Type") contentType: kotlin.String = "application/json",
-    ): kotlin.collections.List<Channel>
-
-    /**
-     * channels/search
-     * No description provided.  **Credential required**: *No*
-     * Responses:
-     *  - 200: OK (with results)
-     *  - 400: Client error
-     *  - 401: Authentication error
-     *  - 403: Forbidden error
-     *  - 418: I'm Ai
-     *  - 500: Internal server error
-     *
-     * @param channelsSearchRequest * @return [kotlin.collections.List<Channel>]
-     */
-    @POST("channels/search")
-    suspend fun channelsSearch(
-        @Body channelsSearchRequest: ChannelsSearchRequest,
         @Header("Content-Type") contentType: kotlin.String = "application/json",
     ): kotlin.collections.List<Channel>
 

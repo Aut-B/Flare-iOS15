@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param userResults
  */
 @Serializable
-internal data class UserResultCore(
+internal class UserResultCore(
     @SerialName(value = "user_results")
     val userResults: UserResults,
 )

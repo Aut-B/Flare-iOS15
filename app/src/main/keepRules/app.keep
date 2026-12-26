@@ -14,6 +14,10 @@
 # kotlinx-datetime's bundled META-INF/proguard/datetime.pro.
 -dontwarn java.time.zone.ZoneRulesProvider
 
+# Koog's agents-core references Ktor server APIs from unused FeatureMessageRemoteServer,
+# which is excluded in :feature:agent.
+-dontwarn io.ktor.server.**
+
 # Intentional optimizer assumption: force link-buffer composer on in release.
 # Remove this rule if the project should follow Compose runtime's default.
 -assumevalues public class androidx.compose.runtime.ComposeRuntimeFlags {

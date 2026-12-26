@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param conversationTimeline
  */
 @Serializable
-internal data class InboxConversationTimelineResponse(
+internal class InboxConversationTimelineResponse(
     @SerialName(value = "conversation_timeline")
     val conversationTimeline: InboxConversationTimelineData? = null,
 )

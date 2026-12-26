@@ -33,12 +33,14 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 private const val LOGIN_ACTION = "login"
 private const val FANBOX_LOGIN_URL = "https://www.fanbox.cc/login"
 
+@HiddenFromObjC
 public data object FanboxLoginProvider : LoginPlatformProvider {
     override val platformId: String = FANBOX_PLATFORM_ID
     override val metadata: PlatformMetadata

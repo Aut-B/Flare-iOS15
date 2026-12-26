@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class GetUserByRestId200Response(
+internal class GetUserByRestId200Response(
     @SerialName(value = "data")
     val `data`: UserResponseData,
     @SerialName(value = "errors")

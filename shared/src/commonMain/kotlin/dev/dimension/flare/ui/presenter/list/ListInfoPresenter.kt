@@ -15,10 +15,12 @@ import dev.dimension.flare.ui.model.flatMap
 import dev.dimension.flare.ui.model.map
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.presenter.PresenterBase
+import kotlin.native.HiddenFromObjC
 
 /**
  * Presenter for retrieving list information.
  */
+@HiddenFromObjC
 public class ListInfoPresenter(
     private val accountType: AccountType,
     private val listId: String,

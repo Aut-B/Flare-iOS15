@@ -12,7 +12,9 @@ import dev.dimension.flare.ui.model.map
 import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("localFilter")
 public class WebLocalFilterPresenter : PresenterBase<WebLocalFilterPresenter.State>() {
     private val repository by koinInject<LocalFilterRepository>()
@@ -99,6 +101,7 @@ public class WebLocalFilterPresenter : PresenterBase<WebLocalFilterPresenter.Sta
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public data class WebKeywordFilter(
     val keyword: String,

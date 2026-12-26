@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param bookmarkTimelineV2
  */
 @Serializable
-internal data class BookmarksResponseData(
+internal class BookmarksResponseData(
     @SerialName(value = "bookmark_timeline_v2")
     val bookmarkTimelineV2: BookmarksTimeline,
 )

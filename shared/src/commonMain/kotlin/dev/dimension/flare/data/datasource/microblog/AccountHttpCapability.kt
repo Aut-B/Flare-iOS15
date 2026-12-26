@@ -26,6 +26,7 @@ public interface AccountHttpCapability {
 }
 
 /** bodyBase64 contains the exact bytes sent by the Host, including multipart boundaries. */
+@HiddenFromObjC
 @Serializable
 public data class AccountHttpRequest(
     val method: String,

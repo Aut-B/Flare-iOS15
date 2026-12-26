@@ -39,7 +39,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ArticleCoverMedia (
+internal class ArticleCoverMedia (
 
     @SerialName(value = "id")
     val id: kotlin.String,

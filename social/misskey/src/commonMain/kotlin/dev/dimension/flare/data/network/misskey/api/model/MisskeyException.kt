@@ -3,11 +3,11 @@ package dev.dimension.flare.data.network.misskey.api.model
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class MisskeyException(
+internal class MisskeyException(
     val error: Error? = null,
 ) : Exception(error?.message ?: "Unknown error") {
     @Serializable
-    internal data class Error(
+    internal class Error(
         val message: String? = null,
         val code: String? = null,
         val id: String? = null,

@@ -1,13 +1,11 @@
 package dev.dimension.flare.feature.agent.common
 
 import ai.koog.agents.chatMemory.feature.ChatHistoryProvider
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.feature.agent.runtime.AiConfigKoogBridge
 import io.ktor.client.HttpClient
@@ -599,7 +597,7 @@ class AgentContextCompactionTest {
         val history = History()
         var toolCalls = 0
         private val tool =
-            object : SimpleTool<Args>(typeToken<Args>(), "work", "Perform one operation") {
+            object : FlareSimpleTool<Args>(argsSerializer = Args.serializer(), name = "work", description = "Perform one operation") {
                 override suspend fun execute(args: Args): String {
                     toolCalls++
                     return "Completed ${args.id}: " + "x".repeat(resultSize)

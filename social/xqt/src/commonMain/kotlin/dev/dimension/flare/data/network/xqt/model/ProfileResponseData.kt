@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param userResultByScreenName
  */
 @Serializable
-internal data class ProfileResponseData(
+internal class ProfileResponseData(
     @SerialName(value = "user_result_by_screen_name")
     val userResultByScreenName: UserResultByScreenName,
 )

@@ -4,34 +4,33 @@ import com.vitorpamplona.quartz.nip01Core.core.hexToByteArray
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.crypto.EventHasher
 import com.vitorpamplona.quartz.nip01Core.crypto.KeyPair
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.relay.client.INostrClient
-import com.vitorpamplona.quartz.nip01Core.relay.client.reqs.SubscriptionListener
-import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
-import com.vitorpamplona.quartz.nip01Core.signers.NostrSignerInternal
+import com.vitorpamplona.quartz.nip01Core.crypto.Nip01Crypto
+import com.vitorpamplona.quartz.nip01Core.signers.SignerExceptions
+import com.vitorpamplona.quartz.nip04Dm.crypto.Nip04
 import com.vitorpamplona.quartz.nip19Bech32.bech32.bechToBytes
 import com.vitorpamplona.quartz.nip19Bech32.toNsec
-import com.vitorpamplona.quartz.nip46RemoteSigner.BunkerRequest
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectEvent
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectURI
-import com.vitorpamplona.quartz.nip46RemoteSigner.signer.NostrSignerRemote
-import com.vitorpamplona.quartz.nip46RemoteSigner.signer.RemoteSignerManager
-import com.vitorpamplona.quartz.nip46RemoteSigner.signer.SignResponse
-import com.vitorpamplona.quartz.nip46RemoteSigner.signer.SignerResult
+import com.vitorpamplona.quartz.nip44Encryption.Nip44
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.platform.NostrSignerCredential
+import io.ktor.http.Url
+import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -40,8 +39,9 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
-import com.vitorpamplona.quartz.nip01Core.relay.filters.Filter as QuartzFilter
+import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl as QuartzNormalizedRelayUrl
+
+internal const val NOSTR_CONNECT_EVENT_KIND: Int = 24133
 
 internal fun parseNostrSecret(raw: String): ByteArray? {
     val value = raw.removePrefix("nostr:").trim()
@@ -60,11 +60,155 @@ internal fun parseNostrSecret(raw: String): ByteArray? {
     }?.also { KeyPair(it) }
 }
 
+internal fun signEventWithKeyPair(
+    keyPair: KeyPair,
+    template: NostrEventTemplate,
+): SignedNostrEvent =
+    signEventWithKeyPair(
+        keyPair = keyPair,
+        createdAt = template.createdAt,
+        kind = template.kind,
+        tags = template.tags,
+        content = template.content,
+    )
+
+internal fun signEventWithKeyPair(
+    keyPair: KeyPair,
+    createdAt: Long,
+    kind: Int,
+    tags: Array<Array<String>>,
+    content: String,
+): SignedNostrEvent {
+    val privKey = requireNotNull(keyPair.privKey) { "Private key is required to sign Nostr events" }
+    val pubKeyHex = keyPair.pubKey.toHexKey()
+    val idBytes = EventHasher.hashIdBytes(pubKeyHex, createdAt, kind, tags, content)
+    val idHex = idBytes.toHexKey()
+    val sigHex = Nip01Crypto.sign(idBytes, privKey).toHexKey()
+    return SignedNostrEvent(idHex, pubKeyHex, createdAt, kind, tags, content, sigHex)
+}
+
+internal fun nip44EncryptFor(
+    keyPair: KeyPair,
+    recipientPubKeyHex: String,
+    plaintext: String,
+): String =
+    Nip44
+        .encrypt(
+            plaintext,
+            requireNotNull(keyPair.privKey) { "Private key is required to encrypt Nostr payloads" },
+            recipientPubKeyHex.hexToByteArray(),
+        ).encodePayload()
+
+internal fun decryptNostrPayload(
+    keyPair: KeyPair,
+    senderPubKeyHex: String,
+    payload: String,
+): String {
+    val privKey = requireNotNull(keyPair.privKey) { "Private key is required to decrypt Nostr payloads" }
+    val senderPubKey = senderPubKeyHex.hexToByteArray()
+    return if (payload.contains("?iv=")) {
+        Nip04.decrypt(payload, privKey, senderPubKey)
+    } else {
+        Nip44.decrypt(payload, privKey, senderPubKey)
+    }
+}
+
+internal data class BunkerUri(
+    val remoteSignerPubKey: String,
+    val relays: Set<QuartzNormalizedRelayUrl>,
+    val secret: String?,
+)
+
+internal data class NostrConnectOffer(
+    val clientPubKey: String,
+    val relays: Set<QuartzNormalizedRelayUrl>,
+    val secret: String?,
+    val name: String?,
+)
+
+internal fun parseBunkerUri(raw: String): BunkerUri? {
+    val normalized = canonicalScheme(raw)
+    if (!normalized.startsWith("bunker://")) return null
+    val parsed = runCatching { Url(normalized) }.getOrNull() ?: return null
+    val remotePubkey = parsed.host.lowercase().takeIf(::isHexPubKey) ?: return null
+    val relays = runCatching { normalizedNostrRelays(parsed.parameters.getAll("relay").orEmpty()) }.getOrNull() ?: return null
+    if (relays.isEmpty()) return null
+    return BunkerUri(
+        remoteSignerPubKey = remotePubkey,
+        relays = relays,
+        secret = parsed.parameters["secret"]?.takeIf { it.isNotEmpty() },
+    )
+}
+
+internal fun buildBunkerUri(
+    remotePubKey: String,
+    relays: Collection<QuartzNormalizedRelayUrl>,
+    secret: String?,
+): String {
+    val params =
+        buildList {
+            relays.forEach { add("relay=${it.url.encodeURLParameter()}") }
+            secret?.takeIf { it.isNotEmpty() }?.let { add("secret=${it.encodeURLParameter()}") }
+        }
+    return buildString {
+        append("bunker://")
+        append(remotePubKey.lowercase())
+        if (params.isNotEmpty()) {
+            append('?')
+            append(params.joinToString("&"))
+        }
+    }
+}
+
+internal fun parseNostrConnectUri(raw: String): NostrConnectOffer? {
+    val normalized = canonicalScheme(raw)
+    if (!normalized.startsWith("nostrconnect://")) return null
+    val parsed = runCatching { Url(normalized) }.getOrNull() ?: return null
+    val clientPubkey = parsed.host.lowercase().takeIf(::isHexPubKey) ?: return null
+    val relays = runCatching { normalizedNostrRelays(parsed.parameters.getAll("relay").orEmpty()) }.getOrNull() ?: return null
+    return NostrConnectOffer(
+        clientPubKey = clientPubkey,
+        relays = relays,
+        secret = parsed.parameters["secret"]?.takeIf { it.isNotEmpty() },
+        name = parsed.parameters["name"]?.takeIf { it.isNotEmpty() },
+    )
+}
+
+internal fun buildNostrConnectUri(
+    clientPubKey: String,
+    relays: Collection<QuartzNormalizedRelayUrl>,
+    secret: String?,
+    name: String?,
+): String {
+    val params =
+        buildList {
+            relays.forEach { add("relay=${it.url.encodeURLParameter()}") }
+            secret?.takeIf { it.isNotEmpty() }?.let { add("secret=${it.encodeURLParameter()}") }
+            name?.takeIf { it.isNotEmpty() }?.let { add("name=${it.encodeURLParameter()}") }
+        }
+    return buildString {
+        append("nostrconnect://")
+        append(clientPubKey.lowercase())
+        if (params.isNotEmpty()) {
+            append('?')
+            append(params.joinToString("&"))
+        }
+    }
+}
+
+private fun canonicalScheme(raw: String): String {
+    val trimmed = raw.trim()
+    val schemeEnd = trimmed.indexOf("://")
+    return if (schemeEnd >= 0) trimmed.take(schemeEnd).lowercase() + trimmed.substring(schemeEnd) else trimmed
+}
+
+private fun isHexPubKey(value: String): Boolean = value.length == 64 && value.all { it in '0'..'9' || it.lowercaseChar() in 'a'..'f' }
+
 internal interface NostrEventSigner : AutoCloseable {
     val canSign: Boolean
     val canSignWithoutInteraction: Boolean
 
-    suspend fun sign(template: EventTemplate<out QuartzEvent>): QuartzEvent
+    suspend fun sign(template: NostrEventTemplate): SignedNostrEvent
 
     override fun close() = Unit
 }
@@ -74,9 +218,9 @@ internal fun nostrEventSigner(
     pubkeyHex: String,
     amber: AmberSignerBridge,
 ): NostrEventSigner {
-    val local =
+    val localKeys =
         (credential as? NostrSignerCredential.LocalKey)?.let {
-            NostrSignerInternal(KeyPair(requireNotNull(parseNostrSecret(it.nsec))))
+            KeyPair(requireNotNull(parseNostrSecret(it.nsec)))
         }
     val bunker = (credential as? NostrSignerCredential.Bunker)?.let { NostrBunkerSession(it, pubkeyHex) }
     return object : NostrEventSigner {
@@ -90,12 +234,12 @@ internal fun nostrEventSigner(
                     else -> true
                 }
 
-        override suspend fun sign(template: EventTemplate<out QuartzEvent>): QuartzEvent {
+        override suspend fun sign(template: NostrEventTemplate): SignedNostrEvent {
             check(canSign) { "This Nostr account is read-only. Connect a signer to publish events." }
             val signed =
                 when (credential) {
                     is NostrSignerCredential.LocalKey -> {
-                        requireNotNull(local).sign(template)
+                        signEventWithKeyPair(requireNotNull(localKeys), template)
                     }
 
                     is NostrSignerCredential.Bunker -> {
@@ -103,7 +247,7 @@ internal fun nostrEventSigner(
                     }
 
                     is NostrSignerCredential.Amber -> {
-                        QuartzEvent.fromJson(amber.signEvent(credential, template.unsignedJson(pubkeyHex)))
+                        parseNostrEventJson(amber.signEvent(credential, template.toUnsignedWireJson(pubkeyHex)))
                     }
 
                     null -> {
@@ -126,62 +270,93 @@ internal fun nostrEventSigner(
     }
 }
 
-private fun EventTemplate<out QuartzEvent>.unsignedJson(pubkey: String): String =
-    buildJsonObject {
-        JSON.parseToJsonElement(toJson()).jsonObject.forEach { (key, value) -> put(key, value) }
-        put("pubkey", pubkey)
-        put("id", EventHasher.hashId(pubkey, createdAt, kind, tags, content))
-    }.toString()
-
 internal class NostrBunkerSession(
     private val credential: NostrSignerCredential.Bunker,
     private val expectedPubkey: String? = credential.userPubkeyHex,
-    suppliedClient: INostrClient? = null,
+    suppliedClient: FlareNostrClient? = null,
 ) : AutoCloseable {
-    private val localSigner = NostrSignerInternal(KeyPair(requireNotNull(parseNostrSecret(requireNotNull(credential.secret)))))
+    private data class RemoteSession(
+        val remotePubkey: String,
+        val relays: Set<QuartzNormalizedRelayUrl>,
+        val secret: String?,
+        val subId: String,
+    )
+
+    private val localKeys = KeyPair(requireNotNull(parseNostrSecret(requireNotNull(credential.secret))))
+    private val localPubKey = localKeys.pubKey.toHexKey()
     private val transport = if (suppliedClient == null) NostrRelayClient() else null
     private val client = suppliedClient ?: requireNotNull(transport).client
     private val mutex = Mutex()
-    private val remote = MutableStateFlow<NostrSignerRemote?>(null)
+    private val remote = MutableStateFlow<RemoteSession?>(null)
+    private val pendingResponses = MutableStateFlow<Map<String, CompletableDeferred<JsonObject>>>(emptyMap())
     private val closed = MutableStateFlow(false)
 
-    private suspend fun signer(): NostrSignerRemote =
+    private suspend fun session(): RemoteSession =
         mutex.withLock {
             check(!closed.value) { "Bunker session closed" }
             remote.value ?: run {
-                val uri = credential.uri.substringBefore("://").lowercase() + "://" + credential.uri.substringAfter("://")
-                val bunker = NostrConnectURI.parseBunker(uri)
+                val uri = canonicalScheme(credential.uri)
+                val bunker = parseBunkerUri(uri)
                 val relays =
-                    normalizedNostrRelays(
-                        io.ktor.http
-                            .Url(uri)
-                            .parameters
-                            .getAll("relay")
-                            .orEmpty(),
+                    bunker?.relays ?: normalizedNostrRelays(
+                        Url(uri).parameters.getAll("relay").orEmpty(),
                     )
                 require(relays.isNotEmpty()) { "Bunker requires at least one relay" }
                 val remotePubkey =
-                    bunker?.remoteSignerPubKey?.lowercase() ?: run {
+                    bunker?.remoteSignerPubKey ?: run {
                         // Older credentials could persist the client offer instead of the resolved bunker URI.
-                        val offer = io.ktor.http.Url(uri)
-                        require(uri.startsWith("nostrconnect://") && offer.host == localSigner.pubKey) {
+                        val offer = Url(uri)
+                        require(uri.startsWith("nostrconnect://") && offer.host.lowercase() == localPubKey) {
                             "NostrConnect URI does not match the saved client key"
                         }
-                        awaitNostrConnectSigner(client, localSigner, relays, offer.parameters["secret"], expectedPubkey = expectedPubkey)
+                        awaitNostrConnectSigner(
+                            client = client,
+                            keyPair = localKeys,
+                            relays = relays,
+                            secret = offer.parameters["secret"],
+                            expectedPubkey = expectedPubkey,
+                        )
                     }
-                NostrSignerRemote(
-                    signer = localSigner,
+                val subId = Uuid.random().toString()
+                val filter =
+                    Filter(
+                        authors = listOf(remotePubkey),
+                        kinds = listOf(NOSTR_CONNECT_EVENT_KIND),
+                        tags = mapOf("p" to listOf(localPubKey)),
+                    )
+                client.subscribe(
+                    subId = subId,
+                    filtersByRelay = relays.associateWith { listOf(filter) },
+                    listener =
+                        object : NostrSubscriptionListener {
+                            override suspend fun onEvent(
+                                event: SignedNostrEvent,
+                                relay: QuartzNormalizedRelayUrl,
+                            ) {
+                                if (!filter.matches(event) || !event.verify()) return
+                                try {
+                                    val decrypted = decryptNostrPayload(localKeys, event.pubKey, event.content)
+                                    val payload = JSON.parseToJsonElement(decrypted).jsonObject
+                                    val id = payload["id"]?.jsonPrimitive?.content ?: return
+                                    pendingResponses.value[id]?.complete(payload)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    // Unrelated or malformed relay traffic cannot complete a signing request.
+                                }
+                            }
+                        },
+                )
+                RemoteSession(
                     remotePubkey = remotePubkey,
                     relays = relays,
-                    client = client,
                     // credential.secret is the persisted CLIENT private key, not the bunker's pairing secret.
                     secret = bunker?.secret,
+                    subId = subId,
                 ).also {
-                    expectedPubkey?.let(it::bindUserPubkey)
-                    it.openSubscription()
                     remote.value = it
                     if (closed.value) {
-                        it.closeSubscription()
+                        client.unsubscribe(it.subId)
                         error("Bunker session closed")
                     }
                 }
@@ -190,86 +365,105 @@ internal class NostrBunkerSession(
 
     suspend fun publicKey(connect: Boolean = false): String =
         withTimeout(10.seconds) {
-            val signer = signer()
-            if (connect) signer.connect()
-            signer.getPublicKey().also { require(expectedPubkey == null || it == expectedPubkey) { "Bunker account identity changed" } }
+            val active = session()
+            if (connect) {
+                val params = listOfNotNull(active.remotePubkey, active.secret)
+                sendRpc(active, "connect", params)
+            }
+            val response = sendRpc(active, "get_public_key", emptyList())
+            val result = response.requireResultString()
+            result.also { require(expectedPubkey == null || it == expectedPubkey) { "Bunker account identity changed" } }
         }
 
-    suspend fun sign(template: EventTemplate<out QuartzEvent>): QuartzEvent =
+    suspend fun sign(template: NostrEventTemplate): SignedNostrEvent =
         withTimeout(10.seconds) {
-            val signer = signer()
-            val unsigned = template.unsignedJson(expectedPubkey ?: signer.getPublicKey())
-            val manager =
-                RemoteSignerManager(
-                    client = client,
-                    signer = localSigner,
-                    remoteKey = signer.remotePubkey,
-                    relayList = signer.relays,
-                    maxRetries = 0,
+            val active = session()
+            val pubkey = expectedPubkey ?: publicKey()
+            // Legacy Rust NIP-46 signers require pubkey (and accept id) in the unsigned event.
+            val unsigned = template.toUnsignedWireJson(pubkey)
+            val response = sendRpc(active, "sign_event", listOf(unsigned))
+            parseNostrEventJson(response.requireResultString())
+        }
+
+    private suspend fun sendRpc(
+        active: RemoteSession,
+        method: String,
+        params: List<String>,
+    ): JsonObject {
+        check(!closed.value) { "Bunker session closed" }
+        val requestId = Uuid.random().toString()
+        val deferred = CompletableDeferred<JsonObject>()
+        pendingResponses.update { it + (requestId to deferred) }
+        try {
+            if (closed.value) {
+                deferred.cancel()
+                error("Bunker session closed")
+            }
+            val requestJson =
+                buildJsonObject {
+                    put("id", requestId)
+                    put("method", method)
+                    put("params", JsonArray(params.map(::JsonPrimitive)))
+                }.toString()
+            val encrypted = nip44EncryptFor(localKeys, active.remotePubkey, requestJson)
+            val event =
+                signEventWithKeyPair(
+                    keyPair = localKeys,
+                    createdAt = Clock.System.now().epochSeconds,
+                    kind = NOSTR_CONNECT_EVENT_KIND,
+                    tags = arrayOf(arrayOf("p", active.remotePubkey)),
+                    content = encrypted,
                 )
-            val subId = Uuid.random().toString()
-            val filter =
-                QuartzFilter(
-                    authors = listOf(signer.remotePubkey),
-                    kinds = listOf(NostrConnectEvent.KIND),
-                    tags =
-                        mapOf("p" to listOf(localSigner.pubKey)),
-                )
-            try {
-                client.subscribe(
-                    subId,
-                    signer.relays.associateWith { listOf(filter) },
-                    object : SubscriptionListener {
-                        override suspend fun onEvent(
-                            event: QuartzEvent,
-                            isLive: Boolean,
-                            relay: NormalizedRelayUrl,
-                            forFilters: List<QuartzFilter>?,
-                        ) {
-                            if (event is NostrConnectEvent && filter.match(event) && event.verify()) {
-                                try {
-                                    manager.newResponse(event)
-                                } catch (e: CancellationException) {
-                                    throw e
-                                } catch (_: Exception) {
-                                    // Unrelated or malformed relay traffic cannot complete a signing request.
-                                }
+            val response =
+                coroutineScope {
+                    val publishJob =
+                        launch {
+                            val results = client.publishAndCollect(event, active.relays)
+                            if (results.values.none { it.accepted } && !deferred.isCompleted) {
+                                val detail = results.entries.joinToString { (relay, result) -> "${relay.url}: ${result.message}" }
+                                deferred.completeExceptionally(
+                                    IllegalStateException("Failed to publish bunker request to any relay: $detail"),
+                                )
                             }
                         }
-                    },
-                )
-                // Rust NIP-46 signers require pubkey (and accept id) in the unsigned event.
-                val result =
-                    manager.launchWaitAndParse(
-                        bunkerRequestBuilder = { BunkerRequest(Uuid.random().toString(), "sign_event", arrayOf(unsigned)) },
-                        parser = SignResponse::parse,
-                    )
-                if (result is SignerResult.RequestAddressed.Successful) {
-                    result.result.event
-                } else {
-                    throw signer.convertExceptions(
-                        "Could not sign",
-                        result,
-                    )
+                    try {
+                        deferred.await()
+                    } finally {
+                        publishJob.cancel()
+                    }
                 }
-            } finally {
-                client.unsubscribe(subId)
+            val error = response["error"]
+            if (error != null && error != JsonNull && error.jsonPrimitive.content.isNotEmpty()) {
+                throw SignerExceptions.ManuallyUnauthorizedException(error.jsonPrimitive.content)
             }
+            return response
+        } finally {
+            pendingResponses.update { it - requestId }
         }
+    }
+
+    private fun JsonObject.requireResultString(): String {
+        val result = this["result"]
+        if (result == null || result == JsonNull) {
+            throw SignerExceptions.ManuallyUnauthorizedException("Bunker returned an empty response")
+        }
+        return result.jsonPrimitive.content
+    }
 
     override fun close() {
         closed.value = true
-        remote.value?.closeSubscription()
+        remote.value?.let { client.unsubscribe(it.subId) }
+        val pending = pendingResponses.getAndUpdate { emptyMap() }.values
+        pending.forEach { it.cancel() }
         transport?.close()
     }
 }
 
 internal class NostrQrLogin(
     relays: List<String>,
-    suppliedClient: INostrClient? = null,
+    suppliedClient: FlareNostrClient? = null,
 ) : NostrService.Companion.PendingQrLogin {
     private val keys = KeyPair()
-    private val localSigner = NostrSignerInternal(keys)
     private val relayUrls = normalizedNostrRelays(relays)
     private val pairingSecret = Uuid.random().toString()
     private val createdAt = Clock.System.now().epochSeconds
@@ -277,7 +471,7 @@ internal class NostrQrLogin(
     private val client = suppliedClient ?: requireNotNull(transport).client
     private val closed = CompletableDeferred<Unit>()
     override val connectUri: String =
-        NostrConnectURI.buildNostrConnect(
+        buildNostrConnectUri(
             clientPubKey = keys.pubKey.toHexKey(),
             relays = relayUrls,
             secret = pairingSecret,
@@ -299,10 +493,10 @@ internal class NostrQrLogin(
 
     private suspend fun awaitPairing(): NostrService.ImportedAccount.RemoteSigner =
         withTimeout(2.minutes) {
-            val remotePubkey = awaitNostrConnectSigner(client, localSigner, relayUrls, pairingSecret, since = createdAt)
+            val remotePubkey = awaitNostrConnectSigner(client, keys, relayUrls, pairingSecret, since = createdAt)
             val credential =
                 NostrSignerCredential.Bunker(
-                    uri = NostrConnectURI.buildBunker(remotePubkey, relayUrls, secret = null),
+                    uri = buildBunkerUri(remotePubkey, relayUrls, secret = null),
                     signerRelay = relayUrls.first().url,
                     secret = requireNotNull(keys.privKey).toNsec(),
                 )
@@ -319,35 +513,35 @@ internal class NostrQrLogin(
 }
 
 private suspend fun awaitNostrConnectSigner(
-    client: INostrClient,
-    signer: NostrSignerInternal,
-    relays: Set<NormalizedRelayUrl>,
+    client: FlareNostrClient,
+    keyPair: KeyPair,
+    relays: Set<QuartzNormalizedRelayUrl>,
     secret: String?,
     since: Long? = null,
     expectedPubkey: String? = null,
 ): String {
-    val incoming = Channel<QuartzEvent>(Channel.UNLIMITED)
+    val pubKey = keyPair.pubKey.toHexKey()
+    val incoming = Channel<SignedNostrEvent>(Channel.UNLIMITED)
     val subId = Uuid.random().toString()
-    val filter = QuartzFilter(kinds = listOf(NostrConnectEvent.KIND), tags = mapOf("p" to listOf(signer.pubKey)), since = since)
+    val filter = Filter(kinds = listOf(NOSTR_CONNECT_EVENT_KIND), tags = mapOf("p" to listOf(pubKey)), since = since)
     try {
         client.subscribe(
-            subId,
-            relays.associateWith { listOf(filter) },
-            object : SubscriptionListener {
-                override suspend fun onEvent(
-                    event: QuartzEvent,
-                    isLive: Boolean,
-                    relay: NormalizedRelayUrl,
-                    forFilters: List<QuartzFilter>?,
-                ) {
-                    incoming.trySend(event)
-                }
-            },
+            subId = subId,
+            filtersByRelay = relays.associateWith { listOf(filter) },
+            listener =
+                object : NostrSubscriptionListener {
+                    override suspend fun onEvent(
+                        event: SignedNostrEvent,
+                        relay: QuartzNormalizedRelayUrl,
+                    ) {
+                        incoming.trySend(event)
+                    }
+                },
         )
         for (event in incoming) {
-            if (!filter.match(event) || !event.verify()) continue
+            if (!filter.matches(event) || !event.verify()) continue
             try {
-                val response = JSON.parseToJsonElement(signer.decrypt(event.content, event.pubKey)).jsonObject
+                val response = JSON.parseToJsonElement(decryptNostrPayload(keyPair, event.pubKey, event.content)).jsonObject
                 val result = response["result"]?.jsonPrimitive?.content
                 val error = response["error"]
                 if (error != null && error != JsonNull && error.jsonPrimitive.content.isNotEmpty()) continue

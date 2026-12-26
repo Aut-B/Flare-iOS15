@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param noteTweetResults
  */
 @Serializable
-internal data class NoteTweet(
+internal class NoteTweet(
     @SerialName(value = "is_expandable")
     val isExpandable: kotlin.Boolean,
     @SerialName(value = "note_tweet_results")

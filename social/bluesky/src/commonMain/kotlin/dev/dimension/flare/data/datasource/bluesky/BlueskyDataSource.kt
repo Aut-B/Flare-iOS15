@@ -636,7 +636,7 @@ internal class BlueskyDataSource(
                                 BlueskyReportStatusState.ReportReason.Other -> Token.ReasonOther
                             },
                         subject =
-                            CreateReportRequestSubjectUnion.RepoStrongRef(
+                            CreateReportRequestSubjectUnion.ComAtprotoRepoStrongRef(
                                 value =
                                     StrongRef(
                                         uri = post.uri,

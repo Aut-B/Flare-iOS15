@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param result
  */
 @Serializable
-internal data class UserHighlightsTweetsUser(
+internal class UserHighlightsTweetsUser(
     @SerialName(value = "result")
     val result: UserHighlightsTweetsResult,
 )

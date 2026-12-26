@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param indices
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataEntitiesUrlEntity(
+internal class InboxConversationTimelineMessageDataEntitiesUrlEntity(
     @SerialName(value = "url")
     val url: kotlin.String? = null,
     @SerialName(value = "expanded_url")

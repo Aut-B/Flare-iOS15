@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.database.app.model.RssDisplayMode
 import dev.dimension.flare.data.database.app.model.SubscriptionType
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
@@ -21,8 +19,8 @@ import kotlinx.serialization.Serializable
 
 internal class ListSubscriptionSourcesTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListSubscriptionSourcesTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListSubscriptionSourcesTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List Flare subscription sources across all supported subscription types, including RSS and subscription-backed platform timelines.",
@@ -62,8 +60,8 @@ internal class ListSubscriptionSourcesTool(
 
 internal class DetectSubscriptionSourceTool(
     private val session: AgentToolSession,
-) : SimpleTool<DetectSubscriptionSourceTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<DetectSubscriptionSourceTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Detect whether a URL or host is an RSS feed, a webpage with RSS/Atom feeds, or a supported subscription instance such as Mastodon.",
@@ -90,8 +88,8 @@ internal class DetectSubscriptionSourceTool(
 
 internal class LoadSubscriptionTimelineTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadSubscriptionTimelineTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadSubscriptionTimelineTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load a subscription timeline by saved source id or explicit SubscriptionType plus URL/host. " +
@@ -149,8 +147,8 @@ internal class LoadSubscriptionTimelineTool(
 
 internal class SaveSubscriptionSourceTool(
     private val session: AgentToolSession,
-) : SimpleTool<SaveSubscriptionSourceTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<SaveSubscriptionSourceTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Save or update a Flare subscription source after explicit confirmation. " +
@@ -240,8 +238,8 @@ internal class SaveSubscriptionSourceTool(
 
 internal class DeleteSubscriptionSourceTool(
     private val session: AgentToolSession,
-) : SimpleTool<DeleteSubscriptionSourceTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<DeleteSubscriptionSourceTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Delete a saved Flare subscription source after explicit confirmation. " +
@@ -311,8 +309,8 @@ internal class DeleteSubscriptionSourceTool(
 
 internal class LoadRssArticleTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadRssArticleTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadRssArticleTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load readable article content for an actual RSS feed article URL or rssArticleRef returned by load_subscription_timeline.",

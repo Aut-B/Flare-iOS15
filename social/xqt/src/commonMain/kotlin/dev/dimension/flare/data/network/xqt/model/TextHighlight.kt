@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TextHighlight (
+internal class TextHighlight (
 
     @SerialName(value = "endIndex")
     val endIndex: kotlin.Int,

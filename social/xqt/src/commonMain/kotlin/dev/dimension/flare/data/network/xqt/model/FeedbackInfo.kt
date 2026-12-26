@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class FeedbackInfo (
+internal class FeedbackInfo (
 
     @SerialName(value = "clientEventInfo")
     val clientEventInfo: ClientEventInfo? = null,

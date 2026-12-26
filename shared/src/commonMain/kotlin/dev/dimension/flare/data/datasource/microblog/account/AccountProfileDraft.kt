@@ -18,6 +18,7 @@ public enum class TextLengthMode {
     Utf16Chars,
 }
 
+@HiddenFromObjC
 public fun String.countTextLength(mode: TextLengthMode): Int =
     when (mode) {
         TextLengthMode.CodePoints -> codePointSequence().count()
@@ -25,6 +26,7 @@ public fun String.countTextLength(mode: TextLengthMode): Int =
         TextLengthMode.Utf16Chars -> length
     }
 
+@HiddenFromObjC
 @Immutable
 public data class ProfileImageSlot(
     public val currentImage: UiMedia.Image? = null,
@@ -38,6 +40,7 @@ public data class ProfileImageSlot(
     public val requireHttpsUrl: Boolean = false,
 )
 
+@HiddenFromObjC
 @Immutable
 public data class ProfileTextSlot(
     public val value: String,
@@ -66,6 +69,7 @@ public sealed interface ProfileImageChange {
     public data object Remove : ProfileImageChange
 }
 
+@HiddenFromObjC
 @Immutable
 public data class AccountEditSection(
     public val id: String,
@@ -143,6 +147,7 @@ public sealed interface AccountEditField {
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public data class AccountProfileDraft(
     public val banner: ProfileImageSlot? = null,
@@ -156,6 +161,7 @@ public data class AccountProfileDraft(
     public val opaqueState: Any? = null,
 )
 
+@HiddenFromObjC
 @Immutable
 public sealed interface AccountEditFieldValue {
     @Immutable
@@ -179,6 +185,7 @@ public sealed interface AccountEditFieldValue {
     ) : AccountEditFieldValue
 }
 
+@HiddenFromObjC
 @Immutable
 public data class AccountProfileSubmission(
     public val banner: ProfileImageChange = ProfileImageChange.Unchanged,

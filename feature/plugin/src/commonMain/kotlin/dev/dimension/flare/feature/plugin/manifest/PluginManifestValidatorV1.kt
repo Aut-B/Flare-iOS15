@@ -4,7 +4,9 @@ import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import dev.dimension.flare.feature.plugin.wire.withLegacyComposeTypes
 import kotlinx.datetime.TimeZoneContext
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public data class ManifestValidationV1(
     val errors: List<ManifestIssueV1>,
     val warnings: List<ManifestIssueV1>,
@@ -17,12 +19,14 @@ public data class ManifestValidationV1(
     }
 }
 
+@HiddenFromObjC
 public data class ManifestIssueV1(
     val code: String,
     val path: String,
     val message: String,
 )
 
+@HiddenFromObjC
 public fun PluginManifestV1.validate(methodTable: PluginMethodTableV1? = null): ManifestValidationV1 {
     val errors = mutableListOf<ManifestIssueV1>()
     val warnings = mutableListOf<ManifestIssueV1>()
@@ -654,6 +658,7 @@ public fun PluginManifestV1.validate(methodTable: PluginMethodTableV1? = null): 
 
 internal const val TIMELINE_PROCESS_BATCH_METHOD = "timelineProcessor.processBatch"
 
+@HiddenFromObjC
 public fun PluginManifestV1.requiredMethods(): Set<String> =
     buildSet {
         platform?.let { platform ->
@@ -1010,6 +1015,7 @@ internal val PLUGIN_SEMVER =
             "(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?",
     )
 
+@HiddenFromObjC
 public fun isPluginSettingsPath(path: String): Boolean =
     path.startsWith("settings/") && path.length <= 512 &&
         path.split('/').all {

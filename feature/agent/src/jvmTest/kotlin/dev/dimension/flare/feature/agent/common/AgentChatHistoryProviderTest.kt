@@ -1,6 +1,5 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
@@ -8,7 +7,6 @@ import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
 import ai.koog.prompt.message.MessagePart
-import ai.koog.serialization.typeToken
 import androidx.room3.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -1251,7 +1249,8 @@ class AgentChatHistoryProviderTest {
             }
         }
 
-    private class ReplayTool : SimpleTool<ReplayTool.Args>(argsType = typeToken<Args>(), name = "echo", description = "Echo text") {
+    private class ReplayTool :
+        FlareSimpleTool<ReplayTool.Args>(argsSerializer = Args.serializer(), name = "echo", description = "Echo text") {
         var calls = 0
 
         @Serializable

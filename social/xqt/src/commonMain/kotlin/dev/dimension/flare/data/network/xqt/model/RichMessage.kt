@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class RichMessage (
+internal class RichMessage (
 
     @SerialName(value = "rtl")
     val rtl: kotlin.Boolean? = null,

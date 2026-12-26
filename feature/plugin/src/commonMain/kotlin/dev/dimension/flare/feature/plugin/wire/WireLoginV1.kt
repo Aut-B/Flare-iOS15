@@ -3,12 +3,15 @@ package dev.dimension.flare.feature.plugin.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class DetectorRequestV1(
     val origin: String,
 )
 
+@HiddenFromObjC
 @Serializable
 public enum class DetectorMatchV1 {
     @SerialName("none")
@@ -21,6 +24,7 @@ public enum class DetectorMatchV1 {
     Exact,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class DetectorResultV1(
     val match: DetectorMatchV1,
@@ -32,6 +36,7 @@ public data class DetectorResultV1(
         get() = match == DetectorMatchV1.Compatible
 }
 
+@HiddenFromObjC
 @Serializable
 public data class InstanceMetadataV1(
     val domain: String,
@@ -43,6 +48,7 @@ public data class InstanceMetadataV1(
     val registrationEnabled: Boolean? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class LoginBeginRequestV1(
     val methodId: String,
@@ -53,6 +59,7 @@ public data class LoginBeginRequestV1(
     val values: Map<String, String> = emptyMap(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class LoginResumeRequestV1(
     val methodId: String,
@@ -63,12 +70,14 @@ public data class LoginResumeRequestV1(
     val pendingPayload: JsonElement? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class CookieSnapshotV1(
     val cookies: List<CookieValueV1>,
     val userAgent: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class CookieValueV1(
     val sourceUrl: String,
@@ -77,6 +86,7 @@ public data class CookieValueV1(
     val attributes: CookieAttributesV2? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class CookieAttributesV2(
     val domain: String? = null,
@@ -89,6 +99,7 @@ public data class CookieAttributesV2(
     val sameSite: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class CookieCheckRequestV1(
     val methodId: String,
@@ -99,6 +110,7 @@ public data class CookieCheckRequestV1(
     val userAgent: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class SessionChallengeCompleteRequestV1(
     val challengeUrl: String,
@@ -107,6 +119,7 @@ public data class SessionChallengeCompleteRequestV1(
     val pendingPayload: JsonElement? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface SessionChallengeResultV1 {
     @Serializable
@@ -120,6 +133,7 @@ public sealed interface SessionChallengeResultV1 {
     public data object Completed : SessionChallengeResultV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class QrPollRequestV2(
     val methodId: String,
@@ -128,6 +142,7 @@ public data class QrPollRequestV2(
     val pendingPayload: JsonElement,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface LoginTransitionV1 {
     @Serializable
@@ -176,6 +191,7 @@ public sealed interface LoginTransitionV1 {
     ) : LoginTransitionV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class LoginSuccessV1(
     val accountId: String,
@@ -188,6 +204,7 @@ public data class LoginSuccessV1(
     val composeConfigV3: ComposeConfigV2? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountCapabilitiesV1(
     @Serializable(with = KnownCapabilitySetsV1Serializer::class)
@@ -196,11 +213,13 @@ public data class AccountCapabilitiesV1(
     val composeConfigV3: ComposeConfigV2? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountCapabilitiesRequestV1(
     val previous: AccountCapabilitiesV1,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountPluginSnapshotV1(
     val pluginId: String,
@@ -220,6 +239,7 @@ public data class AccountPluginSnapshotV1(
 )
 
 /** Host-owned credential envelope persisted in Flare's account store. */
+@HiddenFromObjC
 @Serializable
 public data class PluginAccountCredentialV1(
     val snapshot: AccountPluginSnapshotV1,

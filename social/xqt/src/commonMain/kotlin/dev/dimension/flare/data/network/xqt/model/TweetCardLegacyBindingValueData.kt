@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param stringValue
  */
 @Serializable
-internal data class TweetCardLegacyBindingValueData(
+internal class TweetCardLegacyBindingValueData(
     @SerialName(value = "type")
     val type: kotlin.String,
     @SerialName(value = "boolean_value")
@@ -45,7 +45,7 @@ internal data class TweetCardLegacyBindingValueData(
 )
 
 @Serializable
-internal data class ImageValue(
+internal class ImageValue(
     val height: Long? = null,
     val width: Long? = null,
     val url: String? = null,

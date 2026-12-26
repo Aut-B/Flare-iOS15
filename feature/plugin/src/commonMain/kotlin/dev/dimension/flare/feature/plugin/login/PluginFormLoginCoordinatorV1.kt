@@ -12,7 +12,9 @@ import dev.dimension.flare.feature.plugin.wire.LoginTransitionV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class PluginFormLoginCoordinatorV1(
     private val runtimePool: PluginRuntimePool,
     private val entropy: PluginLoginEntropyV1 = PlatformPluginLoginEntropyV1,

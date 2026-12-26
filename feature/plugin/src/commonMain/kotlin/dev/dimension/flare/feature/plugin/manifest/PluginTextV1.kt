@@ -18,7 +18,9 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable(with = PluginTextV1Serializer::class)
 public sealed interface PluginTextV1 {
     public data class Literal(
@@ -39,6 +41,7 @@ internal val PluginTextV1.fallbackText: String
             is PluginTextV1.Localized -> fallback
         }
 
+@HiddenFromObjC
 public object PluginTextV1Serializer : KSerializer<PluginTextV1> {
     override val descriptor: SerialDescriptor =
         buildClassSerialDescriptor("PluginTextV1") {
@@ -78,6 +81,7 @@ public object PluginTextV1Serializer : KSerializer<PluginTextV1> {
     }
 }
 
+@HiddenFromObjC
 public fun PluginTextV1.toUiText(
     pluginId: String,
     args: Map<String, UiTextArgument> = emptyMap(),
@@ -97,6 +101,7 @@ public fun PluginTextV1.toUiText(
         }
     }
 
+@HiddenFromObjC
 public fun WireTextV1.toUiText(pluginId: String): UiText =
     value?.let { UiText.Raw(it) }
         ?: UiText.ExternalRef(
@@ -113,6 +118,7 @@ public fun WireTextV1.toUiText(pluginId: String): UiText =
                 },
         )
 
+@HiddenFromObjC
 @Serializable
 public data class PluginCatalogBundleV1(
     val pluginId: String,

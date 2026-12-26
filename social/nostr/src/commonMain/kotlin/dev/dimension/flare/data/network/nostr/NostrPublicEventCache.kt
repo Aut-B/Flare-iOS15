@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ktorClient
@@ -24,15 +23,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 // Read-only archive fallback; it never receives a signer or publishes an event.
 internal class NostrPublicEventCache(
-    private val request: suspend (String, JsonObject) -> List<QuartzEvent> = ::requestPrimalEvents,
+    private val request: suspend (String, JsonObject) -> List<SignedNostrEvent> = ::requestPrimalEvents,
 ) {
-    private val events = MutableStateFlow<Map<String, QuartzEvent>>(emptyMap())
+    private val events = MutableStateFlow<Map<String, SignedNostrEvent>>(emptyMap())
 
-    fun find(filters: List<Filter>): List<QuartzEvent>? {
+    fun find(filters: List<Filter>): List<SignedNostrEvent>? {
         val snapshot = events.value
         val complete = filters.all { filter -> filter.ids.isNotEmpty() && filter.ids.all { it in snapshot } }
         return if (complete) select(snapshot.values, filters) else null
@@ -41,7 +39,7 @@ internal class NostrPublicEventCache(
     suspend fun fetch(
         filters: List<Filter>,
         homePubkey: String? = null,
-    ): List<QuartzEvent> {
+    ): List<SignedNostrEvent> {
         val received =
             coroutineScope {
                 filters
@@ -119,21 +117,20 @@ internal class NostrPublicEventCache(
     }
 
     private fun select(
-        events: Collection<QuartzEvent>,
+        events: Collection<SignedNostrEvent>,
         filters: List<Filter>,
-    ): List<QuartzEvent> =
+    ): List<SignedNostrEvent> =
         filters
             .flatMap { filter ->
-                val query = filter.toQuartz()
                 events
-                    .filter(query::match)
+                    .filter(filter::matches)
                     .sortedWith(
-                        compareByDescending<QuartzEvent> {
+                        compareByDescending<SignedNostrEvent> {
                             it.createdAt
                         }.thenBy { it.id },
                     ).take(filter.limit ?: Int.MAX_VALUE)
             }.distinctBy { it.id }
-            .sortedWith(compareByDescending<QuartzEvent> { it.createdAt }.thenBy { it.id })
+            .sortedWith(compareByDescending<SignedNostrEvent> { it.createdAt }.thenBy { it.id })
 
     private fun strings(values: List<String>) = JsonArray(values.map(::JsonPrimitive))
 }
@@ -141,7 +138,7 @@ internal class NostrPublicEventCache(
 private suspend fun requestPrimalEvents(
     method: String,
     parameters: JsonObject,
-): List<QuartzEvent> =
+): List<SignedNostrEvent> =
     ktorClient(ProxyRef.System) { install(WebSockets) }.use { http ->
         requestPrimalEvents(method, parameters, http)
     }
@@ -150,8 +147,8 @@ internal suspend fun requestPrimalEvents(
     method: String,
     parameters: JsonObject,
     http: HttpClient,
-): List<QuartzEvent> {
-    val events = mutableListOf<QuartzEvent>()
+): List<SignedNostrEvent> {
+    val events = mutableListOf<SignedNostrEvent>()
     val completed =
         withTimeoutOrNull(8.seconds) {
             http.webSocket(urlString = "wss://cache2.primal.net/v1") {
@@ -179,7 +176,7 @@ internal suspend fun requestPrimalEvents(
                         when (type) {
                             "EVENT" -> {
                                 message.getOrNull(2)?.let { raw ->
-                                    runCatching { QuartzEvent.fromJson(raw.toString()) }.getOrNull()?.let(events::add)
+                                    runCatching { parseNostrEventJson(raw.toString()) }.getOrNull()?.let(events::add)
                                 }
                             }
 

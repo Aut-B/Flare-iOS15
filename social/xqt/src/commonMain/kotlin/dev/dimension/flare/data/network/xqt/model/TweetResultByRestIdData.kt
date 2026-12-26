@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param tweetResult
  */
 @Serializable
-internal data class TweetResultByRestIdData(
+internal class TweetResultByRestIdData(
     @SerialName(value = "tweetResult")
     val tweetResult: ItemResult,
 )

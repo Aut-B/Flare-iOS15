@@ -40,7 +40,7 @@ import kotlinx.serialization.Serializable
  * @param extAltText
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentAnimatedGif(
+internal class InboxConversationTimelineMessageDataAttachmentAnimatedGif(
     @SerialName(value = "id")
     val id: kotlin.String? = null,
     @SerialName(value = "id_str")

@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class ErrorResponse(
+internal class ErrorResponse(
     @SerialName(value = "errors")
     val errors: Errors,
     @SerialName(value = "code")

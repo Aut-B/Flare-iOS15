@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.dimension.flare.common.ShareUrlPolicy
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public sealed interface AccountEditValidationError {
@@ -22,6 +23,7 @@ public sealed interface AccountEditValidationError {
     public data object InvalidDate : AccountEditValidationError
 }
 
+@HiddenFromObjC
 public object AccountEditValidation {
     private val dateRegex = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
 

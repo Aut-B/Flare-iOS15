@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("TimelinePinEntry")
-internal data class TimelinePinEntry(
+internal class TimelinePinEntry(
     @SerialName(value = "entry")
     val entry: TimelineAddEntry,
 ) : InstructionUnion

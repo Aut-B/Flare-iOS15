@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param toIndex
  */
 @Serializable
-internal data class NoteTweetResultRichTextTag(
+internal class NoteTweetResultRichTextTag(
     @SerialName(value = "from_index")
     val fromIndex: kotlin.Int,
     @SerialName(value = "richtext_types")

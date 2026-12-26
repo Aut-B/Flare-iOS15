@@ -81,6 +81,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public data class ReaderPageState(
@@ -137,11 +138,13 @@ public sealed interface ChapterBoundary {
     ) : ChapterBoundary
 }
 
+@HiddenFromObjC
 public class LockedChapterException(
     public val chapter: UiMangaChapter,
     public val openUrl: String,
 ) : IllegalStateException("Chapter ${chapter.id} is locked")
 
+@HiddenFromObjC
 public class MangaInvalidResponseException(
     message: String,
 ) : IllegalStateException(message)

@@ -3,18 +3,18 @@ package dev.dimension.flare.data.network.xqt.model
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class TimelineResponseObjects(
+internal class TimelineResponseObjects(
     val feedbackActions: List<TimelineFeedbackAction> = emptyList(),
 )
 
 @Serializable
-internal data class TimelineFeedbackAction(
+internal class TimelineFeedbackAction(
     val key: String,
     val value: TimelineFeedbackActionValue,
 )
 
 @Serializable
-internal data class TimelineFeedbackActionValue(
+internal class TimelineFeedbackActionValue(
     val feedbackType: String? = null,
     val feedbackUrl: String? = null,
     val prompt: String? = null,

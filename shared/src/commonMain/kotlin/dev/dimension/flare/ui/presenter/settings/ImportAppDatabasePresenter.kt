@@ -9,7 +9,9 @@ import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.requireValidPlatformId
 import dev.dimension.flare.ui.presenter.ImportState
 import dev.dimension.flare.ui.presenter.PresenterBase
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class ImportAppDatabasePresenter(
     private val jsonContent: String,
 ) : PresenterBase<ImportState>() {

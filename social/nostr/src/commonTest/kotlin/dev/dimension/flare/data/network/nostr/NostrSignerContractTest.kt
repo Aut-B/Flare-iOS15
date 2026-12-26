@@ -1,13 +1,7 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
 import com.vitorpamplona.quartz.nip01Core.signers.SignerExceptions
 import com.vitorpamplona.quartz.nip19Bech32.entities.NProfile
-import com.vitorpamplona.quartz.nip42RelayAuth.RelayAuthEvent
-import com.vitorpamplona.quartz.nip46RemoteSigner.BunkerResponse
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectEvent
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectURI
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.platform.NostrCredential
 import dev.dimension.flare.data.platform.NostrSignerCredential
@@ -33,7 +27,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class NostrSignerContractTest {
@@ -45,7 +38,7 @@ class NostrSignerContractTest {
             .getValue("nsec")
             .jsonPrimitive.content
     private val noAmber = UnsupportedAmberSignerBridge("Unavailable")
-    private val template = EventTemplate<QuartzEvent>(1700000000, 1, arrayOf(arrayOf("t", "nostr")), "original")
+    private val template = NostrEventTemplate(1700000000, 1, arrayOf(arrayOf("t", "nostr")), "original")
 
     @Test
     fun everyCredentialRoundTripsWithoutLosingIdentityRelaysOrMediaServer() {
@@ -96,14 +89,14 @@ class NostrSignerContractTest {
     @Test
     fun amberRejectsChangesToEverySignedFieldAndInvalidSignatures() =
         runTest {
-            val variants: List<suspend () -> QuartzEvent> =
+            val variants: List<suspend () -> SignedNostrEvent> =
                 listOf(
-                    { nostrTestSigner().sign(EventTemplate(template.createdAt + 1, template.kind, template.tags, template.content)) },
-                    { nostrTestSigner().sign(EventTemplate(template.createdAt, 7, template.tags, template.content)) },
-                    { nostrTestSigner().sign(EventTemplate(template.createdAt, template.kind, emptyArray(), template.content)) },
-                    { nostrTestSigner().sign(EventTemplate(template.createdAt, template.kind, template.tags, "different")) },
+                    { nostrTestSigner().sign(NostrEventTemplate(template.createdAt + 1, template.kind, template.tags, template.content)) },
+                    { nostrTestSigner().sign(NostrEventTemplate(template.createdAt, 7, template.tags, template.content)) },
+                    { nostrTestSigner().sign(NostrEventTemplate(template.createdAt, template.kind, emptyArray(), template.content)) },
+                    { nostrTestSigner().sign(NostrEventTemplate(template.createdAt, template.kind, template.tags, "different")) },
                     { nostrTestSigner(1).sign(template) },
-                    { nostrTestSigner().sign(template).let { QuartzEvent.fromJson(it.toJson().replace(it.sig, "0".repeat(128))) } },
+                    { nostrTestSigner().sign(template).let { parseNostrEventJson(it.toWireJson().replace(it.sig, "0".repeat(128))) } },
                 )
             for (variant in variants) {
                 val bridge =
@@ -117,7 +110,7 @@ class NostrSignerContractTest {
                         override suspend fun signEvent(
                             credential: NostrSignerCredential.Amber,
                             unsignedEventJson: String,
-                        ) = variant().toJson()
+                        ) = variant().toWireJson()
                     }
                 nostrEventSigner(NostrSignerCredential.Amber(me), me, bridge).use { signer ->
                     assertTrue(signer.canSign)
@@ -150,18 +143,17 @@ class NostrSignerContractTest {
                         override val canSign = true
                         override val canSignWithoutInteraction = false
 
-                        override suspend fun sign(template: EventTemplate<out QuartzEvent>): QuartzEvent {
+                        override suspend fun sign(template: NostrEventTemplate): SignedNostrEvent {
                             calls++
                             return nostrTestSigner().sign(template)
                         }
                     }
                 val auth = network.client.authenticateNostrRelays(this, signer) { setOf(allowed) }
                 try {
-                    val request = RelayAuthEvent.build(allowed, "challenge")
-                    assertTrue(auth.signWithAllLoggedInUsers(network.relays.last(), request, true).isEmpty())
-                    assertTrue(auth.signWithAllLoggedInUsers(allowed, request, false).isEmpty())
+                    assertEquals(null, auth.signAuthEvent(network.relays.last(), "challenge", true))
+                    assertEquals(null, auth.signAuthEvent(allowed, "challenge", false))
                     assertEquals(0, calls)
-                    val event = auth.signWithAllLoggedInUsers(allowed, request, true).single()
+                    val event = requireNotNull(auth.signAuthEvent(allowed, "challenge", true))
                     assertTrue(event.verify())
                     assertEquals(me, event.pubKey)
                     assertEquals(1, calls)
@@ -206,7 +198,7 @@ class NostrSignerContractTest {
         runTest {
             QuartzTestRelays(this).use { network ->
                 val valid = nostrTestEvent()
-                val invalid = QuartzEvent.fromJson(valid.toJson().replace(valid.sig, "0".repeat(128)))
+                val invalid = parseNostrEventJson(valid.toWireJson().replace(valid.sig, "0".repeat(128)))
                 assertFailsWith<IllegalArgumentException> { network.client.publishNostrEvent(valid, emptySet()) }
                 assertFailsWith<IllegalArgumentException> { network.client.publishNostrEvent(invalid, network.relays) }
                 assertTrue(network.published.isEmpty())
@@ -247,7 +239,7 @@ class NostrSignerContractTest {
                 }
                 val credential =
                     NostrSignerCredential.Bunker(
-                        NostrConnectURI.buildBunker(other, network.relays.take(1), "pairing-secret"),
+                        buildBunkerUri(other, network.relays.take(1), "pairing-secret"),
                         secret = "2".repeat(64),
                     )
                 withContext(Dispatchers.Default) {
@@ -278,7 +270,7 @@ class NostrSignerContractTest {
                 }
                 val credential =
                     NostrSignerCredential.Bunker(
-                        NostrConnectURI.buildBunker(other, network.relays.take(1), null),
+                        buildBunkerUri(other, network.relays.take(1), null),
                         me,
                         secret = nsec,
                     )
@@ -302,7 +294,7 @@ class NostrSignerContractTest {
             QuartzTestRelays(this).use { network ->
                 val credential =
                     NostrSignerCredential.Bunker(
-                        NostrConnectURI.buildBunker(other, network.relays.take(1), null),
+                        buildBunkerUri(other, network.relays.take(1), null),
                         me,
                         secret = nsec,
                     )

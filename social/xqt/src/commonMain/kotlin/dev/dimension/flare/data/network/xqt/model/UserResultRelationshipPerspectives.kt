@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserResultRelationshipPerspectives (
+internal class UserResultRelationshipPerspectives (
 
     @SerialName(value = "blocked_by")
     val blockedBy: kotlin.Boolean? = null,

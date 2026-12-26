@@ -165,7 +165,7 @@ nucleus.application {
                 "-Dapple.awt.application.appearance=system",
             )
 
-            val resRoot = rootProject.file("compose-ui/src/commonMain/composeResources")
+            val resRoot = rootProject.file("compose-ui/src/strings")
             val locales = resRoot.listFiles()
                 ?.filter { it.isDirectory && it.name.startsWith("values-") }
                 ?.map {

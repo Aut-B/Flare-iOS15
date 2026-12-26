@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
  * @param indices
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataEntitiesUserMentionEntity(
+internal class InboxConversationTimelineMessageDataEntitiesUserMentionEntity(
     @SerialName(value = "screen_name")
     val screenName: kotlin.String? = null,
     @SerialName(value = "name")

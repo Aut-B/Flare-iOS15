@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param homeTimelineUrt
  */
 @Serializable
-internal data class HomeTimelineHome(
+internal class HomeTimelineHome(
     @SerialName(value = "home_timeline_urt")
     val homeTimelineUrt: Timeline,
 )

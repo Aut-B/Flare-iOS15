@@ -1,7 +1,9 @@
 package dev.dimension.flare.common
 
 import io.ktor.http.Url
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public object ShareUrlPolicy {
     public fun normalize(rawUrl: String?): String? {
         val trimmed = rawUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null

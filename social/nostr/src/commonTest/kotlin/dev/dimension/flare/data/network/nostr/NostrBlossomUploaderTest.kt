@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.common.UploadMedia
 import dev.dimension.flare.data.network.nullableFallbackJson
@@ -23,7 +22,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 class NostrBlossomUploaderTest {
     private val bytes = "abc".encodeToByteArray()
@@ -44,7 +42,7 @@ class NostrBlossomUploaderTest {
                             assertContentEquals(bytes, request.body.toByteArray())
                             val header = assertNotNull(request.headers[HttpHeaders.Authorization])
                             assertTrue(header.startsWith("Nostr "))
-                            val event = QuartzEvent.fromJson(Base64.decode(header.removePrefix("Nostr ")).decodeToString())
+                            val event = parseNostrEventJson(Base64.decode(header.removePrefix("Nostr ")).decodeToString())
                             assertTrue(event.verify())
                             assertEquals(nostrTestSigner().pubKey, event.pubKey)
                             assertEquals(24242, event.kind)

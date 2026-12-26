@@ -9,8 +9,10 @@ import io.ktor.http.Url
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Instant
 
+@HiddenFromObjC
 public object WireLimitsV1 {
     public const val MAX_PAGE_SIZE: Int = 100
     public const val MAX_PAGE_ITEMS: Int = 200
@@ -30,11 +32,13 @@ public object WireLimitsV1 {
     public const val MAX_CHALLENGE_SEED_COOKIE_BYTES: Int = 64 * 1_024
 }
 
+@HiddenFromObjC
 public fun TimelinePageLoadRequestV2.requireValid() {
     require(pageId.isWireName()) { "Invalid timeline page ID" }
     page.requireValid()
 }
 
+@HiddenFromObjC
 public fun PostContextTabsV2.requireValid() {
     require(tabs.size <= 16) { "Too many post context tabs" }
     val tabIds = tabs.mapTo(mutableSetOf(), PostContextTabV2::id)
@@ -54,6 +58,7 @@ public fun PostContextTabsV2.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun PostContextPageRequestV2.requireValid() {
     key.requireValid()
     require(tabId.isWireName()) { "Invalid post context tab ID" }
@@ -61,6 +66,7 @@ public fun PostContextPageRequestV2.requireValid() {
     page.requireValid()
 }
 
+@HiddenFromObjC
 public fun SearchPageRequestV1.requireValid() {
     require(query.length <= 4_096) { "Search query is too long" }
     require(tabId.isWireName()) { "Invalid search tab ID" }
@@ -68,11 +74,13 @@ public fun SearchPageRequestV1.requireValid() {
     page.requireValid()
 }
 
+@HiddenFromObjC
 public fun SearchSuggestRequestV1.requireValid() {
     require(query.length <= 4_096) { "Search query is too long" }
     require(limit in 1..20) { "Invalid search suggest limit" }
 }
 
+@HiddenFromObjC
 public fun SearchSuggestionsV1.requireValid() {
     require(users.size <= WireLimitsV1.MAX_PAGE_ITEMS) { "Too many suggested users" }
     require(hashtags.size <= WireLimitsV1.MAX_PAGE_ITEMS) { "Too many suggested hashtags" }
@@ -80,6 +88,7 @@ public fun SearchSuggestionsV1.requireValid() {
     hashtags.forEach(HashtagV1::requireValid)
 }
 
+@HiddenFromObjC
 public fun PageRequestV1.requireValid() {
     require(limit in 1..WireLimitsV1.MAX_PAGE_SIZE) { "Invalid page size" }
     require(cursor == null || cursor.length <= WireLimitsV1.MAX_CURSOR_LENGTH) { "Cursor is too large" }
@@ -89,17 +98,20 @@ public fun PageRequestV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun <T> PageV1<T>.requireValid() {
     require(items.size <= WireLimitsV1.MAX_PAGE_ITEMS) { "Too many page items" }
     require(olderCursor == null || olderCursor.length <= WireLimitsV1.MAX_CURSOR_LENGTH) { "Older cursor is too large" }
     require(newerCursor == null || newerCursor.length <= WireLimitsV1.MAX_CURSOR_LENGTH) { "Newer cursor is too large" }
 }
 
+@HiddenFromObjC
 public fun <T> PageV1<T>.requireValid(validateItem: (T) -> Unit) {
     requireValid()
     items.forEach(validateItem)
 }
 
+@HiddenFromObjC
 public fun ComposeConfigV2.requireValid(
     allowExtendedVisibility: Boolean = false,
     requireSupportedTypes: Boolean = true,
@@ -125,6 +137,7 @@ public fun ComposeConfigV2.requireValid(
     language?.let { require(it.maxCount in 1..32) { "Invalid language count" } }
 }
 
+@HiddenFromObjC
 public fun ProfileV1.requireValid() {
     key.requireValid()
     require(handle.isNotBlank() && handle.length <= 512 && handle.none(Char::isISOControl)) { "Invalid profile handle" }
@@ -153,6 +166,7 @@ public fun ProfileV1.requireValid() {
     actions.requireValid()
 }
 
+@HiddenFromObjC
 public fun PostV1.requireValid() {
     key.requireValid()
     target?.requireValid()
@@ -199,17 +213,20 @@ public fun PostV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun HashtagV1.requireValid() {
     require(name.isNotBlank() && name.length <= 1_024 && name.none(Char::isISOControl)) { "Invalid hashtag" }
     url.requireHttpsUrl()
 }
 
+@HiddenFromObjC
 public fun RelationV1.requireValid() {
     profileKey.requireValid()
     require(actionTokens.size <= SemanticActionV1.entries.size) { "Too many relation action tokens" }
     require(actionTokens.values.all { it.length <= WireLimitsV1.MAX_ACTION_TOKEN_LENGTH }) { "Relation action token is too large" }
 }
 
+@HiddenFromObjC
 public fun SocialListV1.requireValid() {
     require(id.isNotBlank() && id.length <= WireLimitsV1.MAX_ID_LENGTH) { "Invalid list ID" }
     require(title.isNotBlank() && title.length <= 4_096) { "Invalid list title" }
@@ -220,6 +237,7 @@ public fun SocialListV1.requireValid() {
     require(entityToken == null || entityToken.length <= WireLimitsV1.MAX_ENTITY_TOKEN_LENGTH) { "List entity token is too large" }
 }
 
+@HiddenFromObjC
 public fun DirectMessageRoomV1.requireValid() {
     key.requireValid()
     require(title.length <= 4_096) { "Direct-message room title is too long" }
@@ -235,6 +253,7 @@ public fun DirectMessageRoomV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun DirectMessageV1.requireValid() {
     key.requireValid()
     roomKey.requireValid()
@@ -251,6 +270,7 @@ public fun DirectMessageV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun ArticleV1.requireValid() {
     key.requireValid()
     require(title.isNotBlank() && title.length <= 16_384) { "Invalid article title" }
@@ -311,6 +331,7 @@ private fun ArticleBlockV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun GalleryV1.requireValid() {
     key.requireValid()
     require(title.length <= 16_384) { "Gallery title is too long" }
@@ -326,6 +347,7 @@ public fun GalleryV1.requireValid() {
     actions.requireValid()
 }
 
+@HiddenFromObjC
 public fun MangaV1.requireValid(mediaNetwork: Boolean = true) {
     key.requireValid()
     require(title.isNotBlank() && title.length <= 16_384) { "Invalid manga title" }
@@ -408,11 +430,13 @@ public fun MangaV1.requireValid(mediaNetwork: Boolean = true) {
     sourceLanguages.requireLanguages()
 }
 
+@HiddenFromObjC
 public fun MangaTagV1.requireValid() {
     require(name.isNotBlank() && name.length <= 1_024 && name.none(Char::isISOControl)) { "Invalid manga tag" }
     target?.requireValid()
 }
 
+@HiddenFromObjC
 public fun MangaPagesRequestV1.requireValid() {
     key.requireValid()
     require(chapterId.isMangaId()) { "Invalid manga chapter ID" }
@@ -432,6 +456,7 @@ public fun MangaPagesRequestV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun MangaPagesV1.requireValid(
     mediaNetwork: Boolean,
     pageImageSupported: Boolean,
@@ -457,6 +482,7 @@ public fun MangaPagesV1.requireValid(
     }
 }
 
+@HiddenFromObjC
 public fun MangaPagesV1.requireValid(
     mediaNetwork: Boolean,
     pageImageSupported: Boolean,
@@ -480,6 +506,7 @@ public fun MangaPagesV1.requireValid(
     }
 }
 
+@HiddenFromObjC
 public fun MangaPageV1.requireValid(
     mediaNetwork: Boolean,
     pageImageSupported: Boolean,
@@ -498,6 +525,7 @@ public fun MangaPageV1.requireValid(
     customHeaders.requireValidMediaHeaders()
 }
 
+@HiddenFromObjC
 public fun MediaV1.requireValidMangaPageMedia(mediaNetwork: Boolean) {
     require(mediaNetwork) { "Plugin has no media network permission" }
     require(type == MediaTypeV1.Image || type == MediaTypeV1.Gif) { "Manga page media must be image or gif" }
@@ -506,6 +534,7 @@ public fun MediaV1.requireValidMangaPageMedia(mediaNetwork: Boolean) {
     previewUrl?.requireStrictMangaHttpsUrl("Invalid manga page media previewUrl")
 }
 
+@HiddenFromObjC
 public fun MangaPageImageRequestV1.requireValid() {
     key.requireValid()
     require(chapterId.isMangaId()) { "Invalid manga chapter ID" }
@@ -541,6 +570,7 @@ private fun String.requireStrictMangaHttpsUrl(message: String) {
     PluginUrlPolicy.requireHttpsUrl(this)
 }
 
+@HiddenFromObjC
 public fun TimelineDescriptorV1.requireValid() {
     require(id.isWireName()) { "Invalid timeline ID" }
     title.requireValid()
@@ -549,12 +579,14 @@ public fun TimelineDescriptorV1.requireValid() {
     require(parameters.all { (key, value) -> key.isWireName() && value.length <= 4_096 }) { "Invalid timeline parameter" }
 }
 
+@HiddenFromObjC
 public fun TimelineSectionV1.requireValid() {
     require(id.isWireName()) { "Invalid timeline section ID" }
     title.requireValid()
     timelines.requireValid(TimelineDescriptorV1::requireValid)
 }
 
+@HiddenFromObjC
 public fun MutationResultV1.requireValid() {
     when (this) {
         is MutationResultV1.UpdatedPost -> {
@@ -583,6 +615,7 @@ public fun MutationResultV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun MutationResultV1.requireDeleteResult() {
     requireValid()
     require(this === MutationResultV1.Deleted || this === MutationResultV1.NoChange) {
@@ -590,6 +623,7 @@ public fun MutationResultV1.requireDeleteResult() {
     }
 }
 
+@HiddenFromObjC
 public fun MutationResultV1.requirePostMutationResult(expectedKey: EntityKeyV1) {
     requireValid()
     expectedKey.requireValid()
@@ -616,6 +650,7 @@ public fun MutationResultV1.requirePostMutationResult(expectedKey: EntityKeyV1) 
     }
 }
 
+@HiddenFromObjC
 public fun MutationResultV1.requireRelationMutationResult(expectedKey: EntityKeyV1) {
     requireValid()
     expectedKey.requireValid()
@@ -632,14 +667,17 @@ public fun MutationResultV1.requireRelationMutationResult(expectedKey: EntityKey
     }
 }
 
+@HiddenFromObjC
 public fun ComposeResultV1.requireValid() {
     post.requireValid()
 }
 
+@HiddenFromObjC
 public fun CountResultV1.requireValid() {
     require(value >= 0) { "Invalid count" }
 }
 
+@HiddenFromObjC
 public fun WireTextV1.requireValid() {
     require((value != null) xor (key != null)) { "Wire text must contain exactly one of value or key" }
     require(value == null || value.isNotBlank()) { "Wire text value is blank" }
@@ -662,6 +700,7 @@ public fun WireTextV1.requireValid() {
     ) { "Invalid Wire text arguments" }
 }
 
+@HiddenFromObjC
 public fun CookieSnapshotV1.requireValid() {
     require(cookies.size <= 512) { "Too many Cookie values" }
     require(
@@ -691,6 +730,7 @@ public fun CookieSnapshotV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun CookieCheckRequestV1.requireValid() {
     require(methodId.isWireName()) { "Invalid login method ID" }
     require(origin.isNotBlank() && origin.length <= 8_192) { "Invalid login origin" }
@@ -702,6 +742,7 @@ public fun CookieCheckRequestV1.requireValid() {
     require(userAgent == null || normalizeUserAgent(userAgent) == userAgent) { "Invalid userAgent" }
 }
 
+@HiddenFromObjC
 public fun SessionChallengeCompleteRequestV1.requireValid() {
     require(challengeUrl.none(Char::isISOControl) && challengeUrl.none(Char::isWhitespace) && '#' !in challengeUrl) {
         "Invalid challenge URL"
@@ -715,6 +756,7 @@ public fun SessionChallengeCompleteRequestV1.requireValid() {
     require(userAgent == null || normalizeUserAgent(userAgent) == userAgent) { "Invalid userAgent" }
 }
 
+@HiddenFromObjC
 public fun SessionChallengeResultV1.requireValid() {
     when (this) {
         is SessionChallengeResultV1.Pending -> {
@@ -727,6 +769,7 @@ public fun SessionChallengeResultV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun PluginChallengeV1.requireValid() {
     require(url.none(Char::isISOControl) && url.none(Char::isWhitespace) && '#' !in url) {
         "Invalid challenge URL"
@@ -747,6 +790,7 @@ public fun PluginChallengeV1.requireValid() {
     require(totalBytes <= WireLimitsV1.MAX_CHALLENGE_SEED_COOKIE_BYTES) { "Challenge seed cookies are too large" }
 }
 
+@HiddenFromObjC
 public fun PluginErrorV1.requireValid() {
     message.requireValid()
     require(retryAfterSeconds == null || retryAfterSeconds in 0..604_800) { "Invalid retry delay" }
@@ -758,11 +802,13 @@ public fun PluginErrorV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun normalizeUserAgent(raw: String?): String? {
     if (raw.isNullOrBlank() || raw.any(Char::isISOControl)) return null
     return raw.trim().takeIf { it.isNotEmpty() && it.length <= WireLimitsV1.MAX_USER_AGENT_LENGTH }
 }
 
+@HiddenFromObjC
 public fun LoginTransitionV1.requireValid() {
     when (this) {
         is LoginTransitionV1.Pending -> {
@@ -806,6 +852,7 @@ public fun LoginTransitionV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun LoginSuccessV1.requireValid() {
     require(accountId.isNotBlank() && accountId.length <= WireLimitsV1.MAX_ID_LENGTH) { "Invalid login account ID" }
     require(origin.isNotBlank() && origin.length <= 8_192) { "Invalid login origin" }
@@ -843,6 +890,7 @@ private fun <T> encodedSize(
         .encodeToByteArray()
         .size
 
+@HiddenFromObjC
 public fun EntityKeyV1.requireValid() {
     require(id.isNotBlank() && id.length <= WireLimitsV1.MAX_ID_LENGTH) { "Invalid entity id" }
     require(host.isNotBlank() && host.length <= 253) { "Invalid entity host" }

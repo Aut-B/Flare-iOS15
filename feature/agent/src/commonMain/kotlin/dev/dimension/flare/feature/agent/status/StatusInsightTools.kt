@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.status
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.capabilities
@@ -11,6 +9,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.feature.agent.common.AgentSearchTarget
 import dev.dimension.flare.feature.agent.common.AgentToolSession
 import dev.dimension.flare.feature.agent.common.AgentUserTarget
+import dev.dimension.flare.feature.agent.common.FlareSimpleTool
 import dev.dimension.flare.feature.agent.common.agentAttachmentMarker
 import dev.dimension.flare.feature.agent.common.agentAttachmentRef
 import dev.dimension.flare.feature.agent.common.filterByPlatformNames
@@ -33,8 +32,8 @@ import kotlinx.serialization.Serializable
 
 internal class LoadStatusContextTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadStatusContextTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadStatusContextTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load the current post's conversation context, including surrounding replies or thread posts. " +
@@ -80,8 +79,8 @@ internal class LoadStatusContextTool(
 
 internal class LoadPostContextTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadPostContextTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadPostContextTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load conversation context for a specific post by status key, including surrounding replies or thread posts. " +
@@ -132,8 +131,8 @@ internal class LoadPostContextTool(
 
 internal class LoadHomeTimelineTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadHomeTimelineTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadHomeTimelineTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load home timeline posts from the user's signed-in social platforms. " +
@@ -178,8 +177,8 @@ internal class LoadHomeTimelineTool(
 
 internal class LoadUserTimelineTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadUserTimelineTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadUserTimelineTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load posts from a specific user's timeline. " +
@@ -241,8 +240,8 @@ internal class LoadUserTimelineTool(
 
 internal class LoadDiscoverStatusesTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadDiscoverStatusesTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadDiscoverStatusesTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load discovered, trending, or recommended posts from signed-in platforms. " +
@@ -287,8 +286,8 @@ internal class LoadDiscoverStatusesTool(
 
 internal class SearchPostsTool(
     private val session: AgentToolSession,
-) : SimpleTool<SearchPostsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<SearchPostsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Search public or account-visible posts across the user's signed-in social platforms. " +
@@ -352,8 +351,8 @@ internal class SearchPostsTool(
 
 internal class SearchUsersTool(
     private val session: AgentToolSession,
-) : SimpleTool<SearchUsersTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<SearchUsersTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Search public or account-visible user profiles across the user's signed-in social platforms. " +
@@ -437,8 +436,8 @@ internal class SearchUsersTool(
 
 internal class LoadUserProfileTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadUserProfileTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadUserProfileTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load a user profile directly by user key from signed-in platforms that expose UserLoader. " +
@@ -492,8 +491,8 @@ internal class LoadUserProfileTool(
 
 internal class LoadDiscoverUsersTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadDiscoverUsersTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadDiscoverUsersTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load discovered, trending, or recommended user profiles from signed-in platforms. " +
@@ -537,8 +536,8 @@ internal class LoadDiscoverUsersTool(
 
 internal class LoadDiscoverHashtagsTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadDiscoverHashtagsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadDiscoverHashtagsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load discovered, trending, or recommended hashtags from signed-in platforms. " +
@@ -582,8 +581,8 @@ internal class LoadDiscoverHashtagsTool(
 
 internal class LoadFollowingTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadFollowingTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadFollowingTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load the accounts followed by a specific user. " +
@@ -638,8 +637,8 @@ internal class LoadFollowingTool(
 
 internal class LoadFollowersTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadFollowersTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadFollowersTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load followers/fans for a specific user. " +
@@ -694,8 +693,8 @@ internal class LoadFollowersTool(
 
 internal class LoadProfileTabsTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadProfileTabsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadProfileTabsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List a user's profile tabs, or load posts from one selected profile tab. " +

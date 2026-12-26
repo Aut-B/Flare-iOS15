@@ -12,8 +12,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.nostr_login_qr_button
 import dev.dimension.flare.ui.component.res
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.presenter.login.LoginAction
@@ -21,11 +19,12 @@ import dev.dimension.flare.ui.presenter.login.LoginEffect
 import dev.dimension.flare.ui.presenter.login.LoginFlowPresenter
 import dev.dimension.flare.ui.presenter.login.LoginFlowState
 import dev.dimension.flare.ui.presenter.login.LoginMethodHandler
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import io.github.composefluent.FluentTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
-import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -78,8 +77,8 @@ class QrLoginCancellationTest {
     private fun showLogin() {
         compose.setContent {
             FluentTheme {
-                cancelLabel = stringResource(UiStrings.Cancel.res)
-                qrLabel = stringResource(Res.string.nostr_login_qr_button)
+                cancelLabel = composeString(UiStrings.Cancel.res)
+                qrLabel = composeString(ComposeUiString.nostr_login_qr_button)
                 state = LoginFlowPresenter(handler).body()
                 Box(Modifier.size(360.dp, 700.dp)) {
                     LoginFlowContent(state, qrContent) { qrContent = null }

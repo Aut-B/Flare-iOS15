@@ -253,6 +253,7 @@ public class PluginStateStore private constructor(
     }
 }
 
+@HiddenFromObjC
 public data class PluginCleanupResultV1(
     val packages: Int,
     val icons: Int,

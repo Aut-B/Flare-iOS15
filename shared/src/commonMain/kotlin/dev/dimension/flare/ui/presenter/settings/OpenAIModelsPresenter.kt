@@ -17,7 +17,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class OpenAIModelsPresenter : PresenterBase<OpenAIModelsPresenter.State>() {
     private val openAIService by koinInject<OpenAIService>()
 

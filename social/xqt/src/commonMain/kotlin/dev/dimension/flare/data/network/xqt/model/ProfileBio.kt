@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ProfileBio (
+internal class ProfileBio (
 
     @SerialName(value = "description")
     val description: kotlin.String

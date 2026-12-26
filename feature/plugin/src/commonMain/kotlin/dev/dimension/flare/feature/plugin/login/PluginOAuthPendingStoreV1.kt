@@ -11,7 +11,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonElement
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class PluginOAuthPendingV1(
     val pluginId: String,
@@ -45,6 +47,7 @@ public data class PluginOAuthPendingV1(
     }
 }
 
+@HiddenFromObjC
 public interface PluginOAuthPendingStoreV1 {
     public suspend fun hasPending(pluginId: String): Boolean = false
 
@@ -61,6 +64,7 @@ public interface PluginOAuthPendingStoreV1 {
     }
 }
 
+@HiddenFromObjC
 public class PlatformOAuthPluginPendingStoreV1(
     private val repository: PlatformOAuthPendingRepository,
 ) : PluginOAuthPendingStoreV1 {
@@ -121,10 +125,12 @@ public class PlatformOAuthPluginPendingStoreV1(
     }
 }
 
+@HiddenFromObjC
 public class PluginOAuthPendingCorruptException(
     message: String,
 ) : IllegalStateException(message)
 
+@HiddenFromObjC
 public fun pluginOAuthRedirectUri(flowId: String): String {
     require(FLOW_ID.matches(flowId)) { "Invalid OAuth flow ID" }
     return "flare://Callback/SignIn/Plugin/$flowId"

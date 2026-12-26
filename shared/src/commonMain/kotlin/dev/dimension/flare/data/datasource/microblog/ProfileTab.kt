@@ -9,7 +9,9 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.fallbackString
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Immutable
 public data class ProfileTab(
     public val name: UiText,
@@ -51,6 +53,7 @@ public data class ProfileTab(
     }
 }
 
+@HiddenFromObjC
 @Serializable
 public data class CachedProfileTab(
     public val id: String,

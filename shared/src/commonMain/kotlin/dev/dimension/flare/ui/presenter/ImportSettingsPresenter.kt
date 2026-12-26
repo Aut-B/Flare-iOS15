@@ -15,7 +15,9 @@ import dev.dimension.flare.data.model.tab.toTabSettingsV2
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.di.koinInject
 import kotlinx.serialization.json.jsonObject
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class ImportSettingsPresenter(
     private val jsonContent: String,
 ) : PresenterBase<ImportState>() {

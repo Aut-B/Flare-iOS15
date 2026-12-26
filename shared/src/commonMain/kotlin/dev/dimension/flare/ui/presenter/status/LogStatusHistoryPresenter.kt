@@ -12,8 +12,10 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.presenter.PresenterBase
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public class LogStatusHistoryPresenter(
     private val accountType: AccountType,
     private val statusKey: MicroBlogKey,

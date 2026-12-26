@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param result
  */
 @Serializable
-internal data class NoteTweetResult(
+internal class NoteTweetResult(
     @SerialName(value = "result")
     val result: NoteTweetResultData,
 )

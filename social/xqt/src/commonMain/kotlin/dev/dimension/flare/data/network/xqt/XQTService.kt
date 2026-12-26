@@ -6,8 +6,6 @@ import dev.dimension.flare.data.network.ktorClient
 import dev.dimension.flare.data.network.ktorfit
 import dev.dimension.flare.data.network.xqt.api.CardsApi
 import dev.dimension.flare.data.network.xqt.api.DefaultApi
-import dev.dimension.flare.data.network.xqt.api.DmApi
-import dev.dimension.flare.data.network.xqt.api.GuestApi
 import dev.dimension.flare.data.network.xqt.api.HomeTimelineApi
 import dev.dimension.flare.data.network.xqt.api.ListsApi
 import dev.dimension.flare.data.network.xqt.api.MediaApi
@@ -17,15 +15,12 @@ import dev.dimension.flare.data.network.xqt.api.PostApi
 import dev.dimension.flare.data.network.xqt.api.TweetApi
 import dev.dimension.flare.data.network.xqt.api.UserApi
 import dev.dimension.flare.data.network.xqt.api.UserListApi
-import dev.dimension.flare.data.network.xqt.api.UsersApi
 import dev.dimension.flare.data.network.xqt.api.V11GetApi
 import dev.dimension.flare.data.network.xqt.api.V11PostApi
 import dev.dimension.flare.data.network.xqt.api.V20GetApi
 import dev.dimension.flare.data.network.xqt.api.VDmPostJsonPostApi
 import dev.dimension.flare.data.network.xqt.api.createCardsApi
 import dev.dimension.flare.data.network.xqt.api.createDefaultApi
-import dev.dimension.flare.data.network.xqt.api.createDmApi
-import dev.dimension.flare.data.network.xqt.api.createGuestApi
 import dev.dimension.flare.data.network.xqt.api.createHomeTimelineApi
 import dev.dimension.flare.data.network.xqt.api.createListsApi
 import dev.dimension.flare.data.network.xqt.api.createMediaApi
@@ -35,7 +30,6 @@ import dev.dimension.flare.data.network.xqt.api.createPostApi
 import dev.dimension.flare.data.network.xqt.api.createTweetApi
 import dev.dimension.flare.data.network.xqt.api.createUserApi
 import dev.dimension.flare.data.network.xqt.api.createUserListApi
-import dev.dimension.flare.data.network.xqt.api.createUsersApi
 import dev.dimension.flare.data.network.xqt.api.createV11GetApi
 import dev.dimension.flare.data.network.xqt.api.createV11PostApi
 import dev.dimension.flare.data.network.xqt.api.createV20GetApi
@@ -67,7 +61,6 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 // private val baseUrl = "https://$xqtHost/i/api/"
-private val guestApiUrl = "https://api.$xqtHost/"
 private val baseUrl = "https://api.$xqtHost/"
 private val uploadUrl = "https://upload.$xqtHost/i/"
 private val token =
@@ -121,10 +114,6 @@ internal class XQTService(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,
     ).createUserListApi(),
-    UsersApi by config(
-        accountKey = accountKey,
-        chocolateFlow = chocolateFlow,
-    ).createUsersApi(),
     V11GetApi by config(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,
@@ -137,11 +126,6 @@ internal class XQTService(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,
     ).createV20GetApi(),
-    GuestApi by config(
-        url = guestApiUrl,
-        accountKey = accountKey,
-        chocolateFlow = chocolateFlow,
-    ).createGuestApi(),
     MediaApi by config(
         url = uploadUrl,
         accountKey = accountKey,
@@ -157,10 +141,6 @@ internal class XQTService(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,
     ).createListsApi(),
-    DmApi by config(
-        accountKey = accountKey,
-        chocolateFlow = chocolateFlow,
-    ).createDmApi(),
     VDmPostJsonPostApi by config(
         accountKey = accountKey,
         chocolateFlow = chocolateFlow,

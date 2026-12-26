@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("TweetWithVisibilityResults")
-internal data class TweetWithVisibilityResults(
+internal class TweetWithVisibilityResults(
 //    @Contextual @SerialName(value = "__typename")
 //    val typename: TypeName,
     @SerialName(value = "tweet")

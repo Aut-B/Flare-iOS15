@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param video
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachment(
+internal class InboxConversationTimelineMessageDataAttachment(
     @SerialName(value = "photo")
     val photo: InboxConversationTimelineMessageDataAttachmentPhoto? = null,
     @SerialName(value = "animated_gif")

@@ -1,15 +1,6 @@
 package dev.dimension.flare.data.network.nostr
 
 import com.vitorpamplona.quartz.nip01Core.crypto.KeyPair
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.relay.client.NostrClient
-import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebSocket
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebSocketListener
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebsocketBuilder
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
-import com.vitorpamplona.quartz.nip01Core.signers.NostrSignerInternal
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectEvent
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.datasource.nostr.NostrCache
 import dev.dimension.flare.data.platform.NostrCredential
@@ -32,38 +23,38 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
+import kotlin.time.Clock
+import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl as QuartzNormalizedRelayUrl
 
-// Exercises Quartz's real relay pool without opening sockets or publishing to public relays.
+// Exercises Flare's real relay pool without opening sockets or publishing to public relays.
 internal class QuartzTestRelays(
     private val scope: CoroutineScope,
 ) : AutoCloseable {
     val relays = normalizedNostrRelays((1..4).map { "wss://relay$it.example" })
     val requests = Channel<Unit>(Channel.UNLIMITED)
-    val storedEvents = mutableListOf<QuartzEvent>()
-    val queries = mutableListOf<Pair<NormalizedRelayUrl, List<JsonObject>>>()
-    val published = mutableListOf<QuartzEvent>()
-    val acceptedPublications = mutableListOf<Pair<NormalizedRelayUrl, QuartzEvent>>()
+    val storedEvents = mutableListOf<SignedNostrEvent>()
+    val queries = mutableListOf<Pair<QuartzNormalizedRelayUrl, List<JsonObject>>>()
+    val published = mutableListOf<SignedNostrEvent>()
+    val acceptedPublications = mutableListOf<Pair<QuartzNormalizedRelayUrl, SignedNostrEvent>>()
     var endStoredEvents = true
-    var silentRelays = emptySet<NormalizedRelayUrl>()
+    var silentRelays = emptySet<QuartzNormalizedRelayUrl>()
+    var silentOkRelays = emptySet<QuartzNormalizedRelayUrl>()
     var acceptedRelays = relays
     var requireAuthentication = false
     var acceptAuthentication = true
-    val authenticatedRelays = mutableSetOf<NormalizedRelayUrl>()
-    var onPublished: suspend (QuartzEvent) -> Unit = {}
+    val authenticatedRelays = mutableSetOf<QuartzNormalizedRelayUrl>()
+    var onPublished: suspend (SignedNostrEvent) -> Unit = {}
     private val sockets = mutableListOf<Socket>()
-    val client =
-        NostrClient(
-            object : WebsocketBuilder {
-                override fun build(
-                    url: NormalizedRelayUrl,
-                    out: WebSocketListener,
-                ): WebSocket = Socket(url, out).also { sockets += it }
-            },
-            scope,
+    val client: FlareNostrClient =
+        DefaultFlareNostrClient(
+            websocketFactory =
+                RelayWebSocketFactory { url, out ->
+                    Socket(url, out).also { sockets += it }
+                },
+            parentScope = scope,
         )
 
-    suspend fun deliver(event: QuartzEvent) {
+    suspend fun deliver(event: SignedNostrEvent) {
         for (socket in sockets.toList()) {
             for ((id, filters) in socket.subscriptions.toMap()) {
                 if (filters.any { filter ->
@@ -81,9 +72,9 @@ internal class QuartzTestRelays(
     override fun close() = client.close()
 
     private inner class Socket(
-        val url: NormalizedRelayUrl,
-        val out: WebSocketListener,
-    ) : WebSocket {
+        val url: QuartzNormalizedRelayUrl,
+        val out: RelayWebSocketListener,
+    ) : RelayWebSocket {
         var connected = false
         val subscriptions = mutableMapOf<String, List<JsonObject>>()
 
@@ -91,7 +82,7 @@ internal class QuartzTestRelays(
 
         override fun connect() {
             connected = true
-            out.onOpen(0, false)
+            out.onOpen()
             if (requireAuthentication) scope.launch { out.onMessage("[\"AUTH\",\"test-challenge\"]") }
         }
 
@@ -105,9 +96,9 @@ internal class QuartzTestRelays(
 
         suspend fun event(
             id: String,
-            event: QuartzEvent,
+            event: SignedNostrEvent,
         ) {
-            out.onMessage(JsonArray(listOf(JsonPrimitive("EVENT"), JsonPrimitive(id), JSON.parseToJsonElement(event.toJson()))).toString())
+            out.onMessage(JsonArray(listOf(JsonPrimitive("EVENT"), JsonPrimitive(id), event.toWireJsonObject())).toString())
         }
 
         override fun send(msg: String): Boolean {
@@ -134,18 +125,20 @@ internal class QuartzTestRelays(
                     }
 
                     "EVENT" -> {
-                        val event = QuartzEvent.fromJson(frame[1].toString())
+                        val event = parseNostrEventJson(frame[1].toString())
                         published += event
                         val needsAuth = requireAuthentication && url !in authenticatedRelays
                         val accepted = !needsAuth && url in acceptedRelays
                         val message = if (needsAuth) "auth-required: authenticate first" else "test relay"
                         if (accepted) acceptedPublications += url to event
-                        out.onMessage("[\"OK\",\"${event.id}\",$accepted,\"$message\"]")
+                        if (url !in silentOkRelays) {
+                            out.onMessage("[\"OK\",\"${event.id}\",$accepted,\"$message\"]")
+                        }
                         if (accepted) onPublished(event)
                     }
 
                     "AUTH" -> {
-                        val auth = QuartzEvent.fromJson(frame[1].toString())
+                        val auth = parseNostrEventJson(frame[1].toString())
                         check(auth.kind == 22242 && auth.verify())
                         check(auth.tags.any { it.contentEquals(arrayOf("challenge", "test-challenge")) })
                         check(auth.tags.any { it.contentEquals(arrayOf("relay", url.url)) })
@@ -159,31 +152,83 @@ internal class QuartzTestRelays(
     }
 }
 
-internal fun nostrTestSigner(index: Int = 0) =
-    NostrSignerInternal(
-        KeyPair(
-            // The legacy n - 1 vector has the same x-only pubkey as scalar 1; actors must be distinct.
-            requireNotNull(
-                parseNostrSecret(
-                    if (index == 2) {
-                        "2".repeat(64)
-                    } else {
-                        rustNostrKeyFixtures[index].getValue("nsec").jsonPrimitive.content
-                    },
-                ),
+internal fun nostrTestKeyPair(index: Int = 0): KeyPair =
+    KeyPair(
+        // The legacy n - 1 vector has the same x-only pubkey as scalar 1; actors must be distinct.
+        requireNotNull(
+            parseNostrSecret(
+                if (index == 2) {
+                    "2".repeat(64)
+                } else {
+                    rustNostrKeyFixtures[index].getValue("nsec").jsonPrimitive.content
+                },
             ),
         ),
     )
 
-internal suspend fun nostrTestEvent(
+internal fun nostrTestSigner(index: Int = 0): TestNostrSigner = TestNostrSigner(nostrTestKeyPair(index))
+
+internal class TestNostrSigner(
+    val keyPair: KeyPair,
+) {
+    val pubKey: String =
+        keyPair.pubKey.joinToString("") { byte ->
+            val v = byte.toInt() and 0xff
+            "${HEX_CHARS[v ushr 4]}${HEX_CHARS[v and 0x0f]}"
+        }
+
+    fun sign(template: NostrEventTemplate): SignedNostrEvent = signEventWithKeyPair(keyPair, template)
+
+    fun decrypt(
+        payload: String,
+        senderPubKeyHex: String,
+    ): String = decryptNostrPayload(keyPair, senderPubKeyHex, payload)
+
+    fun nip44Encrypt(
+        plaintext: String,
+        recipientPubKeyHex: String,
+    ): String = nip44EncryptFor(keyPair, recipientPubKeyHex, plaintext)
+
+    private companion object {
+        const val HEX_CHARS = "0123456789abcdef"
+    }
+}
+
+internal fun parseUnsignedTemplateJson(raw: String): NostrEventTemplate {
+    val obj = JSON.parseToJsonElement(raw).jsonObject
+    val tags =
+        obj
+            .getValue("tags")
+            .jsonArray
+            .map { row -> row.jsonArray.map { it.jsonPrimitive.content }.toTypedArray() }
+            .toTypedArray()
+    return NostrEventTemplate(
+        createdAt =
+            obj
+                .getValue("created_at")
+                .jsonPrimitive
+                .content
+                .toLong(),
+        kind =
+            obj
+                .getValue("kind")
+                .jsonPrimitive
+                .content
+                .toInt(),
+        tags = tags,
+        content = obj.getValue("content").jsonPrimitive.content,
+    )
+}
+
+internal fun nostrTestEvent(
     content: String = "test note",
     kind: Int = 1,
     time: Long = 1700000000,
     tags: List<List<String>> = emptyList(),
     author: Int = 0,
-): QuartzEvent =
+): SignedNostrEvent =
     nostrTestSigner(author).sign(
-        EventTemplate<QuartzEvent>(
+        NostrEventTemplate(
             time,
             kind,
             tags.map { it.toTypedArray() }.toTypedArray(),
@@ -231,17 +276,18 @@ internal fun nostrTestRelayInfoClient(): HttpClient =
         engine { addHandler { respondOk("{}") } }
     }
 
-// Rust NIP-46 responses include explicit null fields, unlike Quartz's serializer.
-internal suspend fun rustBunkerResponse(
+// Rust NIP-46 responses include explicit null fields.
+internal fun rustBunkerResponse(
     id: String,
     result: String?,
     recipient: String,
-    bunker: NostrSignerInternal,
+    bunker: TestNostrSigner,
     error: String? = null,
-): NostrConnectEvent =
-    bunker.sign(
-        createdAt = 1700000001,
-        kind = NostrConnectEvent.KIND,
+): SignedNostrEvent =
+    signEventWithKeyPair(
+        keyPair = bunker.keyPair,
+        createdAt = Clock.System.now().epochSeconds,
+        kind = NOSTR_CONNECT_EVENT_KIND,
         tags = arrayOf(arrayOf("p", recipient)),
         content =
             bunker.nip44Encrypt(
@@ -249,6 +295,29 @@ internal suspend fun rustBunkerResponse(
                     put("id", id)
                     put("result", result?.let(::JsonPrimitive) ?: JsonNull)
                     put("error", error?.let(::JsonPrimitive) ?: JsonNull)
+                }.toString(),
+                recipient,
+            ),
+    )
+
+internal fun bunkerResponseEvent(
+    id: String,
+    result: String?,
+    recipient: String,
+    bunker: TestNostrSigner,
+    error: String? = null,
+): SignedNostrEvent =
+    signEventWithKeyPair(
+        keyPair = bunker.keyPair,
+        createdAt = Clock.System.now().epochSeconds,
+        kind = NOSTR_CONNECT_EVENT_KIND,
+        tags = arrayOf(arrayOf("p", recipient)),
+        content =
+            bunker.nip44Encrypt(
+                buildJsonObject {
+                    put("id", id)
+                    if (result != null) put("result", result)
+                    if (error != null) put("error", error)
                 }.toString(),
                 recipient,
             ),

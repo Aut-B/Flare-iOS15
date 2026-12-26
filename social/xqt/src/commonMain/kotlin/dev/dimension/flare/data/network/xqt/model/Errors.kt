@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class Errors(
+internal class Errors(
     @SerialName(value = "errors")
     val errors: kotlin.collections.List<Error>? = null,
 )

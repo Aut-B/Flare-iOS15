@@ -3,7 +3,9 @@ package dev.dimension.flare.data.repository
 import androidx.compose.runtime.Immutable
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.MicroBlogKey
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public interface SessionChallengeCoordinator {
     public suspend fun beginSession(challengeId: String): SessionChallengeHandle?
 

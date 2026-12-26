@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
  * @param propertyEntries
  */
 @Serializable
-internal data class InboxDMUserUpdateResponseUserEvents(
+internal class InboxDMUserUpdateResponseUserEvents(
     @SerialName(value = "cursor")
     val cursor: kotlin.String? = null,
     @SerialName(value = "last_seen_event_id")

@@ -41,6 +41,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.native.HiddenFromObjC
 
 internal class IsolatedPluginRuntime(
     private val plugin: RunningPluginV1,
@@ -229,6 +230,7 @@ internal class IsolatedPluginRuntime(
     }
 }
 
+@HiddenFromObjC
 public class PluginCallException(
     public val error: PluginErrorV1,
     resolvedMessage: String? = null,

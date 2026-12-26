@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param inboxInitialState
  */
 @Serializable
-internal data class InboxDMUserUpdateResponse(
+internal class InboxDMUserUpdateResponse(
     @SerialName(value = "user_events")
     val userEvents: InboxDMUserUpdateResponseUserEvents? = null,
     @SerialName(value = "inbox_initial_state")

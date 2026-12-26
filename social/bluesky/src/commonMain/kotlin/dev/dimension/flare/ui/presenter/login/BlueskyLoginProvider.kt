@@ -37,6 +37,7 @@ import sh.christian.ozone.api.response.AtpResponse
 import sh.christian.ozone.oauth.OAuthApi
 import sh.christian.ozone.oauth.OAuthAuthorizationRequest
 import sh.christian.ozone.oauth.OAuthClient
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -48,6 +49,7 @@ private const val USERNAME_FIELD = "username"
 private const val PASSWORD_FIELD = "password"
 private const val OTP_FIELD = "otp"
 
+@HiddenFromObjC
 public data object BlueskyLoginProvider : LoginPlatformProvider {
     override val platformId: String = BLUESKY_PLATFORM_ID
     override val metadata: PlatformMetadata

@@ -15,8 +15,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.profile_open_user
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AvatarComponent
@@ -26,9 +24,10 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun UserCompat(
@@ -46,8 +45,8 @@ public fun UserCompat(
                 data = user.avatar,
                 size = scaledAvatarSize(AvatarScaleRole.Inline),
                 contentDescription =
-                    stringResource(
-                        Res.string.profile_open_user,
+                    composeString(
+                        ComposeUiString.profile_open_user,
                         user.handle.display,
                     ),
                 modifier =

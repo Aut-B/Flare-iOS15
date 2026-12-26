@@ -4,11 +4,13 @@ import dev.dimension.flare.common.Locale
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.TranslationDisplayState
+import kotlin.native.HiddenFromObjC
 
 /**
  * Central policy deciding whether [TranslationBarState] is shown and resolving
  * source language metadata and auto-translation skip decisions.
  */
+@HiddenFromObjC
 public object TranslationBarPolicy {
     public fun resolve(
         sourceLanguages: List<String>,

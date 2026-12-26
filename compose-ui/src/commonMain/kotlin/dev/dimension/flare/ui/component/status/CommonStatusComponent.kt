@@ -77,57 +77,6 @@ import compose.icons.fontawesomeicons.solid.Reply
 import compose.icons.fontawesomeicons.solid.Robot
 import compose.icons.fontawesomeicons.solid.Tv
 import dev.dimension.flare.common.SystemUtils
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.bookmark_add
-import dev.dimension.flare.compose.ui.bookmark_remove
-import dev.dimension.flare.compose.ui.channel_title
-import dev.dimension.flare.compose.ui.comment
-import dev.dimension.flare.compose.ui.delete
-import dev.dimension.flare.compose.ui.favourite
-import dev.dimension.flare.compose.ui.fx_share
-import dev.dimension.flare.compose.ui.hide_media
-import dev.dimension.flare.compose.ui.like
-import dev.dimension.flare.compose.ui.mastodon_item_show_less
-import dev.dimension.flare.compose.ui.mastodon_item_show_more
-import dev.dimension.flare.compose.ui.mastodon_visibility_direct
-import dev.dimension.flare.compose.ui.mastodon_visibility_private
-import dev.dimension.flare.compose.ui.mastodon_visibility_public
-import dev.dimension.flare.compose.ui.mastodon_visibility_unlisted
-import dev.dimension.flare.compose.ui.more
-import dev.dimension.flare.compose.ui.poll_expired
-import dev.dimension.flare.compose.ui.poll_expired_at
-import dev.dimension.flare.compose.ui.post_show_full_text
-import dev.dimension.flare.compose.ui.profile_open_user
-import dev.dimension.flare.compose.ui.quote
-import dev.dimension.flare.compose.ui.reaction_add
-import dev.dimension.flare.compose.ui.reaction_remove
-import dev.dimension.flare.compose.ui.reply
-import dev.dimension.flare.compose.ui.reply_to
-import dev.dimension.flare.compose.ui.report
-import dev.dimension.flare.compose.ui.retweet
-import dev.dimension.flare.compose.ui.retweet_remove
-import dev.dimension.flare.compose.ui.share
-import dev.dimension.flare.compose.ui.show_media
-import dev.dimension.flare.compose.ui.status_detail_tldr
-import dev.dimension.flare.compose.ui.status_detail_translate
-import dev.dimension.flare.compose.ui.status_open_post
-import dev.dimension.flare.compose.ui.status_platform
-import dev.dimension.flare.compose.ui.status_view_insight
-import dev.dimension.flare.compose.ui.translation_retry
-import dev.dimension.flare.compose.ui.translation_show_original
-import dev.dimension.flare.compose.ui.unfavourite
-import dev.dimension.flare.compose.ui.unlike
-import dev.dimension.flare.compose.ui.user_block
-import dev.dimension.flare.compose.ui.user_block_with_parameter
-import dev.dimension.flare.compose.ui.user_follow_edit_list
-import dev.dimension.flare.compose.ui.user_mute
-import dev.dimension.flare.compose.ui.user_mute_with_parameter
-import dev.dimension.flare.compose.ui.user_send_message
-import dev.dimension.flare.compose.ui.user_unblock
-import dev.dimension.flare.compose.ui.user_unmute
-import dev.dimension.flare.compose.ui.visibility_friends
-import dev.dimension.flare.compose.ui.visibility_self
-import dev.dimension.flare.compose.ui.vote
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
 import dev.dimension.flare.data.model.PostActionStyle
@@ -182,13 +131,14 @@ import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import moe.tlaster.precompose.molecule.producePresenter
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.ceil
 import kotlin.time.Clock
 
@@ -218,7 +168,7 @@ public fun CommonStatusComponent(
         PlatformContentColor provides StatusComponentDefaults.contentColor,
     ) {
         val uriHandler = LocalUriHandler.current
-        val openPostLabel = stringResource(Res.string.status_open_post)
+        val openPostLabel = composeString(ComposeUiString.status_open_post)
         val appearanceSettings = LocalTimelineAppearance.current
         val isGalleryFallback = LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery
         val usesSideAvatar = !appearanceSettings.fullWidthPost && !isQuote && !isDetail
@@ -325,8 +275,8 @@ public fun CommonStatusComponent(
                             it.avatar,
                             size = avatarSize,
                             contentDescription =
-                                stringResource(
-                                    Res.string.profile_open_user,
+                                composeString(
+                                    ComposeUiString.profile_open_user,
                                     it.handle.display,
                                 ),
                             modifier =
@@ -379,8 +329,8 @@ public fun CommonStatusComponent(
                                     TabIcon(
                                         icon = item.platformIcon,
                                         contentDescription =
-                                            stringResource(
-                                                Res.string.status_platform,
+                                            composeString(
+                                                ComposeUiString.status_platform,
                                                 item.platformId,
                                             ),
                                         size = iconHeight,
@@ -432,7 +382,7 @@ public fun CommonStatusComponent(
                                         ) {
                                             FAIcon(
                                                 imageVector = robotIcon,
-                                                contentDescription = stringResource(Res.string.status_view_insight),
+                                                contentDescription = composeString(ComposeUiString.status_view_insight),
                                                 height = iconHeight,
                                                 tint = StatusComponentDefaults.secondaryColor,
                                             )
@@ -775,7 +725,7 @@ internal fun StatusMediasComponent(
             ) {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Image,
-                    contentDescription = stringResource(resource = Res.string.hide_media),
+                    contentDescription = composeString(ComposeUiString.hide_media),
                     modifier =
                         Modifier
                             .size(12.dp),
@@ -783,7 +733,7 @@ internal fun StatusMediasComponent(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 PlatformText(
-                    text = stringResource(resource = Res.string.hide_media),
+                    text = composeString(ComposeUiString.hide_media),
                     style = PlatformTheme.typography.postBody,
                     color = StatusComponentDefaults.secondaryColor,
                 )
@@ -811,7 +761,7 @@ internal fun StatusMediasComponent(
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Image,
-                contentDescription = stringResource(resource = Res.string.show_media),
+                contentDescription = composeString(ComposeUiString.show_media),
                 modifier =
                     Modifier
                         .size(12.dp),
@@ -819,7 +769,7 @@ internal fun StatusMediasComponent(
             )
             Spacer(modifier = Modifier.width(4.dp))
             PlatformText(
-                text = stringResource(resource = Res.string.show_media),
+                text = composeString(ComposeUiString.show_media),
                 style = PlatformTheme.typography.postBody,
                 color = StatusComponentDefaults.secondaryColor,
             )
@@ -978,10 +928,7 @@ private fun StatusTldrComponent(
     ) {
         PlatformText(
             style = PlatformTheme.typography.postBody,
-            text =
-                stringResource(
-                    resource = Res.string.status_detail_tldr,
-                ),
+            text = composeString(ComposeUiString.status_detail_tldr),
         )
     }
     if (enabledTldr) {
@@ -1020,31 +967,31 @@ public fun StatusVisibilityComponent(
     val (imageVector, contentDescription) =
         when (visibility) {
             UiTimelineV2.Post.Visibility.Public -> {
-                FontAwesomeIcons.Solid.Globe to stringResource(resource = Res.string.mastodon_visibility_public)
+                FontAwesomeIcons.Solid.Globe to composeString(ComposeUiString.mastodon_visibility_public)
             }
 
             UiTimelineV2.Post.Visibility.Home -> {
-                FontAwesomeIcons.Solid.LockOpen to stringResource(resource = Res.string.mastodon_visibility_unlisted)
+                FontAwesomeIcons.Solid.LockOpen to composeString(ComposeUiString.mastodon_visibility_unlisted)
             }
 
             UiTimelineV2.Post.Visibility.Followers -> {
-                FontAwesomeIcons.Solid.Lock to stringResource(resource = Res.string.mastodon_visibility_private)
+                FontAwesomeIcons.Solid.Lock to composeString(ComposeUiString.mastodon_visibility_private)
             }
 
             UiTimelineV2.Post.Visibility.Specified -> {
-                FontAwesomeIcons.Solid.At to stringResource(resource = Res.string.mastodon_visibility_direct)
+                FontAwesomeIcons.Solid.At to composeString(ComposeUiString.mastodon_visibility_direct)
             }
 
             UiTimelineV2.Post.Visibility.Channel -> {
-                FontAwesomeIcons.Solid.Tv to stringResource(resource = Res.string.channel_title)
+                FontAwesomeIcons.Solid.Tv to composeString(ComposeUiString.channel_title)
             }
 
             UiTimelineV2.Post.Visibility.Friends -> {
-                FontAwesomeIcons.Solid.Heart to stringResource(Res.string.visibility_friends)
+                FontAwesomeIcons.Solid.Heart to composeString(ComposeUiString.visibility_friends)
             }
 
             UiTimelineV2.Post.Visibility.SelfOnly -> {
-                FontAwesomeIcons.Solid.Lock to stringResource(Res.string.visibility_self)
+                FontAwesomeIcons.Solid.Lock to composeString(ComposeUiString.visibility_self)
             }
         }
     if (iconHeight != null) {
@@ -1162,7 +1109,7 @@ internal fun StatusActions(
                                 ?: PlatformContentColor.current,
                         contentDescription =
                             action.displayItem.text?.asString()
-                                ?: stringResource(Res.string.more),
+                                ?: composeString(ComposeUiString.more),
                         withTextMinWidth =
                             !isStretched && appearanceSettings.postActionFixedWidth &&
                                 action.displayItem.count != null &&
@@ -1194,7 +1141,7 @@ internal fun StatusActions(
                         color = action.color?.toComposeColor() ?: PlatformContentColor.current,
                         contentDescription =
                             action.text?.asString()
-                                ?: stringResource(Res.string.more),
+                                ?: composeString(ComposeUiString.more),
                         enabled = action.enabled,
                         iconSize = iconSize,
                         iconWidth = iconWidth,
@@ -1363,39 +1310,39 @@ private fun ActionMenu.Item.Text.asString(): String =
         is ActionMenu.Item.Text.Localized -> {
             val resource =
                 when (type) {
-                    ActionMenu.Item.Text.Localized.Type.Like -> Res.string.like
-                    ActionMenu.Item.Text.Localized.Type.Unlike -> Res.string.unlike
-                    ActionMenu.Item.Text.Localized.Type.Retweet -> Res.string.retweet
-                    ActionMenu.Item.Text.Localized.Type.Unretweet -> Res.string.retweet_remove
-                    ActionMenu.Item.Text.Localized.Type.Reply -> Res.string.reply
-                    ActionMenu.Item.Text.Localized.Type.Comment -> Res.string.comment
-                    ActionMenu.Item.Text.Localized.Type.Quote -> Res.string.quote
-                    ActionMenu.Item.Text.Localized.Type.Bookmark -> Res.string.bookmark_add
-                    ActionMenu.Item.Text.Localized.Type.Unbookmark -> Res.string.bookmark_remove
-                    ActionMenu.Item.Text.Localized.Type.More -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.Delete -> Res.string.delete
-                    ActionMenu.Item.Text.Localized.Type.Report -> Res.string.report
-                    ActionMenu.Item.Text.Localized.Type.React -> Res.string.reaction_add
-                    ActionMenu.Item.Text.Localized.Type.UnReact -> Res.string.reaction_remove
-                    ActionMenu.Item.Text.Localized.Type.Share -> Res.string.share
-                    ActionMenu.Item.Text.Localized.Type.FxShare -> Res.string.fx_share
-                    ActionMenu.Item.Text.Localized.Type.EditUserList -> Res.string.user_follow_edit_list
-                    ActionMenu.Item.Text.Localized.Type.SendMessage -> Res.string.user_send_message
-                    ActionMenu.Item.Text.Localized.Type.Mute -> Res.string.user_mute
-                    ActionMenu.Item.Text.Localized.Type.UnMute -> Res.string.user_unmute
-                    ActionMenu.Item.Text.Localized.Type.Block -> Res.string.user_block
-                    ActionMenu.Item.Text.Localized.Type.UnBlock -> Res.string.user_unblock
-                    ActionMenu.Item.Text.Localized.Type.BlockWithHandleParameter -> Res.string.user_block_with_parameter
-                    ActionMenu.Item.Text.Localized.Type.MuteWithHandleParameter -> Res.string.user_mute_with_parameter
-                    ActionMenu.Item.Text.Localized.Type.AcceptFollowRequest -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.RejectFollowRequest -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.RetryTranslation -> Res.string.translation_retry
-                    ActionMenu.Item.Text.Localized.Type.Translate -> Res.string.status_detail_translate
-                    ActionMenu.Item.Text.Localized.Type.ShowOriginal -> Res.string.translation_show_original
-                    ActionMenu.Item.Text.Localized.Type.Favorite -> Res.string.favourite
-                    ActionMenu.Item.Text.Localized.Type.UnFavorite -> Res.string.unfavourite
+                    ActionMenu.Item.Text.Localized.Type.Like -> ComposeUiString.like
+                    ActionMenu.Item.Text.Localized.Type.Unlike -> ComposeUiString.unlike
+                    ActionMenu.Item.Text.Localized.Type.Retweet -> ComposeUiString.retweet
+                    ActionMenu.Item.Text.Localized.Type.Unretweet -> ComposeUiString.retweet_remove
+                    ActionMenu.Item.Text.Localized.Type.Reply -> ComposeUiString.reply
+                    ActionMenu.Item.Text.Localized.Type.Comment -> ComposeUiString.comment
+                    ActionMenu.Item.Text.Localized.Type.Quote -> ComposeUiString.quote
+                    ActionMenu.Item.Text.Localized.Type.Bookmark -> ComposeUiString.bookmark_add
+                    ActionMenu.Item.Text.Localized.Type.Unbookmark -> ComposeUiString.bookmark_remove
+                    ActionMenu.Item.Text.Localized.Type.More -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.Delete -> ComposeUiString.delete
+                    ActionMenu.Item.Text.Localized.Type.Report -> ComposeUiString.report
+                    ActionMenu.Item.Text.Localized.Type.React -> ComposeUiString.reaction_add
+                    ActionMenu.Item.Text.Localized.Type.UnReact -> ComposeUiString.reaction_remove
+                    ActionMenu.Item.Text.Localized.Type.Share -> ComposeUiString.share
+                    ActionMenu.Item.Text.Localized.Type.FxShare -> ComposeUiString.fx_share
+                    ActionMenu.Item.Text.Localized.Type.EditUserList -> ComposeUiString.user_follow_edit_list
+                    ActionMenu.Item.Text.Localized.Type.SendMessage -> ComposeUiString.user_send_message
+                    ActionMenu.Item.Text.Localized.Type.Mute -> ComposeUiString.user_mute
+                    ActionMenu.Item.Text.Localized.Type.UnMute -> ComposeUiString.user_unmute
+                    ActionMenu.Item.Text.Localized.Type.Block -> ComposeUiString.user_block
+                    ActionMenu.Item.Text.Localized.Type.UnBlock -> ComposeUiString.user_unblock
+                    ActionMenu.Item.Text.Localized.Type.BlockWithHandleParameter -> ComposeUiString.user_block_with_parameter
+                    ActionMenu.Item.Text.Localized.Type.MuteWithHandleParameter -> ComposeUiString.user_mute_with_parameter
+                    ActionMenu.Item.Text.Localized.Type.AcceptFollowRequest -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.RejectFollowRequest -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.RetryTranslation -> ComposeUiString.translation_retry
+                    ActionMenu.Item.Text.Localized.Type.Translate -> ComposeUiString.status_detail_translate
+                    ActionMenu.Item.Text.Localized.Type.ShowOriginal -> ComposeUiString.translation_show_original
+                    ActionMenu.Item.Text.Localized.Type.Favorite -> ComposeUiString.favourite
+                    ActionMenu.Item.Text.Localized.Type.UnFavorite -> ComposeUiString.unfavourite
                 }
-            stringResource(resource, *parameters.toTypedArray())
+            composeString(resource, *parameters.toTypedArray())
         }
     }
 
@@ -1419,14 +1366,14 @@ private fun StatusReplyComponent(
     ) {
         FAIcon(
             imageVector = FontAwesomeIcons.Solid.Reply,
-            contentDescription = stringResource(resource = Res.string.reply_to),
+            contentDescription = composeString(ComposeUiString.reply_to),
             tint = StatusComponentDefaults.secondaryColor,
             modifier =
                 Modifier
                     .size(12.dp),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.reply_to, replyHandle),
+            text = composeString(ComposeUiString.reply_to, replyHandle),
             style = PlatformTheme.typography.postBody,
             color = StatusComponentDefaults.secondaryColor,
             maxLines = 1,
@@ -1493,9 +1440,9 @@ private fun StatusContentComponent(
                         onClick = { onExpandedChange(!expanded) },
                     ) {
                         if (expanded) {
-                            PlatformText(stringResource(Res.string.mastodon_item_show_less), style = PlatformTheme.typography.postBody)
+                            PlatformText(composeString(ComposeUiString.mastodon_item_show_less), style = PlatformTheme.typography.postBody)
                         } else {
-                            PlatformText(stringResource(Res.string.mastodon_item_show_more), style = PlatformTheme.typography.postBody)
+                            PlatformText(composeString(ComposeUiString.mastodon_item_show_more), style = PlatformTheme.typography.postBody)
                         }
                     }
                 }
@@ -1567,7 +1514,7 @@ private fun StatusContentComponent(
                             onClick = { onExpandedChange(true) },
                         ) {
                             PlatformText(
-                                stringResource(Res.string.post_show_full_text),
+                                composeString(ComposeUiString.post_show_full_text),
                                 style = PlatformTheme.typography.postBody,
                                 color = PlatformTheme.colorScheme.primary,
                             )
@@ -1710,7 +1657,7 @@ private fun StatusPollComponent(
         }
         if (isExpired) {
             PlatformText(
-                text = stringResource(resource = Res.string.poll_expired),
+                text = composeString(ComposeUiString.poll_expired),
                 modifier =
                     Modifier
                         .align(Alignment.End),
@@ -1721,8 +1668,8 @@ private fun StatusPollComponent(
             poll.expiredAt?.let { expiredAt ->
                 PlatformText(
                     text =
-                        stringResource(
-                            resource = Res.string.poll_expired_at,
+                        composeString(
+                            ComposeUiString.poll_expired_at,
                             expiredAt.full,
                         ),
                     modifier =
@@ -1746,7 +1693,7 @@ private fun StatusPollComponent(
                 },
             ) {
                 PlatformText(
-                    text = stringResource(resource = Res.string.vote),
+                    text = composeString(ComposeUiString.vote),
                     style = PlatformTheme.typography.postBody,
                 )
             }

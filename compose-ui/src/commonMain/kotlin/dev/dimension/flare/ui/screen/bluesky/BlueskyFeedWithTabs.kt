@@ -10,11 +10,6 @@ import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.Thumbtack
 import compose.icons.fontawesomeicons.solid.ThumbtackSlash
 import compose.icons.fontawesomeicons.solid.Trash
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.feed_subscribe
-import dev.dimension.flare.compose.ui.feed_unsubscribe
-import dev.dimension.flare.compose.ui.tab_settings_add
-import dev.dimension.flare.compose.ui.tab_settings_remove
 import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.UiListItem
@@ -24,7 +19,8 @@ import dev.dimension.flare.ui.component.status.StatusPlaceholder
 import dev.dimension.flare.ui.component.uiListItemComponent
 import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.onSuccess
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 public fun LazyListScope.myBlueskyFeedWithTabs(
     state: BlueskyFeedsWithTabsPresenter.State,
@@ -55,12 +51,12 @@ public fun LazyListScope.myBlueskyFeedWithTabs(
                         if (it) {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.ThumbtackSlash,
-                                contentDescription = stringResource(Res.string.tab_settings_remove),
+                                contentDescription = composeString(ComposeUiString.tab_settings_remove),
                             )
                         } else {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.Thumbtack,
-                                contentDescription = stringResource(Res.string.tab_settings_add),
+                                contentDescription = composeString(ComposeUiString.tab_settings_add),
                             )
                         }
                     }
@@ -108,12 +104,12 @@ public fun LazyListScope.popularBlueskyFeedWithTabs(
                     if (subscribed) {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Trash,
-                            contentDescription = stringResource(Res.string.feed_unsubscribe),
+                            contentDescription = composeString(ComposeUiString.feed_unsubscribe),
                         )
                     } else {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Plus,
-                            contentDescription = stringResource(Res.string.feed_subscribe),
+                            contentDescription = composeString(ComposeUiString.feed_subscribe),
                         )
                     }
                 }
