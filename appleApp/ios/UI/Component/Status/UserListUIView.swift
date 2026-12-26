@@ -32,9 +32,12 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
     private static let summarySpacing: CGFloat = 6
     private static let avatarSpacing: CGFloat = 8
     private static let baseAvatarSize: CGFloat = 32
+    private static let minimumHitTargetHeight: CGFloat = 44
     private static let quoteInset = StatusQuoteLayout.padding
 
     private var data: UiTimelineV2.UserList?
+    private var lastConfiguredItemIdentity: String?
+    private var needsAvatarScrollOffsetReset = false
 
     private let singleUserView = UserCompatUIView()
     private let avatarScrollView: UIScrollView = {
@@ -116,6 +119,11 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
     }
 
     func configure(data: UiTimelineV2.UserList) {
+        let identity = data.stableItemKey
+        if lastConfiguredItemIdentity != identity {
+            lastConfiguredItemIdentity = identity
+            needsAvatarScrollOffsetReset = true
+        }
         self.data = data
         rebuild()
     }
@@ -148,7 +156,7 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         if showsSingleUserRow {
             height += singleUserHeight(for: width)
         } else if activeAvatarCount > 0 {
-            height += resolvedAvatarSize()
+            height += resolvedAvatarStripHeight()
             if showsActorSummary {
                 height += Self.summarySpacing + actorSummaryHeight(for: width)
             }
@@ -186,11 +194,14 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
 
     func prepareForPoolRemoval() {
         data = nil
+        lastConfiguredItemIdentity = nil
+        needsAvatarScrollOffsetReset = true
         showsSingleUserRow = false
         showsActorSummary = false
         activeAvatarCount = 0
-        singleUserView.isHidden = true
+        clearSingleUserView()
         avatarScrollView.isHidden = true
+        avatarScrollView.setContentOffset(.zero, animated: false)
         actorSummaryLabel.isHidden = true
         actorSummaryLabel.text = nil
         quoteContainer.isHidden = true
@@ -235,9 +246,10 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
 
         if activeAvatarCount > 0 {
             let avatarSize = resolvedAvatarSize()
-            avatarScrollView.frame = CGRect(x: 0, y: y, width: width, height: avatarSize)
-            layoutAvatarStrip(avatarSize: avatarSize, containerWidth: width)
-            y += avatarSize
+            let stripHeight = resolvedAvatarStripHeight()
+            avatarScrollView.frame = CGRect(x: 0, y: y, width: width, height: stripHeight)
+            layoutAvatarStrip(avatarSize: avatarSize, stripHeight: stripHeight, containerWidth: width)
+            y += stripHeight
 
             if showsActorSummary {
                 y += Self.summarySpacing
@@ -284,6 +296,7 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
             showsActorSummary = false
 
             singleUserView.isHidden = false
+            singleUserView.avatar.avatarShape = appearance.avatarShape
             singleUserView.configure(
                 data: user,
                 trailing: nil,
@@ -297,14 +310,16 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
             )
 
             avatarScrollView.isHidden = true
+            avatarScrollView.setContentOffset(.zero, animated: false)
             for button in avatarButtons {
                 button.isHidden = true
+                button.prepareForPoolRemoval()
             }
             actorSummaryLabel.isHidden = true
             actorSummaryLabel.text = nil
         } else if users.count > 1 {
             showsSingleUserRow = false
-            singleUserView.isHidden = true
+            clearSingleUserView()
 
             activeAvatarCount = users.count
             while avatarButtons.count < users.count {
@@ -341,7 +356,14 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
                     return inner.isEmpty ? user.handle.display : inner
                 },
                 andOthersFormat: { leading, othersCount in
-                    FlareAppleUILocalization.string(
+                    if othersCount == 1 {
+                        return FlareAppleUILocalization.string(
+                            "notification_actor_summary_one_other",
+                            fallback: "%@ and 1 other",
+                            arguments: [leading]
+                        )
+                    }
+                    return FlareAppleUILocalization.string(
                         "notification_actor_summary_others",
                         fallback: "%@ and %lld others",
                         arguments: [leading, Int64(othersCount)]
@@ -361,8 +383,9 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
             showsSingleUserRow = false
             activeAvatarCount = 0
             showsActorSummary = false
-            singleUserView.isHidden = true
+            clearSingleUserView()
             avatarScrollView.isHidden = true
+            avatarScrollView.setContentOffset(.zero, animated: false)
             actorSummaryLabel.isHidden = true
             actorSummaryLabel.text = nil
             for button in avatarButtons {
@@ -392,10 +415,20 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         avatarButtons.removeLast(avatarButtons.count - activeCount)
     }
 
+    private func clearSingleUserView() {
+        singleUserView.isHidden = true
+        singleUserView.onTapped = nil
+        singleUserView.avatar.set(media: nil)
+    }
+
     private func resolvedAvatarSize() -> CGFloat {
         let standard = AvatarScaleRole.standard
         let scale = standard.scaledSize(for: appearance.preferredContentSizeCategory) / standard.baseSize
         return max((Self.baseAvatarSize * scale).rounded(), 24)
+    }
+
+    private func resolvedAvatarStripHeight() -> CGFloat {
+        max(resolvedAvatarSize(), Self.minimumHitTargetHeight)
     }
 
     private func resolvedSummaryFont() -> UIFont {
@@ -432,7 +465,7 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         return ceil(contentHeight) + Self.quoteInset * 2
     }
 
-    private func layoutAvatarStrip(avatarSize: CGFloat, containerWidth: CGFloat) {
+    private func layoutAvatarStrip(avatarSize: CGFloat, stripHeight: CGFloat, containerWidth: CGFloat) {
         let count = activeAvatarCount
         guard count > 0 else {
             avatarScrollView.contentSize = .zero
@@ -445,11 +478,15 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
         for (index, button) in activeAvatarButtons.enumerated() {
             let offset = CGFloat(index) * (avatarSize + Self.avatarSpacing)
             let x = isRTL ? (contentWidth - avatarSize - offset) : offset
-            button.frame = CGRect(x: x, y: 0, width: avatarSize, height: avatarSize)
+            button.avatarSize = avatarSize
+            button.frame = CGRect(x: x, y: 0, width: avatarSize, height: stripHeight)
         }
-        avatarScrollView.contentSize = CGSize(width: totalWidth, height: avatarSize)
-        if isRTL && totalWidth <= containerWidth {
-            avatarScrollView.contentSize = CGSize(width: containerWidth, height: avatarSize)
+        avatarScrollView.contentSize = CGSize(width: isRTL ? contentWidth : totalWidth, height: stripHeight)
+
+        if needsAvatarScrollOffsetReset {
+            needsAvatarScrollOffsetReset = false
+            let initialX = isRTL ? max(contentWidth - containerWidth, 0) : 0
+            avatarScrollView.setContentOffset(CGPoint(x: initialX, y: 0), animated: false)
         }
     }
 
@@ -463,6 +500,12 @@ final class UserListUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
 
 private final class NotificationAvatarButton: UIControl {
     var onOpenURL: ((URL) -> Void)?
+    var avatarSize: CGFloat = 32 {
+        didSet {
+            guard oldValue != avatarSize else { return }
+            setNeedsLayout()
+        }
+    }
 
     private let avatarView = AvatarUIView()
     private var user: UiProfile?
@@ -502,7 +545,15 @@ private final class NotificationAvatarButton: UIControl {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        avatarView.frame = bounds
+        let size = min(avatarSize, bounds.width, bounds.height)
+        let x = (bounds.width - size) / 2
+        let y = (bounds.height - size) / 2
+        avatarView.frame = CGRect(x: x, y: y, width: size, height: size)
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        let horizontalSlop = max((44 - bounds.width) / 2, 0)
+        return bounds.insetBy(dx: -min(horizontalSlop, 4), dy: 0).contains(point)
     }
 
     override var isHighlighted: Bool {

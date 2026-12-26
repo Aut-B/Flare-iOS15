@@ -205,27 +205,18 @@ struct NotificationNavigationChrome: ViewModifier {
         }
     }
 
-    private var subtitleString: String? {
-        horizontalHeader.subtitle.localizedString
-    }
-
-    /// In compact multi-account on iOS 26+, `ToolbarItem(placement: .subtitle)` supplies
-    /// the subtitle alongside `ToolbarItem(placement: .title)` so a custom `.title` view
-    /// does not suppress `.navigationSubtitle(...)`.
-    private var appliesNavigationSubtitleModifier: Bool {
+    private var effectiveNavigationSubtitle: String {
         if #available(iOS 26.0, *), horizontalHeader.accountChromeMode == .compactTitleMenu {
-            return false
+            return ""
         }
-        return subtitleString != nil
+        return horizontalHeader.subtitle.localizedString ?? ""
     }
 
     func body(content: Content) -> some View {
         content
             .navigationTitle(navigationTitleText)
             .navigationBarTitleDisplayMode(.inline)
-            .if(appliesNavigationSubtitleModifier) { view in
-                view.backport.navigationSubtitle(subtitleString ?? "")
-            }
+            .backport.navigationSubtitle(effectiveNavigationSubtitle)
             .modifier(ScrollMinimizingNavigationBar())
             .toolbar {
                 if #available(iOS 27.1, *) {

@@ -274,6 +274,7 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             emptyStateView?.configure(state: emptyState)
             guard isViewLoaded, content.state == .empty else { return }
             pendingReconfigureIDs.insert(Self.emptyID)
+            collectionView.collectionViewLayout.invalidateLayout()
             scheduleSubmission()
         }
     }
@@ -402,10 +403,10 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         pendingEffectiveContentOffsetYAfterSnapshot = offsetY
     }
 
-    func restoreContentOffset(_ offset: CGPoint, animated: Bool) {
+    func restoreContentOffset(_ offset: CGPoint, animated: Bool, cancelsRefresh: Bool = true) {
         guard isViewLoaded else { return }
         pendingReloadPosition = nil
-        if collectionView.isPresentingRefresh { collectionView.cancelRefresh() }
+        if cancelsRefresh, collectionView.isPresentingRefresh { collectionView.cancelRefresh() }
         collectionView.resetReadingPosition()
         view.layoutIfNeeded()
         collectionView.layoutIfNeeded()
@@ -415,14 +416,15 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         )
     }
 
-    func restoreEffectiveContentOffset(_ offsetY: CGFloat, animated: Bool) {
+    func restoreEffectiveContentOffset(_ offsetY: CGFloat, animated: Bool, cancelsRefresh: Bool = true) {
         guard isViewLoaded else { return }
         restoreContentOffset(
             CGPoint(
                 x: collectionView.contentOffset.x,
                 y: offsetY - collectionView.restingAdjustedTopInset
             ),
-            animated: animated
+            animated: animated,
+            cancelsRefresh: cancelsRefresh
         )
     }
 
@@ -1823,7 +1825,8 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
             updateMinimumScrollableBottomInset()
         }
         guard let offsetY = pendingEffectiveContentOffsetYAfterSnapshot else { return }
-        restoreEffectiveContentOffset(offsetY, animated: false)
+        let cancelsRefresh = !(content.isRefreshing && offsetY <= 0.5 && !retainsScrollPositionOnContentSwitch)
+        restoreEffectiveContentOffset(offsetY, animated: false, cancelsRefresh: cancelsRefresh)
         if finalize {
             pendingEffectiveContentOffsetYAfterSnapshot = nil
         }
@@ -2091,7 +2094,20 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         }
 
         switch itemID {
-        case Self.emptyID, Self.errorID, Self.headerErrorID:
+        case Self.emptyID:
+            let view = emptyStateView ?? ListEmptyUIView(state: emptyState)
+            emptyStateView = view
+            view.configure(state: emptyState)
+            view.traitOverrides.preferredContentSizeCategory = appearance.status.preferredContentSizeCategory
+            let innerWidth = max(width - 32, 1)
+            let measured = view.systemLayoutSizeFitting(
+                CGSize(width: innerWidth, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            let height = max(240, ceil(measured.height) + 32)
+            return CGSize(width: width, height: height.isFinite ? height : 240)
+        case Self.errorID, Self.headerErrorID:
             return CGSize(width: width, height: 240)
         case Self.footerLoadingID,
              Self.footerErrorID,

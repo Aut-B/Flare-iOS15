@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import Combine
 import SwiftUI
 import FlareAppleUI
 import KotlinSharedUI
@@ -332,19 +333,319 @@ final class NotificationUIKitTests: XCTestCase {
 
             let navController = try XCTUnwrap(findNavigationController(from: host), "Missing UINavigationController for \(label)")
             let navItem = try XCTUnwrap(navController.topViewController?.navigationItem)
-            let barSubtitleView = navItem.value(forKey: "subtitleView")
             XCTAssertNotNil(navItem.titleMenuProvider, "Expected ToolbarTitleMenu to attach in \(label)")
             if #available(iOS 26.0, *) {
                 if sizeClass == .compact {
                     XCTAssertNotNil(navItem.titleView, "Expected custom compact title view with avatar")
-                    XCTAssertNotNil(barSubtitleView, "Expected compact ToolbarItem(.subtitle) view")
+                    XCTAssertNotNil(navItem.subtitleView, "Expected compact ToolbarItem(.subtitle) view")
                 } else {
-                    let renderedSubtitle = navItem.value(forKey: "subtitle") as? String
-                    XCTAssertNotNil(renderedSubtitle, "Expected native regular navigationSubtitle")
-                    XCTAssertFalse(renderedSubtitle?.isEmpty ?? true)
+                    XCTAssertNotNil(navItem.subtitle, "Expected native regular navigationSubtitle")
+                    XCTAssertFalse(navItem.subtitle?.isEmpty ?? true)
                 }
             }
         }
+    }
+
+    func testNotificationNavigationChromePreservesChildIdentityAcrossUnreadAndSizeClassFlips() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let alice = makeProfile(id: "1", name: "Alice", handle: "alice")
+        let bob = makeProfile(id: "2", name: "Bob", handle: "bob")
+
+        final class Counter { var makeCount = 0 }
+        let counter = Counter()
+
+        struct IdentitySentinel: UIViewControllerRepresentable {
+            let counter: Counter
+            func makeUIViewController(context: Context) -> UIViewController {
+                counter.makeCount += 1
+                return UIViewController()
+            }
+            func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+        }
+
+        final class Model: ObservableObject {
+            @Published var unreadCount: Int32 = 0
+            @Published var canSwitch = false
+            @Published var sizeClass: UserInterfaceSizeClass = .compact
+        }
+
+        struct Harness: View {
+            @ObservedObject var model: Model
+            let alice: UiProfile
+            let bob: UiProfile
+            let counter: Counter
+
+            var body: some View {
+                let items: [NotificationAccountItem] = model.canSwitch
+                    ? [
+                        NotificationAccountItem(stableKey: "a:1", profile: alice, badge: model.unreadCount),
+                        NotificationAccountItem(stableKey: "b:2", profile: bob, badge: 1),
+                    ]
+                    : [NotificationAccountItem(stableKey: "a:1", profile: alice, badge: model.unreadCount)]
+                let summaries = items.map {
+                    NotificationAccountSummary(stableKey: $0.stableKey, displayHandle: $0.profile.handle.display, unreadCount: Int($0.badge))
+                }
+                let header = NotificationHeaderPresentation(
+                    accounts: summaries,
+                    selectedStableKey: items[0].stableKey,
+                    canSwitchAccount: model.canSwitch,
+                    isRegularWidth: model.sizeClass == .regular,
+                    hasVerticalToolbar: false
+                )
+                NavigationStack {
+                    IdentitySentinel(counter: counter)
+                        .modifier(
+                            NotificationNavigationChrome(
+                                horizontalHeader: header,
+                                accounts: items,
+                                selectedAccount: items[0],
+                                selectedStableKey: items[0].stableKey,
+                                isRegularWidth: model.sizeClass == .regular,
+                                canSwitchAccount: model.canSwitch,
+                                accountSummaries: summaries,
+                                onSelectAccount: { _ in }
+                            )
+                        )
+                }
+                .environment(\.horizontalSizeClass, model.sizeClass)
+            }
+        }
+
+        let model = Model()
+        let host = UIHostingController(rootView: Harness(model: model, alice: alice, bob: bob, counter: counter))
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        func pump() async {
+            for _ in 0..<10 {
+                host.view.layoutIfNeeded()
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1)
+
+        // Single-account unread 0 -> 3 -> 0 must not recreate child UIViewController.
+        model.unreadCount = 3
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1, "Flipping single-account unread 0 -> 3 recreated child controller")
+
+        model.unreadCount = 0
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1, "Flipping single-account unread 3 -> 0 recreated child controller")
+
+        // Multi-account compact <-> regular flip must not recreate child UIViewController.
+        model.canSwitch = true
+        model.unreadCount = 2
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1, "Switching to multi-account recreated child controller")
+
+        model.sizeClass = .regular
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1, "Unfolding compact -> regular recreated child controller")
+
+        model.sizeClass = .compact
+        await pump()
+        XCTAssertEqual(counter.makeCount, 1, "Folding regular -> compact recreated child controller")
+    }
+
+    func testUserListUIViewResetsAvatarScrollOffsetOnReuseAndAlignsRTLOverflow() throws {
+        let manyUsers = (0..<20).map { makeProfile(id: "m\($0)", name: "User \($0)", handle: "user\($0)") }
+        let fewUsers = (0..<3).map { makeProfile(id: "f\($0)", name: "Few \($0)", handle: "few\($0)") }
+        let message = makeMessage(icon: .like, messageId: .like, user: nil)
+
+        let view = UserListUIView()
+        view.configure(data: makeUserList(message: message, users: manyUsers, post: nil, itemKey: "ul-many"))
+        let manyHeight = try XCTUnwrap(view.timelineHeight(for: 300))
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: manyHeight)
+        view.layoutIfNeeded()
+
+        let scrollView = try XCTUnwrap(descendants(of: view).compactMap { $0 as? UIScrollView }.first)
+        scrollView.setContentOffset(CGPoint(x: 220, y: 0), animated: false)
+        XCTAssertEqual(scrollView.contentOffset.x, 220, accuracy: 1)
+
+        // Direct reuse for a different overflowing item (15 users) must STILL reset horizontal scroll offset to 0.
+        let otherOverflowUsers = (0..<15).map { makeProfile(id: "o\($0)", name: "Other \($0)", handle: "other\($0)") }
+        view.configure(data: makeUserList(message: message, users: otherOverflowUsers, post: nil, itemKey: "ul-other-many"))
+        let otherHeight = try XCTUnwrap(view.timelineHeight(for: 300))
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: otherHeight)
+        view.layoutIfNeeded()
+        XCTAssertGreaterThan(scrollView.contentSize.width, 300)
+        XCTAssertEqual(scrollView.contentOffset.x, 0, accuracy: 1, "Reused overflowing avatar strip kept stale contentOffset.x")
+
+        // Direct reuse for a different item with fewer users must reset horizontal scroll offset to 0.
+        scrollView.setContentOffset(CGPoint(x: 140, y: 0), animated: false)
+        view.configure(data: makeUserList(message: message, users: fewUsers, post: nil, itemKey: "ul-few"))
+        let fewHeight = try XCTUnwrap(view.timelineHeight(for: 300))
+        view.frame = CGRect(x: 0, y: 0, width: 300, height: fewHeight)
+        view.layoutIfNeeded()
+        XCTAssertEqual(scrollView.contentOffset.x, 0, accuracy: 1, "Reused avatar strip kept stale contentOffset.x")
+
+        // RTL overflowing strip must start scrolled to the trailing (right) edge where index 0 sits.
+        let rtlView = UserListUIView()
+        rtlView.semanticContentAttribute = .forceRightToLeft
+        rtlView.configure(data: makeUserList(message: message, users: manyUsers, post: nil, itemKey: "ul-rtl"))
+        let rtlHeight = try XCTUnwrap(rtlView.timelineHeight(for: 300))
+        rtlView.frame = CGRect(x: 0, y: 0, width: 300, height: rtlHeight)
+        rtlView.layoutIfNeeded()
+        let rtlScroll = try XCTUnwrap(descendants(of: rtlView).compactMap { $0 as? UIScrollView }.first)
+        XCTAssertGreaterThan(rtlScroll.contentSize.width, 300)
+        XCTAssertEqual(rtlScroll.contentOffset.x, rtlScroll.contentSize.width - 300, accuracy: 1, "RTL overflowing strip should start at actor 0 on the right")
+    }
+
+    func testUserListUIViewThreeUsersUsesSingularOtherGrammar() throws {
+        let englishBundlePath = try XCTUnwrap(Bundle.main.path(forResource: "en", ofType: "lproj"))
+        let englishBundle = try XCTUnwrap(Bundle(path: englishBundlePath))
+        let singularFormat = englishBundle.localizedString(
+            forKey: "notification_actor_summary_one_other",
+            value: nil,
+            table: nil
+        )
+        let pluralFormat = englishBundle.localizedString(
+            forKey: "notification_actor_summary_others",
+            value: nil,
+            table: nil
+        )
+        let singularRendered = String(format: singularFormat, "Alice, Bob")
+        let pluralRendered = String(format: pluralFormat, "Alice, Bob", Int64(2))
+
+        XCTAssertEqual(singularRendered, "Alice, Bob and 1 other")
+        XCTAssertEqual(pluralRendered, "Alice, Bob and 2 others")
+
+        let users = ["Alice", "Bob", "Carol"].enumerated().map { idx, name in
+            makeProfile(id: "g\(idx)", name: name, handle: name.lowercased())
+        }
+        let view = UserListUIView()
+        view.configure(data: makeUserList(message: makeMessage(icon: .like, messageId: .like, user: nil), users: users, post: nil))
+        let summary = try XCTUnwrap(view.actorSummaryTextForTesting)
+        XCTAssertFalse(summary.contains("1 others"), "Unexpected ungrammatical plural in: \(summary)")
+        XCTAssertTrue(summary.contains("1"))
+    }
+
+    func testEmptyStateCellExpandsBeyond240AtAccessibilityDynamicType() async throws {
+        let controller = UITimelineCollectionViewController(detailStatusKey: nil)
+        controller.emptyState = TimelineEmptyState(
+            systemImage: "bell.slash",
+            title: "No Notification Accounts",
+            subtitle: "Sign in to an account that supports notifications to see activity here."
+        )
+        controller.appearance = TimelineUIKitAppearance(
+            timeline: TimelineAppearance.companion.Default,
+            preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge
+        )
+        controller.loadViewIfNeeded()
+        controller.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        controller.view.frame = CGRect(x: 0, y: 0, width: 320, height: 800)
+        let collection = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TimelineCollectionView }.first)
+        collection.contentInsetAdjustmentBehavior = .never
+
+        var empty = TimelineContent()
+        empty.state = .empty
+        empty.key = "notifications::empty-a11y"
+        controller.submit(empty, columns: 1)
+        await settle(controller: controller, collection: collection)
+
+        let emptyCell = try XCTUnwrap(collection.visibleCells.first)
+        XCTAssertGreaterThan(emptyCell.frame.height, 240, "Empty state cell must expand beyond fixed 240pt at Accessibility Dynamic Type")
+    }
+
+    func testUserListUIViewAvatarStripProvides44ptVerticalHitTarget() throws {
+        let users = ["Alice", "Bob", "Carol", "Dave"].enumerated().map { idx, name in
+            makeProfile(id: "h\(idx)", name: name, handle: name.lowercased())
+        }
+        let view = UserListUIView()
+        view.configure(data: makeUserList(message: makeMessage(icon: .like, messageId: .like, user: nil), users: users, post: nil))
+        let height = try XCTUnwrap(view.timelineHeight(for: 350))
+        view.frame = CGRect(x: 0, y: 0, width: 350, height: height)
+        view.layoutIfNeeded()
+
+        let buttons = descendants(of: view).compactMap { $0 as? UIControl }.filter { !$0.isHidden }
+        XCTAssertEqual(buttons.count, 4)
+        for button in buttons {
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44, "Avatar button vertical hit target must be >= 44pt")
+        }
+    }
+
+    func testContentSwitchResetToTopPreservesActiveRefreshOnNewContent() async throws {
+        let controller = UITimelineCollectionViewController(detailStatusKey: nil)
+        controller.retainsScrollPositionOnContentSwitch = false
+        controller.loadViewIfNeeded()
+        controller.view.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        let collection = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? TimelineCollectionView }.first)
+        collection.contentInsetAdjustmentBehavior = .never
+
+        var first = TimelineContent()
+        first.state = .loaded
+        first.key = "notifications::a::all"
+        first.items = (0..<25).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        controller.submit(first, columns: 1)
+        await settle(controller: controller, collection: collection)
+
+        collection.setContentOffset(CGPoint(x: 0, y: 300), animated: false)
+        collection.layoutIfNeeded()
+        XCTAssertGreaterThanOrEqual(controller.effectiveContentOffsetY, 120)
+
+        var refreshingSecond = TimelineContent()
+        refreshingSecond.state = .loaded
+        refreshingSecond.isRefreshing = true
+        refreshingSecond.key = "notifications::b::all"
+        refreshingSecond.items = (200..<225).map { .post(makeTimelineTestRow($0, mediaCount: 0, textRepeatCount: 2)) }
+        controller.submit(refreshingSecond, columns: 1)
+        await settle(controller: controller, collection: collection)
+
+        XCTAssertLessThanOrEqual(controller.effectiveContentOffsetY, 1)
+        XCTAssertTrue(collection.isPresentingRefresh, "Resetting to top on content switch must not cancel the new content's active refresh indicator")
+    }
+
+    func testUserListUIViewSingleUserRespectsAvatarShapeAndClearsOnPoolRemoval() throws {
+        let user = makeProfile(id: "s1", name: "Alice", handle: "alice")
+        let base = TimelineAppearance.companion.Default
+        let squareTimeline = TimelineAppearance(
+            avatarShape: .square,
+            showMedia: base.showMedia,
+            showSensitiveContent: base.showSensitiveContent,
+            expandContentWarning: base.expandContentWarning,
+            expandMediaSize: base.expandMediaSize,
+            limitSingleMediaHeight: base.limitSingleMediaHeight,
+            mediaLayout: base.mediaLayout,
+            limitMediaGridToNine: base.limitMediaGridToNine,
+            videoAutoplay: base.videoAutoplay,
+            showLinkPreview: base.showLinkPreview,
+            compatLinkPreview: base.compatLinkPreview,
+            showEmojiReactions: base.showEmojiReactions,
+            showNumbers: base.showNumbers,
+            postActionStyle: base.postActionStyle,
+            postActionLayout: base.postActionLayout,
+            postActionFixedWidth: base.postActionFixedWidth,
+            fullWidthPost: base.fullWidthPost,
+            absoluteTimestamp: base.absoluteTimestamp,
+            showPlatformLogo: base.showPlatformLogo,
+            timelineDisplayMode: base.timelineDisplayMode,
+            galleryContentDisplay: base.galleryContentDisplay,
+            aiConfig: base.aiConfig,
+            lineLimit: base.lineLimit,
+            showTranslateButton: base.showTranslateButton
+        )
+
+        let view = UserListUIView()
+        view.appearance = StatusUIKitAppearance(timeline: squareTimeline)
+        view.configure(data: makeUserList(message: makeMessage(icon: .like, messageId: .like, user: user), users: [user], post: nil))
+
+        let compat = try XCTUnwrap(descendants(of: view).compactMap { $0 as? UserCompatUIView }.first)
+        XCTAssertEqual(compat.avatar.avatarShape, .square, "Single-user UserList row must honor appearance.avatarShape")
+        XCTAssertNotNil(compat.onTapped)
+
+        view.prepareForPoolRemoval()
+        XCTAssertNil(compat.onTapped, "prepareForPoolRemoval must clear singleUserView.onTapped to avoid retaining old profile")
     }
 
     private func findNavigationController(from root: UIViewController) -> UINavigationController? {
@@ -394,16 +695,17 @@ final class NotificationUIKitTests: XCTestCase {
     private func makeUserList(
         message: UiTimelineV2.Message?,
         users: [UiProfile],
-        post: UiTimelineV2.Post?
+        post: UiTimelineV2.Post?,
+        itemKey: String = "userlist-item-1"
     ) -> UiTimelineV2.UserList {
         UiTimelineV2.UserList(
             message: message,
             users: users,
             createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi(),
-            statusKey: MicroBlogKey(id: "userlist-1", host: "example.social"),
+            statusKey: MicroBlogKey(id: itemKey, host: "example.social"),
             post: post,
             accountType: AccountType.Guest.shared,
-            itemKey: "userlist-item-1"
+            itemKey: itemKey
         )
     }
 

@@ -229938,6 +229938,13 @@
       "zh-Hant": { "stringUnit": { "state": "translated", "value": "通知 · 其他帳號 %lld 則未讀" } }
     }
   },
+  "notification_actor_summary_one_other": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ and 1 other" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } }
+    }
+  },
   "notification_actor_summary_others": {
     "localizations": {
       "en": { "stringUnit": { "state": "translated", "value": "%@ and %lld others" } },
