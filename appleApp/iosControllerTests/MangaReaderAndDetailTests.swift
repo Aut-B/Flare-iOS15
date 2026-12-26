@@ -4860,6 +4860,95 @@ final class MangaReaderAndDetailTests: XCTestCase {
         )
     }
 
+    func testProxyMediaImagesSeparatesHeaderCacheByFullURLAndGuardsInvalidationGeneration() async throws {
+        let baseSnapshot = try await ProxyNetwork.shared.snapshot(ref: ProxyRef.Global.shared)
+        var routeFetchCount = 0
+        var headerFetchURLs: [String] = []
+        var suspendNextHeaderFetch = false
+        var suspendedHeaderContinuation: CheckedContinuation<[String: String], Never>?
+
+        let proxyImages = ProxyMediaImages(
+            observeChanges: false,
+            fetchRoute: { _ in
+                routeFetchCount += 1
+                return baseSnapshot
+            },
+            fetchAccountHeaders: { url, _ in
+                headerFetchURLs.append(url)
+                if suspendNextHeaderFetch {
+                    suspendNextHeaderFetch = false
+                    return await withCheckedContinuation { continuation in
+                        suspendedHeaderContinuation = continuation
+                    }
+                }
+                if url.contains("/2/mss/msget") {
+                    return ["Authorization": "Bearer dm-secret"]
+                }
+                return [:]
+            }
+        )
+
+        let dmMedia = UiMediaImage(
+            url: "https://attachment.api.weibo.com/2/mss/msget?fid=1",
+            proxy: ProxyRef.Global.shared
+        )
+        let otherSameHostMedia = UiMediaImage(
+            url: "https://attachment.api.weibo.com/public/banner.jpg",
+            proxy: ProxyRef.Global.shared
+        )
+        let dmURL = try XCTUnwrap(URL(string: dmMedia.url))
+        let otherURL = try XCTUnwrap(URL(string: otherSameHostMedia.url))
+
+        // Distinct paths on the same host share the cached route but never share account headers.
+        let preparedDM = try await proxyImages.prepare(dmMedia)
+        let preparedOther = try await proxyImages.prepare(otherSameHostMedia)
+        XCTAssertEqual(routeFetchCount, 1)
+        XCTAssertEqual(headerFetchURLs, [dmMedia.url, otherSameHostMedia.url])
+        XCTAssertEqual(
+            preparedDM.requestModifier.modified(for: URLRequest(url: dmURL))?.value(forHTTPHeaderField: "Authorization"),
+            "Bearer dm-secret"
+        )
+        XCTAssertNil(
+            preparedOther.requestModifier.modified(for: URLRequest(url: otherURL))?.value(forHTTPHeaderField: "Authorization")
+        )
+
+        // Repeating the exact same URL hits both route and account header caches.
+        _ = try await proxyImages.prepare(dmMedia)
+        XCTAssertEqual(routeFetchCount, 1)
+        XCTAssertEqual(headerFetchURLs.count, 2)
+
+        // Explicit invalidation increments generation and forces fresh route + header fetches.
+        proxyImages.invalidatePreparationCache()
+        XCTAssertEqual(proxyImages.routeCacheCount, 0)
+        XCTAssertEqual(proxyImages.accountHeadersCacheCount, 0)
+        _ = try await proxyImages.prepare(dmMedia)
+        XCTAssertEqual(routeFetchCount, 2)
+        XCTAssertEqual(headerFetchURLs.count, 3)
+
+        // In-flight prepare crossing invalidatePreparationCache() must not repopulate the new generation.
+        let staleTarget = UiMediaImage(
+            url: "https://attachment.api.weibo.com/2/mss/msget?fid=stale",
+            proxy: ProxyRef.Global.shared
+        )
+        suspendNextHeaderFetch = true
+        let staleTask = Task { try await proxyImages.prepare(staleTarget) }
+        try await eventuallyCondition { suspendedHeaderContinuation != nil }
+        proxyImages.invalidatePreparationCache()
+        suspendedHeaderContinuation?.resume(returning: ["Authorization": "Bearer stale"])
+        _ = try await staleTask.value
+        XCTAssertEqual(proxyImages.accountHeadersCacheCount, 0)
+
+        // Account headers cache stays bounded at <= 256 entries.
+        for index in 0..<270 {
+            let item = UiMediaImage(
+                url: "https://attachment.api.weibo.com/public/\(index).jpg",
+                proxy: ProxyRef.Global.shared
+            )
+            _ = try await proxyImages.prepare(item)
+        }
+        XCTAssertLessThanOrEqual(proxyImages.accountHeadersCacheCount, 256)
+    }
+
     private func eventuallyCondition(
         timeout: TimeInterval = 15,
         _ condition: @MainActor () -> Bool,

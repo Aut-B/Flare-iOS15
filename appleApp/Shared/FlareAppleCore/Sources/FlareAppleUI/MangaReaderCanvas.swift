@@ -3109,17 +3109,7 @@ private struct ReaderPageCell: View {
         if AppleMediaFileExtension.isGIF(url: parsedURL) {
             return nil
         }
-        if let cached = KingfisherManager.shared.cache.retrieveImageInMemoryCache(forKey: displayed.cacheKey) {
-            return cached
-        }
-        if !displayed.isRemote,
-           let url = parsedURL,
-           ImageTranslationExportFile.isOwned(url),
-           let data = try? Data(contentsOf: url),
-           let image = KFCrossPlatformImage(data: data) {
-            return image
-        }
-        return nil
+        return KingfisherManager.shared.cache.retrieveImageInMemoryCache(forKey: displayed.cacheKey)
     }
 
     @ViewBuilder
