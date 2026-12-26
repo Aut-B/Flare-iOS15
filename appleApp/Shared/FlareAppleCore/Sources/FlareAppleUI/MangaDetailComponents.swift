@@ -1242,6 +1242,8 @@ public struct MangaReaderScrubberView: View {
     public let pageCount: Int
     public let currentPageIndex: Int
     public let isRtl: Bool
+    public let compactSpacing: Bool
+    public let onScrubbingChanged: ((Bool, Int) -> Void)?
     public let onPageSelected: (Int) -> Void
 
     @State private var dragValue: Double = 0
@@ -1251,11 +1253,15 @@ public struct MangaReaderScrubberView: View {
         pageCount: Int,
         currentPageIndex: Int,
         isRtl: Bool,
+        compactSpacing: Bool = false,
+        onScrubbingChanged: ((Bool, Int) -> Void)? = nil,
         onPageSelected: @escaping (Int) -> Void
     ) {
         self.pageCount = pageCount
         self.currentPageIndex = currentPageIndex
         self.isRtl = isRtl
+        self.compactSpacing = compactSpacing
+        self.onScrubbingChanged = onScrubbingChanged
         self.onPageSelected = onPageSelected
     }
 
@@ -1269,9 +1275,9 @@ public struct MangaReaderScrubberView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: compactSpacing ? 6 : 10) {
             Text(verbatim: "\(displayedPage + 1)")
-                .font(.caption.monospacedDigit())
+                .font(compactSpacing ? .caption2.monospacedDigit() : .caption.monospacedDigit())
                 .foregroundStyle(.white)
                 .background {
                     GeometryReader { proxy in
@@ -1292,6 +1298,9 @@ public struct MangaReaderScrubberView: View {
                         set: { newValue in
                             let clampedPage = min(max(Int(newValue.rounded()), 0), maxPage)
                             dragValue = Double(clampedPage)
+                            if isDragging {
+                                onScrubbingChanged?(true, clampedPage)
+                            }
                             if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
                             }
@@ -1301,11 +1310,14 @@ public struct MangaReaderScrubberView: View {
                     step: 1,
                     onEditingChanged: { editing in
                         if editing {
-                            dragValue = Double(min(max(currentPageIndex, 0), maxPage))
+                            let clampedPage = min(max(currentPageIndex, 0), maxPage)
+                            dragValue = Double(clampedPage)
                             isDragging = true
+                            onScrubbingChanged?(true, clampedPage)
                         } else {
                             let clampedPage = min(max(Int(dragValue.rounded()), 0), maxPage)
                             isDragging = false
+                            onScrubbingChanged?(false, clampedPage)
                             if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
                             }
@@ -1336,7 +1348,7 @@ public struct MangaReaderScrubberView: View {
             }
 
             Text(verbatim: "\(pageCount)")
-                .font(.caption.monospacedDigit())
+                .font(compactSpacing ? .caption2.monospacedDigit() : .caption.monospacedDigit())
                 .foregroundStyle(.white)
                 .background {
                     GeometryReader { proxy in

@@ -3727,6 +3727,290 @@ final class MangaReaderAndDetailTests: XCTestCase {
         )
     }
 
+    func testIOSMangaReaderSettingsSheetVisualDirectionsAdaptiveHeightAndWideToggles() async throws {
+        let pages = makeSamplePages(count: 4)
+        let spreadSlots: [any ReaderSlot] = [
+            ReaderSlotDouble(leftPageIndex: 1, rightPageIndex: 0, primaryPageIndex: 0),
+            ReaderSlotDouble(leftPageIndex: 3, rightPageIndex: 2, primaryPageIndex: 2),
+        ]
+        let narrowState = FakeMangaReaderState(direction: .rtl, pages: pages, slots: spreadSlots)
+        let widePagedState = FakeMangaReaderState(direction: .rtl, pages: pages, slots: spreadSlots)
+        widePagedState.setDoublePageSpread(enabled: true)
+        let wideWebtoonState = FakeMangaReaderState(direction: .webtoon, pages: pages, slots: spreadSlots)
+
+        XCTAssertEqual(IOSMangaReaderSettingsSheet.clampedDetentHeight(measured: 0, isWideViewport: false), 230)
+        XCTAssertEqual(IOSMangaReaderSettingsSheet.clampedDetentHeight(measured: 0, isWideViewport: true), 340)
+        XCTAssertEqual(IOSMangaReaderSettingsSheet.clampedDetentHeight(measured: 50, isWideViewport: false), 200)
+        XCTAssertEqual(IOSMangaReaderSettingsSheet.clampedDetentHeight(measured: 900, isWideViewport: true), 480)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        // 1. Narrow viewport: 0 UISwitches and compact detent height (< 280)
+        var narrowMeasuredHeight: CGFloat = 0
+        let narrowHost = UIHostingController(
+            rootView: IOSMangaReaderSettingsSheet(
+                state: narrowState,
+                isWideViewport: false,
+                showsCloseButton: true,
+                onDismiss: {},
+                onMeasuredHeightChange: { narrowMeasuredHeight = $0 }
+            )
+        )
+        window.rootViewController = narrowHost
+        window.makeKeyAndVisible()
+        try await eventually(window: window) { narrowMeasuredHeight > 0 }
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertEqual(
+            countSubviews(ofType: UISwitch.self, in: narrowHost.view),
+            0,
+            "Narrow viewport must hide wide-screen spread/webtoon toggles"
+        )
+        let narrowDetentHeight = IOSMangaReaderSettingsSheet.clampedDetentHeight(
+            measured: narrowMeasuredHeight,
+            isWideViewport: false
+        )
+        XCTAssertLessThan(
+            narrowDetentHeight,
+            280,
+            "Expected compact detent height (< 280) on narrow viewport, got \(narrowDetentHeight)"
+        )
+
+        // 2. Wide paged viewport with doublePageSpread == true: 2 UISwitches and taller than narrow
+        var widePagedMeasuredHeight: CGFloat = 0
+        let widePagedHost = UIHostingController(
+            rootView: IOSMangaReaderSettingsSheet(
+                state: widePagedState,
+                isWideViewport: true,
+                showsCloseButton: true,
+                onDismiss: {},
+                onMeasuredHeightChange: { widePagedMeasuredHeight = $0 }
+            )
+        )
+        window.rootViewController = widePagedHost
+        try await eventually(window: window) {
+            widePagedMeasuredHeight > 0 &&
+                self.countSubviews(ofType: UISwitch.self, in: widePagedHost.view) == 2
+        }
+        let widePagedDetentHeight = IOSMangaReaderSettingsSheet.clampedDetentHeight(
+            measured: widePagedMeasuredHeight,
+            isWideViewport: true
+        )
+        XCTAssertGreaterThan(
+            widePagedDetentHeight,
+            narrowDetentHeight,
+            "Wide paged settings (\(widePagedDetentHeight)) must be taller than narrow settings (\(narrowDetentHeight))"
+        )
+
+        // 3. Wide webtoon viewport: 1 UISwitch
+        let wideWebtoonHost = UIHostingController(
+            rootView: IOSMangaReaderSettingsSheet(
+                state: wideWebtoonState,
+                isWideViewport: true,
+                showsCloseButton: false,
+                onDismiss: {}
+            )
+        )
+        window.rootViewController = wideWebtoonHost
+        try await eventually(window: window) {
+            self.countSubviews(ofType: UISwitch.self, in: wideWebtoonHost.view) == 1
+        }
+
+        // 4. Localized labels for rtl, ltr, and webtoon appear in rendered PDF text
+        let renderedPDF = try renderPDFText(
+            IOSMangaReaderSettingsSheet(
+                state: widePagedState,
+                isWideViewport: true,
+                showsCloseButton: true,
+                onDismiss: {}
+            ).settingsContent,
+            width: 390,
+            height: 400
+        )
+        XCTAssertTrue(renderedPDF.contains(MangaReadingDirection.rtl.localizedLabel), renderedPDF)
+        XCTAssertTrue(renderedPDF.contains(MangaReadingDirection.ltr.localizedLabel), renderedPDF)
+        XCTAssertTrue(renderedPDF.contains(MangaReadingDirection.webtoon.localizedLabel), renderedPDF)
+
+        // 5. Verify backward-compatible compactSpacing & onScrubbingChanged parameters on MangaReaderScrubberView
+        let scrubberHost = UIHostingController(
+            rootView: MangaReaderScrubberView(
+                pageCount: 10,
+                currentPageIndex: 2,
+                isRtl: false,
+                compactSpacing: true,
+                onScrubbingChanged: { _, _ in },
+                onPageSelected: { _ in }
+            )
+        )
+        window.rootViewController = scrubberHost
+        window.layoutIfNeeded()
+    }
+
+    func testIOSMangaReaderChapterListSheetInsetGroupedRowsGroupMenuSortAndLockedAlert() async throws {
+        let ch0Read = UiMangaChapter(id: "ch-0", title: "Chapter 0: Prologue", subtitle: "12p", uploadedAt: nil, locked: false, url: nil)
+        let ch1Current = UiMangaChapter(id: "ch-1", title: "Chapter 1: Start", subtitle: "20p", uploadedAt: nil, locked: false, url: nil)
+        let ch2Resume = UiMangaChapter(id: "ch-2", title: "Chapter 2: Resume", subtitle: "24p", uploadedAt: nil, locked: false, url: nil)
+        let ch3Locked = UiMangaChapter(id: "ch-3", title: "Chapter 3: VIP", subtitle: "28p", uploadedAt: nil, locked: true, url: "https://manga.example/ch/3")
+
+        let pages = makeSamplePages(count: 4)
+        let slots: [any ReaderSlot] = (0..<4).map { ReaderSlotSingle(pageIndex: Int32($0)) }
+        let fakeState = FakeMangaReaderState(direction: .rtl, pages: pages, slots: slots)
+        fakeState.activeChapterId = "ch-1"
+        fakeState.chapterGroups = [
+            UiMangaChapterGroup(id: "main", title: UiTextRaw(string: "Main Story"), chapters: [ch0Read, ch1Current, ch2Resume, ch3Locked]),
+            UiMangaChapterGroup(id: "extras", title: UiTextRaw(string: "Extras"), chapters: [ch0Read]),
+        ]
+        fakeState.selectedChapterGroupId = "main"
+        fakeState.chapterSortDescending = true
+        fakeState.chapterItems = [
+            ReaderChapterItem(chapter: ch3Locked, isCurrent: false, isRead: false, lastPageIndex: 0),
+            ReaderChapterItem(chapter: ch2Resume, isCurrent: false, isRead: false, lastPageIndex: 5),
+            ReaderChapterItem(chapter: ch1Current, isCurrent: true, isRead: false, lastPageIndex: 0),
+            ReaderChapterItem(chapter: ch0Read, isCurrent: false, isRead: true, lastPageIndex: 11),
+        ]
+
+        let controller = MangaReaderInteractionController()
+        let hostModel = ReaderTestHostModel(state: fakeState, controller: controller)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 600)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        var chapterRowFrames: [String: CGRect] = [:]
+        @MainActor
+        struct IOSChapterListTestHost: View {
+            @Bindable var model: ReaderTestHostModel
+            let onFrames: ([String: CGRect]) -> Void
+
+            var body: some View {
+                IOSMangaReaderChapterListSheet(
+                    state: model.snapshot,
+                    showsCloseButton: true,
+                    onDismiss: {}
+                )
+                .onPreferenceChange(MangaChapterFramesPreferenceKey.self, perform: onFrames)
+            }
+        }
+
+        let hostController = UIHostingController(
+            rootView: IOSChapterListTestHost(model: hostModel) { chapterRowFrames = $0 }
+        )
+        window.rootViewController = hostController
+        window.makeKeyAndVisible()
+
+        try await eventually(window: window) {
+            chapterRowFrames["ch-1"] != nil &&
+                chapterRowFrames["ch-2"] != nil &&
+                chapterRowFrames["ch-3"] != nil &&
+                chapterRowFrames["ch-0"] != nil
+        }
+
+        // 1. Descending order places ch-3 above ch-1
+        XCTAssertLessThan(
+            try XCTUnwrap(chapterRowFrames["ch-3"]).minY,
+            try XCTUnwrap(chapterRowFrames["ch-1"]).minY,
+            "Descending chapter list should place ch-3 above ch-1"
+        )
+
+        // 2. Group switcher uses a Menu-backed UIButton (showsMenuAsPrimaryAction == true) when chapterGroups.count > 1
+        let menuButtons = visibleSubviews(ofType: UIButton.self, in: hostController.view).filter {
+            $0.showsMenuAsPrimaryAction
+        }
+        XCTAssertFalse(
+            menuButtons.isEmpty,
+            "Expected a Menu-backed UIButton (showsMenuAsPrimaryAction == true) for chapter groups switcher"
+        )
+
+        // 3. Sort toggle flips order so ch-1 sits above ch-3
+        XCTAssertTrue(fakeState.chapterSortDescending)
+        IOSMangaReaderChapterListSheet.handleToggleSort(state: hostModel.snapshot)
+        XCTAssertFalse(fakeState.chapterSortDescending)
+        XCTAssertEqual(fakeState.toggleChapterSortCount, 1)
+
+        try await eventually(window: window) {
+            guard let ch1Rect = chapterRowFrames["ch-1"],
+                  let ch3Rect = chapterRowFrames["ch-3"] else { return false }
+            return ch1Rect.minY < ch3Rect.minY
+        }
+
+        // 4. Resume page label renders "Page 6" for unread partially-read chapter, omits "Page 1" and "Page 12"
+        let chapterListPDF = try renderPDFText(
+            VStack(spacing: 0) {
+                IOSMangaReaderChapterListSheet(
+                    state: hostModel.snapshot,
+                    showsCloseButton: true,
+                    onDismiss: {}
+                ).chapterRows
+            },
+            width: 390,
+            height: 520
+        )
+        let expectedResumeLabel = FlareAppleUILocalization.string(
+            "manga_reader_page_number",
+            fallback: "Page %lld",
+            arguments: [Int64(6)]
+        )
+        let unexpectedZeroPageLabel = FlareAppleUILocalization.string(
+            "manga_reader_page_number",
+            fallback: "Page %lld",
+            arguments: [Int64(1)]
+        )
+        let unexpectedReadPageLabel = FlareAppleUILocalization.string(
+            "manga_reader_page_number",
+            fallback: "Page %lld",
+            arguments: [Int64(12)]
+        )
+        let normalizedChapterPDF = chapterListPDF
+            .replacingOccurrences(of: "\u{2EDA}", with: "\u{9875}")
+            .replacingOccurrences(of: "\u{2FB4}", with: "\u{9801}")
+            .precomposedStringWithCompatibilityMapping
+        XCTAssertTrue(
+            normalizedChapterPDF.contains(expectedResumeLabel.precomposedStringWithCompatibilityMapping),
+            chapterListPDF
+        )
+        XCTAssertFalse(
+            normalizedChapterPDF.contains(unexpectedZeroPageLabel.precomposedStringWithCompatibilityMapping),
+            chapterListPDF
+        )
+        XCTAssertFalse(
+            normalizedChapterPDF.contains(unexpectedReadPageLabel.precomposedStringWithCompatibilityMapping),
+            chapterListPDF
+        )
+
+        // 5. handleChapterTap returns locked chapter without dismissing; unlocked selects + dismisses
+        var dismissed = false
+        let lockedPrompt = IOSMangaReaderChapterListSheet.handleChapterTap(
+            ReaderChapterItem(chapter: ch3Locked, isCurrent: false, isRead: false, lastPageIndex: 0),
+            state: hostModel.snapshot,
+            onDismiss: { dismissed = true }
+        )
+        XCTAssertEqual(lockedPrompt?.id, "ch-3")
+        XCTAssertNil(fakeState.selectedChapterId)
+        XCTAssertFalse(dismissed)
+
+        let unlockedPrompt = IOSMangaReaderChapterListSheet.handleChapterTap(
+            ReaderChapterItem(chapter: ch2Resume, isCurrent: false, isRead: false, lastPageIndex: 5),
+            state: hostModel.snapshot,
+            onDismiss: { dismissed = true }
+        )
+        XCTAssertNil(unlockedPrompt)
+        XCTAssertEqual(fakeState.selectedChapterId, "ch-2")
+        XCTAssertTrue(dismissed)
+    }
+
     func testIOSReaderBottomScrubberCapsuleAndWideViewportBounds() async throws {
         let pages = makeSamplePages(count: 20)
         let slots: [any ReaderSlot] = pages.indices.map { ReaderSlotSingle(pageIndex: Int32($0)) }
