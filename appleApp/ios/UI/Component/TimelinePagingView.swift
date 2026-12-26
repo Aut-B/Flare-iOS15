@@ -18,6 +18,7 @@ struct UITimelinePagingView: View {
     let contentKey: AnyHashable?
     let retainsScrollPositionOnContentSwitch: Bool
     let emptyState: TimelineEmptyState
+    let usesSemanticMessageIconTint: Bool
     let onIsAtTopChanged: (Bool) -> Void
 
     init(
@@ -32,6 +33,7 @@ struct UITimelinePagingView: View {
         contentKey: AnyHashable? = nil,
         retainsScrollPositionOnContentSwitch: Bool = true,
         emptyState: TimelineEmptyState = .default,
+        usesSemanticMessageIconTint: Bool = false,
         onIsAtTopChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         self.data = data
@@ -45,6 +47,7 @@ struct UITimelinePagingView: View {
         self.contentKey = contentKey
         self.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
         self.emptyState = emptyState
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
         self.onIsAtTopChanged = onIsAtTopChanged
     }
 
@@ -69,6 +72,7 @@ struct UITimelinePagingView: View {
                     contentKey: contentKey,
                     retainsScrollPositionOnContentSwitch: retainsScrollPositionOnContentSwitch,
                     emptyState: emptyState,
+                    usesSemanticMessageIconTint: usesSemanticMessageIconTint,
                     onIsAtTopChanged: onIsAtTopChanged
                 )
                 .id("\(accountID):\(key)")

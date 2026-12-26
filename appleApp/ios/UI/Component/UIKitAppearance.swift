@@ -31,6 +31,7 @@ struct StatusUIKitAppearance: Equatable {
     let mediaLayoutID: String
     let aiAgentEnabled: Bool
     let showOriginalWithTranslation: Bool
+    let usesSemanticMessageIconTint: Bool
     var singleMediaMaxHeight: CGFloat?
 
     init(
@@ -39,7 +40,8 @@ struct StatusUIKitAppearance: Equatable {
         baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
         postLineSpacing: PostLineSpacing = .standard,
-        showOriginalWithTranslation: Bool = false
+        showOriginalWithTranslation: Bool = false,
+        usesSemanticMessageIconTint: Bool = false
     ) {
         self.preferredContentSizeCategory = preferredContentSizeCategory
             .map(FlareDynamicType.normalized)
@@ -70,6 +72,7 @@ struct StatusUIKitAppearance: Equatable {
         mediaLayoutID = timeline.mediaLayout.name
         aiAgentEnabled = timeline.aiConfig.agent
         self.showOriginalWithTranslation = showOriginalWithTranslation
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -95,7 +98,8 @@ struct StatusUIKitAppearance: Equatable {
             lhs.limitMediaGridToNine == rhs.limitMediaGridToNine &&
             lhs.mediaLayoutID == rhs.mediaLayoutID &&
             lhs.aiAgentEnabled == rhs.aiAgentEnabled &&
-            lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation
+            lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation &&
+            lhs.usesSemanticMessageIconTint == rhs.usesSemanticMessageIconTint
     }
 }
 
@@ -130,7 +134,8 @@ struct TimelineUIKitAppearance: Equatable {
         baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
         postLineSpacing: PostLineSpacing = .standard,
-        showOriginalWithTranslation: Bool = false
+        showOriginalWithTranslation: Bool = false,
+        usesSemanticMessageIconTint: Bool = false
     ) {
         status = StatusUIKitAppearance(
             timeline: timeline,
@@ -138,7 +143,8 @@ struct TimelineUIKitAppearance: Equatable {
             baseContentSizeCategory: baseContentSizeCategory,
             fontSizeDiff: fontSizeDiff,
             postLineSpacing: postLineSpacing,
-            showOriginalWithTranslation: showOriginalWithTranslation
+            showOriginalWithTranslation: showOriginalWithTranslation,
+            usesSemanticMessageIconTint: usesSemanticMessageIconTint
         )
         timelineDisplayMode = timeline.timelineDisplayMode
         timelineDisplayModeID = timeline.timelineDisplayMode.name

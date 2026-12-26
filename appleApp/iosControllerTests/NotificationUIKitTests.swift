@@ -1,5 +1,6 @@
 import XCTest
 import UIKit
+import FlareAppleUI
 import KotlinSharedUI
 @testable import Flare
 
@@ -115,6 +116,84 @@ final class NotificationUIKitTests: XCTestCase {
 
         let updatedUnavailable = try XCTUnwrap(descendants(of: collection).compactMap { $0 as? UIContentUnavailableView }.first)
         XCTAssertEqual((updatedUnavailable.configuration as? UIContentUnavailableConfiguration)?.text, "No Likes Yet")
+    }
+
+    func testNotificationSemanticIconTintMappingCoversActionIconsAndNeutralFallback() {
+        XCTAssertEqual(UiIcon.like.notificationSemanticTintColor, .systemPink)
+        XCTAssertEqual(UiIcon.heart.notificationSemanticTintColor, .systemPink)
+        XCTAssertEqual(UiIcon.favourite.notificationSemanticTintColor, .systemOrange)
+        XCTAssertEqual(UiIcon.retweet.notificationSemanticTintColor, .systemGreen)
+        XCTAssertEqual(UiIcon.reply.notificationSemanticTintColor, .systemBlue)
+        XCTAssertEqual(UiIcon.comment.notificationSemanticTintColor, .systemBlue)
+        XCTAssertEqual(UiIcon.mention.notificationSemanticTintColor, .systemBlue)
+        XCTAssertEqual(UiIcon.chatMessage.notificationSemanticTintColor, .systemBlue)
+        XCTAssertEqual(UiIcon.follow.notificationSemanticTintColor, .systemIndigo)
+        XCTAssertEqual(UiIcon.quote.notificationSemanticTintColor, .systemTeal)
+        XCTAssertEqual(UiIcon.poll.notificationSemanticTintColor, .systemPurple)
+        XCTAssertNil(UiIcon.pin.notificationSemanticTintColor)
+        XCTAssertNil(UiIcon.notification.notificationSemanticTintColor)
+    }
+
+    func testStatusTopMessageAppliesSemanticTintOnlyWhenEnabled() {
+        let likeMessage = makeMessage(icon: .like, messageId: .like)
+        let pinMessage = makeMessage(icon: .pin, messageId: .pinned)
+        let view = StatusTopMessageUIView()
+
+        view.configure(
+            message: likeMessage,
+            topMessageOnly: false,
+            postTextContentSizeCategory: .medium,
+            isAbovePost: true,
+            usesSemanticIconTint: false
+        )
+        XCTAssertEqual(view.iconTintColorForTesting, .flarePostSecondaryLabel)
+
+        view.configure(
+            message: likeMessage,
+            topMessageOnly: false,
+            postTextContentSizeCategory: .medium,
+            isAbovePost: true,
+            usesSemanticIconTint: true
+        )
+        XCTAssertEqual(view.iconTintColorForTesting, .systemPink)
+
+        view.configure(
+            message: pinMessage,
+            topMessageOnly: false,
+            postTextContentSizeCategory: .medium,
+            isAbovePost: true,
+            usesSemanticIconTint: true
+        )
+        XCTAssertEqual(view.iconTintColorForTesting, .flarePostSecondaryLabel)
+    }
+
+    func testStatusUIKitAppearanceEqualityIncludesSemanticTintFlag() {
+        let regular = StatusUIKitAppearance(
+            timeline: TimelineAppearance.companion.Default,
+            usesSemanticMessageIconTint: false
+        )
+        let notification = StatusUIKitAppearance(
+            timeline: TimelineAppearance.companion.Default,
+            usesSemanticMessageIconTint: true
+        )
+        XCTAssertNotEqual(regular, notification)
+    }
+
+    private func makeMessage(
+        icon: UiIcon,
+        messageId: UiTimelineV2.MessageTypeLocalizedMessageId
+    ) -> UiTimelineV2.Message {
+        let key = MicroBlogKey(id: "notif-1", host: "example.social")
+        return UiTimelineV2.Message(
+            user: nil,
+            statusKey: key,
+            icon: icon,
+            type: UiTimelineV2.MessageTypeLocalized(data: messageId, args: []),
+            createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi(),
+            clickEvent: ClickEventNoop.shared,
+            accountType: AccountType.Guest.shared,
+            itemKey: "msg-\(icon.name)"
+        )
     }
 
     private func settle(controller: UITimelineCollectionViewController, collection: UICollectionView) async {

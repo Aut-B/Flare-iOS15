@@ -28,6 +28,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
     let contentKey: AnyHashable?
     let retainsScrollPositionOnContentSwitch: Bool
     let emptyState: TimelineEmptyState
+    let usesSemanticMessageIconTint: Bool
     let onIsAtTopChanged: (Bool) -> Void
     let onUserSelected: ((UiProfile) -> Void)?
     @Environment(\.timelineAppearance) private var timelineAppearance
@@ -55,6 +56,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         contentKey: AnyHashable? = nil,
         retainsScrollPositionOnContentSwitch: Bool = true,
         emptyState: TimelineEmptyState = .default,
+        usesSemanticMessageIconTint: Bool = false,
         onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
         onUserSelected: ((UiProfile) -> Void)? = nil
     ) {
@@ -70,6 +72,7 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         self.contentKey = contentKey
         self.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
         self.emptyState = emptyState
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
         self.onIsAtTopChanged = onIsAtTopChanged
         self.onUserSelected = onUserSelected
     }
@@ -102,7 +105,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
             timeline: timelineAppearance,
             preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
             postLineSpacing: globalAppearance.postLineSpacing,
-            showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
+            showOriginalWithTranslation: translateConfig.showOriginalWithTranslation,
+            usesSemanticMessageIconTint: usesSemanticMessageIconTint
         )
         controller.aiTldrEnabled = aiConfig.tldr
         controller.openURL = { url in
