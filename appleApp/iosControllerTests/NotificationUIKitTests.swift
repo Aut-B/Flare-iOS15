@@ -179,13 +179,134 @@ final class NotificationUIKitTests: XCTestCase {
         XCTAssertNotEqual(regular, notification)
     }
 
+    func testUserListUIViewSingleUserRendersCompactBorderlessRow() throws {
+        let user = makeProfile(id: "u1", name: "Alice", handle: "alice")
+        let message = makeMessage(icon: .like, messageId: .like, user: user)
+        let userList = makeUserList(message: message, users: [user], post: nil)
+
+        let view = UserListUIView()
+        view.configure(data: userList)
+        view.prepareForFitting(width: 350)
+        let height = try XCTUnwrap(view.timelineHeight(for: 350))
+
+        XCTAssertTrue(height.isFinite)
+        XCTAssertGreaterThan(height, 0)
+        XCTAssertTrue(view.isShowingSingleUserRowForTesting)
+        XCTAssertEqual(view.activeAvatarCountForTesting, 0)
+        XCTAssertNil(view.actorSummaryTextForTesting)
+    }
+
+    func testUserListUIViewMultiUserShowsAvatarStripAndNonDuplicatingSummary() throws {
+        let users = ["Alice", "Bob", "Carol", "Dave"].enumerated().map { idx, name in
+            makeProfile(id: "u\(idx)", name: name, handle: name.lowercased())
+        }
+        let view = UserListUIView()
+
+        // Case A: Bluesky-style localized message without actor user -> shows compact actor summary.
+        let blueskyMessage = makeMessage(icon: .like, messageId: .like, user: nil)
+        view.configure(data: makeUserList(message: blueskyMessage, users: users, post: nil))
+        view.prepareForFitting(width: 350)
+        let blueskyHeight = try XCTUnwrap(view.timelineHeight(for: 350))
+        XCTAssertTrue(blueskyHeight.isFinite)
+        XCTAssertGreaterThan(blueskyHeight, 0)
+        XCTAssertFalse(view.isShowingSingleUserRowForTesting)
+        XCTAssertEqual(view.activeAvatarCountForTesting, 4)
+        let summary = try XCTUnwrap(view.actorSummaryTextForTesting)
+        XCTAssertTrue(summary.contains("Alice"))
+        XCTAssertTrue(summary.contains("Bob"))
+
+        // Case B: XQT-style raw message already containing actor sentence -> hides duplicate summary.
+        let rawMessage = makeRawMessage(icon: .like, content: "Alice and 3 others liked your post")
+        view.configure(data: makeUserList(message: rawMessage, users: users, post: nil))
+        view.prepareForFitting(width: 350)
+        XCTAssertEqual(view.activeAvatarCountForTesting, 4)
+        XCTAssertNil(view.actorSummaryTextForTesting)
+
+        // Case C: 20 users + embedded target post -> soft tertiarySystemFill continuous quote container + clean pool removal.
+        let manyUsers = (0..<20).map { makeProfile(id: "m\($0)", name: "User \($0)", handle: "user\($0)") }
+        let post = try XCTUnwrap((makeTimelineTestRow(42, mediaCount: 0, textRepeatCount: 1) as? UiTimelineV2.TimelinePostItem)?.post)
+        view.configure(data: makeUserList(message: blueskyMessage, users: manyUsers, post: post))
+        view.prepareForFitting(width: 350)
+        let fullHeight = try XCTUnwrap(view.timelineHeight(for: 350))
+        view.frame = CGRect(x: 0, y: 0, width: 350, height: fullHeight)
+        view.layoutIfNeeded()
+
+        XCTAssertTrue(fullHeight.isFinite)
+        XCTAssertGreaterThan(fullHeight, blueskyHeight)
+        XCTAssertEqual(view.activeAvatarCountForTesting, 20)
+        XCTAssertEqual(view.quoteContainerBackgroundColorForTesting, .tertiarySystemFill)
+        XCTAssertEqual(view.quoteContainerCornerCurveForTesting, .continuous)
+
+        view.prepareForPoolRemoval()
+        XCTAssertEqual(view.activeAvatarCountForTesting, 0)
+        XCTAssertNil(view.actorSummaryTextForTesting)
+    }
+
+    func testUserListUIViewEmptyUsersWithNoPostReturnsZeroHeightSafely() throws {
+        let message = makeMessage(icon: .like, messageId: .like, user: nil)
+        let view = UserListUIView()
+        view.configure(data: makeUserList(message: message, users: [], post: nil))
+        view.prepareForFitting(width: 350)
+        let height = try XCTUnwrap(view.timelineHeight(for: 350))
+        XCTAssertEqual(height, 0)
+    }
+
+    private func makeProfile(id: String, name: String, handle: String) -> UiProfile {
+        let style = RenderTextStyle(
+            link: nil, bold: false, italic: false, strikethrough: false, monospace: false,
+            code: false, underline: false, small: false, time: false, imageLink: nil
+        )
+        let rich = UiRichText(
+            renderRuns: [RenderContent.Text(runs: [RenderRun.Text(text: name, style: style)], block: RenderBlockStyle())],
+            isRtl: false, raw: name, innerText: name, imageUrls: []
+        )
+        return UiProfile(
+            key: MicroBlogKey(id: id, host: "example.social"),
+            handle: UiHandle(raw: handle, host: "example.social", displayOverride: nil),
+            avatar: nil as UiMediaImage?,
+            nameInternal: rich,
+            platformId: "bluesky",
+            platformIcon: IconType.Material(icon: .bluesky),
+            clickEvent: ClickEventNoop.shared,
+            banner: nil,
+            description: nil,
+            sourceLanguages: [],
+            translationDisplayState: .hidden,
+            matrices: UiProfile.Matrices(fansCount: 0, followsCount: 0, statusesCount: 0, platformFansCount: nil),
+            mark: [],
+            bottomContent: nil,
+            pluginId: nil,
+            clearedMarks: [],
+            url: nil,
+            descriptionTranslation: nil,
+            translationBar: nil
+        )
+    }
+
+    private func makeUserList(
+        message: UiTimelineV2.Message?,
+        users: [UiProfile],
+        post: UiTimelineV2.Post?
+    ) -> UiTimelineV2.UserList {
+        UiTimelineV2.UserList(
+            message: message,
+            users: users,
+            createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi(),
+            statusKey: MicroBlogKey(id: "userlist-1", host: "example.social"),
+            post: post,
+            accountType: AccountType.Guest.shared,
+            itemKey: "userlist-item-1"
+        )
+    }
+
     private func makeMessage(
         icon: UiIcon,
-        messageId: UiTimelineV2.MessageTypeLocalizedMessageId
+        messageId: UiTimelineV2.MessageTypeLocalizedMessageId,
+        user: UiProfile? = nil
     ) -> UiTimelineV2.Message {
         let key = MicroBlogKey(id: "notif-1", host: "example.social")
         return UiTimelineV2.Message(
-            user: nil,
+            user: user,
             statusKey: key,
             icon: icon,
             type: UiTimelineV2.MessageTypeLocalized(data: messageId, args: []),
@@ -193,6 +314,20 @@ final class NotificationUIKitTests: XCTestCase {
             clickEvent: ClickEventNoop.shared,
             accountType: AccountType.Guest.shared,
             itemKey: "msg-\(icon.name)"
+        )
+    }
+
+    private func makeRawMessage(icon: UiIcon, content: String) -> UiTimelineV2.Message {
+        let key = MicroBlogKey(id: "notif-raw", host: "example.social")
+        return UiTimelineV2.Message(
+            user: nil,
+            statusKey: key,
+            icon: icon,
+            type: UiTimelineV2.MessageTypeRaw(content: content),
+            createdAt: KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: 1_700_000_000_000).toUi(),
+            clickEvent: ClickEventNoop.shared,
+            accountType: AccountType.Guest.shared,
+            itemKey: "msg-raw"
         )
     }
 
