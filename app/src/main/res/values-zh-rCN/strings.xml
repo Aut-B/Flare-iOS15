@@ -1104,4 +1104,17 @@
     <string name="session_challenge_expired">当前验证会话已过期或失效，请关闭后重试。</string>
     <string name="session_challenge_relogin_title">需要重新登录</string>
     <string name="session_challenge_relogin_message">当前登录状态已失效，请重新登录以继续使用。</string>
+    <string name="notification_unread_count">%1$d 条未读</string>
+    <string name="notification_switch_account_description">切换通知账号，当前 %1$s</string>
+    <string name="notification_empty_no_accounts_title">暂无支持通知的账号</string>
+    <string name="notification_empty_no_accounts_subtitle">登录支持通知功能的账号后，新动态会显示在这里。</string>
+    <string name="notification_empty_all_title">暂无通知</string>
+    <string name="notification_empty_all_subtitle">点赞、回复、转发和关注会显示在这里。</string>
+    <string name="notification_empty_mention_title">暂无提及</string>
+    <string name="notification_empty_mention_subtitle">提到你的帖子会显示在这里。</string>
+    <string name="notification_empty_comment_title">暂无评论</string>
+    <string name="notification_empty_comment_subtitle">对你帖子的回复和评论会显示在这里。</string>
+    <string name="notification_empty_like_title">暂无点赞</string>
+    <string name="notification_empty_like_subtitle">对你帖子的点赞和回应会显示在这里。</string>
+    <string name="notification_empty_refresh">刷新</string>
 </resources>
