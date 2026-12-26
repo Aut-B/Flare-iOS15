@@ -23,8 +23,11 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
     let columnCount: Int
     let accessoryItems: [UITimelineCollectionViewAccessoryItem]
     let suppressInitialRefreshIndicator: Bool
-    // Changing a non-nil key replaces the list while retaining its scroll position.
+    // Changing a non-nil key replaces the list while retaining its scroll position
+    // unless `retainsScrollPositionOnContentSwitch` is `false`.
     let contentKey: AnyHashable?
+    let retainsScrollPositionOnContentSwitch: Bool
+    let emptyState: TimelineEmptyState
     let onIsAtTopChanged: (Bool) -> Void
     let onUserSelected: ((UiProfile) -> Void)?
     @Environment(\.timelineAppearance) private var timelineAppearance
@@ -50,6 +53,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         contentKey: AnyHashable? = nil,
+        retainsScrollPositionOnContentSwitch: Bool = true,
+        emptyState: TimelineEmptyState = .default,
         onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
         onUserSelected: ((UiProfile) -> Void)? = nil
     ) {
@@ -63,6 +68,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         self.accessoryItems = accessoryItems
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.contentKey = contentKey
+        self.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
+        self.emptyState = emptyState
         self.onIsAtTopChanged = onIsAtTopChanged
         self.onUserSelected = onUserSelected
     }
@@ -105,6 +112,8 @@ struct UITimelineCollectionView: UIViewControllerRepresentable {
         controller.networkKind = networkKind
         controller.accessoryItems = accessoryItems
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
+        controller.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
+        controller.emptyState = emptyState
         if let userData {
             controller.update(userData: userData, columnCount: columnCount)
         } else {
@@ -254,6 +263,17 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     var openURL: ((URL) -> Void)?
     var onSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
     var suppressInitialRefreshIndicator = false
+    var retainsScrollPositionOnContentSwitch = true
+    var emptyState: TimelineEmptyState = .default {
+        didSet {
+            guard oldValue != emptyState else { return }
+            emptyStateView?.configure(state: emptyState)
+            guard isViewLoaded, content.state == .empty else { return }
+            pendingReconfigureIDs.insert(Self.emptyID)
+            scheduleSubmission()
+        }
+    }
+    private var emptyStateView: ListEmptyUIView?
     var restoresScrollAnchorOnSnapshotChanges = true
     var usesGroupedBackgroundOverride: Bool? {
         didSet {
@@ -1107,7 +1127,10 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         } else if itemID.hasPrefix(Self.accessoryPrefix) {
             cell.setHostedView(accessoryItemMap[itemID]?.view)
         } else if itemID == Self.emptyID {
-            cell.setHostedView(CenteredCellContentView(content: ListEmptyUIView()))
+            let emptyView = emptyStateView ?? ListEmptyUIView(state: emptyState)
+            emptyStateView = emptyView
+            emptyView.configure(state: emptyState)
+            cell.setHostedView(CenteredCellContentView(content: emptyView))
         } else if itemID == Self.errorID {
             configureErrorCell(cell)
         } else if itemID == Self.headerErrorID,
@@ -1341,7 +1364,11 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
         contentKey: AnyHashable? = nil
     ) {
         let switchedContent = self.contentKey != nil && contentKey != nil && self.contentKey != contentKey
-        let retainedOffset = switchedContent && isViewLoaded ? max(effectiveContentOffsetY, 0) : nil
+        let retainedOffset: CGFloat? = if switchedContent && isViewLoaded {
+            retainsScrollPositionOnContentSwitch ? max(effectiveContentOffsetY, 0) : 0
+        } else {
+            nil
+        }
         enqueue(columns: columnCount, isRefreshing: data?.isRefreshing_ == true,
                 contentKey: contentKey, retainedOffset: retainedOffset) {
             .timeline(data, header: headerState, leadingPosts: leadingPosts, key: contentKey)
@@ -1357,7 +1384,14 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
     }
 
     func submit(_ input: TimelineContent, columns: Int) {
-        enqueue(columns: columns, isRefreshing: input.isRefreshing, contentKey: input.key) { input }
+        let switchedContent = self.contentKey != nil && input.key != nil && self.contentKey != input.key
+        let retainedOffset: CGFloat? = if switchedContent && isViewLoaded {
+            retainsScrollPositionOnContentSwitch ? max(effectiveContentOffsetY, 0) : 0
+        } else {
+            nil
+        }
+        enqueue(columns: columns, isRefreshing: input.isRefreshing,
+                contentKey: input.key, retainedOffset: retainedOffset) { input }
     }
 
     private func enqueue(
@@ -1432,7 +1466,9 @@ final class UITimelineCollectionViewController: UIViewController, UICollectionVi
 
         if switchedContent {
             itemHeightCache.discardPendingMeasurements()
-            let offsetY = input.retainedOffset ?? max(effectiveContentOffsetY, 0)
+            let offsetY = retainsScrollPositionOnContentSwitch
+                ? (input.retainedOffset ?? max(effectiveContentOffsetY, 0))
+                : 0
             collectionView.resetReadingPosition()
             minimumVerticalScrollDistance = offsetY
             pendingEffectiveContentOffsetYAfterSnapshot = offsetY
