@@ -1,38 +1,58 @@
 import UIKit
 import FlareAppleUI
 
-/// UIKit port of `ListEmptyView`.
+struct TimelineEmptyState: Equatable, Sendable {
+    let systemImage: String
+    let title: String
+    let subtitle: String?
+
+    init(systemImage: String, title: String, subtitle: String? = nil) {
+        self.systemImage = systemImage
+        self.title = title
+        self.subtitle = subtitle
+    }
+
+    static var `default`: TimelineEmptyState {
+        TimelineEmptyState(
+            systemImage: "questionmark.text.page",
+            title: String(localized: "list_empty_title"),
+            subtitle: nil
+        )
+    }
+}
+
+/// UIKit port of `ListEmptyView`, backed by native `UIContentUnavailableView`.
 final class ListEmptyUIView: UIView {
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        let icon = UIImageView(image: UIImage(systemName: "questionmark.text.page"))
-        icon.contentMode = .scaleAspectFit
-        icon.tintColor = .label
-        icon.translatesAutoresizingMaskIntoConstraints = false
+    private let unavailableView: UIContentUnavailableView
 
-        let label = UILabel()
-        label.textColor = .flareLabel
-        label.text = String(localized: "list_empty_title")
-        label.font = .preferredFont(forTextStyle: .headline)
-        label.textAlignment = .center
-        label.numberOfLines = 0
-        label.translatesAutoresizingMaskIntoConstraints = false
-
-        let stack = UIStackView(arrangedSubviews: [icon, label])
-        stack.axis = .vertical
-        stack.alignment = .center
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-
+    init(state: TimelineEmptyState = .default) {
+        self.unavailableView = UIContentUnavailableView(configuration: Self.configuration(for: state))
+        super.init(frame: .zero)
+        unavailableView.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(unavailableView)
         NSLayoutConstraint.activate([
-            icon.widthAnchor.constraint(equalToConstant: 64),
-            icon.heightAnchor.constraint(equalToConstant: 64),
-            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
-            stack.topAnchor.constraint(greaterThanOrEqualTo: topAnchor, constant: 16),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            unavailableView.topAnchor.constraint(equalTo: topAnchor),
+            unavailableView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            unavailableView.trailingAnchor.constraint(equalTo: trailingAnchor),
+            unavailableView.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
-    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) not supported")
+    }
+
+    func configure(state: TimelineEmptyState) {
+        unavailableView.configuration = Self.configuration(for: state)
+        invalidateIntrinsicContentSize()
+        setNeedsLayout()
+    }
+
+    private static func configuration(for state: TimelineEmptyState) -> UIContentUnavailableConfiguration {
+        var config = UIContentUnavailableConfiguration.empty()
+        config.image = UIImage(systemName: state.systemImage)
+        config.text = state.title
+        config.secondaryText = state.subtitle
+        return config
+    }
 }

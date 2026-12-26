@@ -15,7 +15,7 @@ class ComposeUiStringTest {
     @Test
     fun allKeysResolveViaComposeResources() =
         runTest {
-            assertEquals(605, ComposeUiString.entries.size)
+            assertEquals(607, ComposeUiString.entries.size)
             ComposeUiString.entries.forEach { key ->
                 val resolved = getString(key.toComposeResource())
                 assertTrue(resolved.isNotBlank(), "Expected non-blank value for $key")

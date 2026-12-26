@@ -716,4 +716,6 @@
     <string name="account_edit_none">None</string>
     <string name="account_edit_retry">Retry</string>
     <string name="account_edit_save_failed">Failed to save profile</string>
+    <string name="notification_actor_summary_one_other">%1$s and 1 other</string>
+    <string name="notification_actor_summary_others">%1$s and %2$d others</string>
 </resources>

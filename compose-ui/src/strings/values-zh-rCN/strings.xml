@@ -606,4 +606,6 @@
     <string name="account_edit_none">无</string>
     <string name="account_edit_retry">重试</string>
     <string name="account_edit_save_failed">保存资料失败</string>
+    <string name="notification_actor_summary_one_other">%1$s 及其他 1 人</string>
+    <string name="notification_actor_summary_others">%1$s 及其他 %2$d 人</string>
 </resources>

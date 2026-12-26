@@ -33,6 +33,10 @@ final class StatusTopMessageUIView: UIView, ManualLayoutMeasurable, TimelineHeig
     private var topMessageOnly = false
     private var postTextContentSizeCategory: UIContentSizeCategory?
 
+    var iconTintColorForTesting: UIColor? {
+        iconView.tintColor
+    }
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         nameView.setContentHuggingPriority(.required, for: .horizontal)
@@ -50,7 +54,8 @@ final class StatusTopMessageUIView: UIView, ManualLayoutMeasurable, TimelineHeig
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     func configure(message: UiTimelineV2.Message, topMessageOnly: Bool,
-                   postTextContentSizeCategory: UIContentSizeCategory? = nil, isAbovePost: Bool = false) {
+                   postTextContentSizeCategory: UIContentSizeCategory? = nil, isAbovePost: Bool = false,
+                   usesSemanticIconTint: Bool = false) {
         self.topMessage = message
         self.topMessageOnly = topMessageOnly
         self.postTextContentSizeCategory = postTextContentSizeCategory
@@ -105,8 +110,11 @@ final class StatusTopMessageUIView: UIView, ManualLayoutMeasurable, TimelineHeig
             textLabel.isHidden = true
         }
 
-        iconView.tintColor = postTextContentSizeCategory != nil
+        let defaultIconTint: UIColor = postTextContentSizeCategory != nil
             ? .flarePostSecondaryLabel : (topMessageOnly ? .label : .secondaryLabel)
+        iconView.tintColor = usesSemanticIconTint
+            ? (message.icon.notificationSemanticTintColor ?? defaultIconTint)
+            : defaultIconTint
         accessibilityLabel = [message.user?.name.innerText, textLabel.text]
             .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
@@ -288,3 +296,26 @@ final class StatusTopMessageUIView: UIView, ManualLayoutMeasurable, TimelineHeig
 
 import SwiftUI // for OpenURLAction
 // `UiIcon.fontAwesomeIcon` is declared in the iOS target presentation mappings.
+
+extension UiIcon {
+    var notificationSemanticTintColor: UIColor? {
+        switch self {
+        case .like, .heart:
+            return .systemPink
+        case .favourite:
+            return .systemOrange
+        case .retweet:
+            return .systemGreen
+        case .reply, .comment, .mention, .chatMessage:
+            return .systemBlue
+        case .follow:
+            return .systemIndigo
+        case .quote:
+            return .systemTeal
+        case .poll:
+            return .systemPurple
+        default:
+            return nil
+        }
+    }
+}

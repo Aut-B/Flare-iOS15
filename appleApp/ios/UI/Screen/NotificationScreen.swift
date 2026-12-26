@@ -7,12 +7,14 @@ import SwiftUIBackports
 import FlareAppleCore
 
 struct NotificationScreen: View {
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
-    @State private var presenter: KotlinPresenter<AllNotificationPresenterState> = .init(presenter: AllNotificationPresenter())
-    @State private var selectedAccountStableKey: String?
-    @State private var selectedFilter: NotificationFilter?
-    @State private var filterSegmentsHeight: CGFloat = 0
+    @Environment(\.self) private var environment
+
+    @State private var presenter: KotlinPresenter<AllNotificationPresenterState> = .init(
+        presenter: AllNotificationPresenter()
+    )
+    @State private var filterAccessoryView = TimelineHostedAccessoryView()
     @State private var isAtTop = true
     @State private var isTabRefreshInFlight = false
 
@@ -29,254 +31,182 @@ struct NotificationScreen: View {
         }
     }
 
-    private var presenterSelectedAccountStableKey: String? {
+    private var selectedAccountStableKey: String? {
         presenter.state.selectedAccountKey.map { key in
             "\(key.host):\(key.id)"
         }
     }
 
-    private var presenterSelectedFilterStableKey: String? {
-        presenter.state.selectedFilter?.stableKey
+    private var resolvedSelectedFilter: NotificationFilter? {
+        if let current = presenter.state.selectedFilter,
+           supportedFilters.contains(where: { $0.filterKind == current.filterKind }) {
+            return current
+        }
+        return supportedFilters.first ?? presenter.state.selectedFilter
     }
 
-    private var notificationItemsSignature: String {
-        notificationItems.map(\.stableKey).joined(separator: "|")
-    }
-
-    private var supportedFiltersSignature: String {
-        supportedFilters.map(\.stableKey).joined(separator: "|")
-    }
-
-    private var isSyncingAccountSelection: Bool {
-        selectedAccountStableKey != presenterSelectedAccountStableKey
-    }
-
-    private var timelineKey: String {
+    private var contentKey: String {
         [
             "notifications",
-            presenterSelectedAccountStableKey ?? "none",
-            presenterSelectedFilterStableKey ?? "none",
+            selectedAccountStableKey ?? "none",
+            resolvedSelectedFilter?.filterKind.rawValue ?? "none",
         ].joined(separator: "::")
     }
 
-    private var filterSegments: some View {
-        NotificationFilterSegments(
-            allTypes: supportedFilters,
-            selected: $selectedFilter
+    private var emptyState: TimelineEmptyState {
+        let descriptor = NotificationEmptyStateDescriptor.resolve(
+            hasAccounts: !notificationItems.isEmpty,
+            filter: resolvedSelectedFilter?.filterKind
         )
-        .padding(.horizontal)
-        .background {
-            GeometryReader { proxy in
-                Color.clear
-                    .onAppear {
-                        filterSegmentsHeight = proxy.size.height
-                    }
-                    .onChange(of: proxy.size.height) { height in
-                        filterSegmentsHeight = height
-                    }
-            }
-        }
+        return TimelineEmptyState(
+            systemImage: descriptor.systemImage,
+            title: FlareAppleUILocalization.string(descriptor.titleKey),
+            subtitle: FlareAppleUILocalization.string(descriptor.subtitleKey)
+        )
     }
 
     var body: some View {
-        UITimelinePagingView(
-            data: presenter.state.timeline,
-            detailStatusKey: nil,
-            key: timelineKey,
-            topContentInset: horizontalSizeClass == .compact && !isSyncingAccountSelection ? filterSegmentsHeight + 8 : 0,
-            onIsAtTopChanged: { isAtTop = $0 }
-        )
-            .id(timelineKey)
-            .refreshable {
+        GeometryReader { proxy in
+            let isMultipleColumn = TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width) > 1
+            UITimelinePagingView(
+                data: presenter.state.timeline,
+                detailStatusKey: nil,
+                key: "notifications",
+                accessoryItems: filterAccessories(isMultipleColumn: isMultipleColumn),
+                contentKey: contentKey,
+                retainsScrollPositionOnContentSwitch: false,
+                emptyState: emptyState,
+                usesSemanticMessageIconTint: true,
+                onIsAtTopChanged: { isAtTop = $0 }
+            )
+        }
+        .refreshable {
+            try? await presenter.state.refreshSuspend()
+        }
+        .onReceive((tabBarNotificationCenter ?? .default).publisher(for: .tabDoubleTapped)) { notification in
+            guard notification.object as? String == HomeTabsPresenterStateHomeTabs.notifications.name.lowercased(),
+                  case .success(let timeline) = onEnum(of: presenter.state.timeline),
+                  isAtTop, !isTabRefreshInFlight, !timeline.isRefreshing else { return }
+            isTabRefreshInFlight = true
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            Task {
+                defer { isTabRefreshInFlight = false }
                 try? await presenter.state.refreshSuspend()
             }
-            .onReceive((tabBarNotificationCenter ?? .default).publisher(for: .tabDoubleTapped)) { notification in
-                guard notification.object as? String == HomeTabsPresenterStateHomeTabs.notifications.name.lowercased(),
-                      case .success(let timeline) = onEnum(of: presenter.state.timeline),
-                      isAtTop, !isTabRefreshInFlight, !timeline.isRefreshing else { return }
-                isTabRefreshInFlight = true
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                Task {
-                    defer { isTabRefreshInFlight = false }
-                    try? await presenter.state.refreshSuspend()
+        }
+        .detectScrolling()
+        .toolbar {
+            if presenter.state.canSwitchAccount {
+                ToolbarItem {
+                    NotificationAccountsMenu(
+                        items: notificationItems,
+                        selectedStableKey: selectedAccountStableKey,
+                        onSelectAccount: { item in
+                            presenter.state.setAccount(profile: item.profile)
+                        }
+                    )
                 }
             }
-            .detectScrolling()
-            .if(!notificationItems.isEmpty && horizontalSizeClass == .compact && !isSyncingAccountSelection) { view in
-                view
-                    .safeAreaInset(edge: .top) {
-                        filterSegments
+        }
+    }
+
+    private func filterAccessories(isMultipleColumn: Bool) -> [UITimelineCollectionViewAccessoryItem] {
+        guard NotificationFilterBarPolicy.shouldShow(
+            accountCount: notificationItems.count,
+            supportedFilterCount: supportedFilters.count
+        ) else {
+            return []
+        }
+
+        let style: FlareTabBarStyle = (isMultipleColumn || timelineDisplayMode != .plain) ? .pill : .underline
+        let filterKinds = supportedFilters.map(\.filterKind)
+        let selectedKind = resolvedSelectedFilter?.filterKind ?? filterKinds.first ?? .all
+        let cacheKey: [AnyHashable] = [
+            filterKinds,
+            selectedKind,
+            style,
+            isMultipleColumn,
+            environment.colorScheme,
+            environment.colorSchemeContrast,
+            environment.dynamicTypeSize,
+            environment.locale,
+            environment.layoutDirection,
+            environment.accessibilityReduceMotion,
+        ]
+        let filters = supportedFilters
+
+        filterAccessoryView.update(
+            AnyView(
+                NotificationFilterBar(
+                    filters: filterKinds,
+                    selected: selectedKind,
+                    style: style,
+                    isMultipleColumn: isMultipleColumn,
+                    onSelect: { [presenter] kind in
+                        guard let match = filters.first(where: { $0.filterKind == kind }) else { return }
+                        presenter.state.setFilter(filter: match)
                     }
-            }
-            .toolbar {
-                if presenter.state.canSwitchAccount {
-                    ToolbarItem {
-                        NotificationAccountsMenu(
-                            items: notificationItems,
-                            selectedStableKey: $selectedAccountStableKey
-                        )
-                    }
-                    if horizontalSizeClass == .regular && !isSyncingAccountSelection {
-                        if #available(iOS 26.0, *) {
-                            ToolbarSpacer()
-                        }
-                        ToolbarItem {
-                            filterSegments
-                        }
-                    }
+                )
+                .environment(\.self, environment)
+            ),
+            key: cacheKey
+        )
 
-                }
-            }
-            .onAppear {
-                syncSelectedAccountFromPresenter()
-                syncSelectedFilterFromPresenter()
-            }
-            .onChange(of: presenterSelectedAccountStableKey) { _ in
-                syncSelectedAccountFromPresenter()
-                syncSelectedFilterFromPresenter()
-            }
-            .onChange(of: notificationItemsSignature) { _ in
-                syncSelectedAccountFromPresenter()
-            }
-            .onChange(of: selectedAccountStableKey) { _ in
-                syncSelectedAccountToPresenter()
-            }
-            .onChange(of: presenterSelectedFilterStableKey) { _ in
-                syncSelectedFilterFromPresenter()
-            }
-            .onChange(of: supportedFiltersSignature) { _ in
-                syncSelectedFilterFromPresenter()
-            }
-            .onChange(of: selectedFilter?.stableKey) { _ in
-                syncSelectedFilterToPresenter()
-            }
-    }
-
-    private func syncSelectedAccountFromPresenter() {
-        if selectedAccountStableKey != presenterSelectedAccountStableKey {
-            selectedAccountStableKey = presenterSelectedAccountStableKey
-        }
-    }
-
-    private func syncSelectedAccountToPresenter() {
-        guard
-            let selectedAccountStableKey,
-            selectedAccountStableKey != presenterSelectedAccountStableKey,
-            let profile = notificationItems.first(where: { $0.stableKey == selectedAccountStableKey })?.profile
-        else {
-            return
-        }
-        presenter.state.setAccount(profile: profile)
-    }
-
-    private func syncSelectedFilterFromPresenter() {
-        let resolvedFilter: NotificationFilter?
-        if supportedFilters.isEmpty {
-            resolvedFilter = presenter.state.selectedFilter
-        } else if let presenterFilter = presenter.state.selectedFilter {
-            resolvedFilter =
-                supportedFilters.first(where: { $0.stableKey == presenterFilter.stableKey }) ??
-                supportedFilters.first
-        } else {
-            resolvedFilter = supportedFilters.first
-        }
-
-        if selectedFilter?.stableKey != resolvedFilter?.stableKey {
-            selectedFilter = resolvedFilter
-        }
-    }
-
-    private func syncSelectedFilterToPresenter() {
-        guard
-            let selectedFilter,
-            selectedFilter.stableKey != presenterSelectedFilterStableKey
-        else {
-            return
-        }
-        presenter.state.setFilter(filter: selectedFilter)
+        return [
+            UITimelineCollectionViewAccessoryItem(
+                id: "notification_filters",
+                view: filterAccessoryView
+            ),
+        ]
     }
 }
 
-struct NotificationFilterSegments: View {
-    let allTypes: [NotificationFilter]
-    @Binding var selected: NotificationFilter?
-
-    private var resolvedSelection: NotificationFilter {
-        if let selected = selected,
-           let matchingFilter = allTypes.first(where: { $0.stableKey == selected.stableKey }) {
-            return matchingFilter
-        }
-        return allTypes.first ?? .all
-    }
-
-    var body: some View {
-        if allTypes.count > 1 {
-            Picker("notification_type_title", selection: Binding<NotificationFilter>(
-                get: { resolvedSelection },
-                set: { value in selected = value }
-            )) {
-                ForEach(allTypes, id: \.self) { type in
-                    switch type {
-                    case .all:
-                        Text("notification_type_all").tag(type)
-                    case .comment:
-                        Text("comment").tag(type)
-                    case .like:
-                        Text("like").tag(type)
-                    case .mention:
-                        Text("notification_type_mentions").tag(type)
-                    }
-                }
-            }
-            .pickerStyle(.segmented)
-        }
-    }
-}
+// MARK: - Account Toolbar Menu
 
 struct NotificationAccountsMenu: View {
     let items: [NotificationAccountItem]
-    @Binding var selectedStableKey: String?
+    let selectedStableKey: String?
+    let onSelectAccount: (NotificationAccountItem) -> Void
 
-    private var unreadItems: [NotificationAccountItem] {
-        items.filter { $0.badge > 0 }
+    private var accountSummaries: [NotificationAccountSummary] {
+        items.map { item in
+            NotificationAccountSummary(
+                stableKey: item.stableKey,
+                displayHandle: item.profile.handle.display,
+                unreadCount: Int(item.badge)
+            )
+        }
     }
 
     private var totalUnreadCount: Int {
-        unreadItems.reduce(0) { partialResult, item in
-            partialResult + Int(item.badge)
-        }
+        NotificationAccountsSummary.totalUnreadCount(in: accountSummaries)
     }
 
     private var selectedItem: NotificationAccountItem? {
         items.first(where: { $0.stableKey == selectedStableKey })
     }
 
-    private func unreadText(for count: Int) -> String? {
-        guard count > 0 else {
-            return nil
-        }
-        return "\(count) unread"
-    }
-
     var body: some View {
         if !items.isEmpty {
             Menu {
                 ForEach(items, id: \.stableKey) { item in
-                    Toggle(isOn: Binding(
-                        get: { selectedStableKey == item.stableKey },
-                        set: { isSelected in
-                            if isSelected {
-                                selectedStableKey = item.stableKey
+                    Toggle(
+                        isOn: Binding(
+                            get: { selectedStableKey == item.stableKey },
+                            set: { isSelected in
+                                if isSelected {
+                                    onSelectAccount(item)
+                                }
                             }
-                        }
-                    )) {
+                        )
+                    ) {
                         Label {
-                            Text(item.profile.handle.display)
+                            Text(verbatim: item.profile.handle.display)
                         } icon: {
                             AvatarView(data: item.profile.avatar)
                         }
-                        if let unreadText = unreadText(for: Int(item.badge)) {
-                            Text(unreadText)
+                        if item.badge > 0 {
+                            Text(verbatim: notificationUnreadCountString(Int(item.badge)))
                         }
                     }
                 }
@@ -287,10 +217,10 @@ struct NotificationAccountsMenu: View {
                         AvatarView(data: selectedAccount.avatar)
                             .frame(width: 24, height: 24)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(selectedAccount.handle.display)
+                            Text(verbatim: selectedAccount.handle.display)
                                 .lineLimit(1)
-                            if let unreadText = unreadText(for: totalUnreadCount) {
-                                Text(unreadText)
+                            if totalUnreadCount > 0 {
+                                Text(verbatim: notificationUnreadCountString(totalUnreadCount))
                                     .font(.caption2)
                                     .flareSecondaryText()
                                     .lineLimit(1)
@@ -316,17 +246,132 @@ struct NotificationAccountsMenu: View {
     }
 }
 
+// MARK: - Inline Filter Bar
+
+struct NotificationFilterBar: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var pillNamespace
+
+    let filters: [NotificationFilterKind]
+    let selected: NotificationFilterKind
+    let style: FlareTabBarStyle
+    let isMultipleColumn: Bool
+    let onSelect: (NotificationFilterKind) -> Void
+
+    private var horizontalEdgeInset: CGFloat {
+        switch style {
+        case .pill:
+            return isMultipleColumn
+                ? TimelineHorizontalInsets.multiColumnGrid + FlarePillTabMetrics.spacing
+                : FlarePillTabMetrics.edgeInset
+        case .underline:
+            return 8
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : 0) {
+                    ForEach(filters, id: \.self) { filter in
+                        let isSelected = filter == selected
+                        Button {
+                            guard !isSelected else { return }
+                            onSelect(filter)
+                        } label: {
+                            filterLabel(filter: filter, isSelected: isSelected)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
+                    }
+                }
+                .padding(.horizontal, horizontalEdgeInset)
+                .animation(
+                    reduceMotion ? nil : .spring(response: 0.25, dampingFraction: 0.85),
+                    value: selected
+                )
+            }
+            .scrollIndicators(.hidden)
+
+            if style.showsDivider {
+                Divider()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func filterLabel(filter: NotificationFilterKind, isSelected: Bool) -> some View {
+        let title = Text(filter.localizedTitleKey)
+            .font(.subheadline)
+            .fontWeight(isSelected ? .semibold : .regular)
+            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+
+        switch style {
+        case .pill:
+            title
+                .flarePillTabLabel()
+                .background {
+                    if isSelected {
+                        FlarePillTabIndicator()
+                            .matchedGeometryEffect(id: "notification_filter_pill", in: pillNamespace)
+                    }
+                }
+                .flarePillTabRowItem()
+
+        case .underline:
+            title
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .overlay(alignment: .bottom) {
+                    if isSelected {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(height: 2)
+                            .matchedGeometryEffect(id: "notification_filter_underline", in: pillNamespace)
+                    }
+                }
+        }
+    }
+}
+
+// MARK: - Formatting & Bridges
+
+private func notificationUnreadCountString(_ count: Int) -> String {
+    FlareAppleUILocalization.string(
+        "notification_unread_count",
+        fallback: "%lld unread",
+        arguments: [Int64(count)]
+    )
+}
+
 private extension NotificationFilter {
-    var stableKey: String {
+    var filterKind: NotificationFilterKind {
         switch self {
         case .all:
-            "all"
-        case .comment:
-            "comment"
-        case .like:
-            "like"
+            return .all
         case .mention:
-            "mention"
+            return .mention
+        case .comment:
+            return .comment
+        case .like:
+            return .like
+        }
+    }
+}
+
+private extension NotificationFilterKind {
+    var localizedTitleKey: LocalizedStringKey {
+        switch self {
+        case .all:
+            return "notification_type_all"
+        case .comment:
+            return "comment"
+        case .like:
+            return "like"
+        case .mention:
+            return "notification_type_mentions"
         }
     }
 }

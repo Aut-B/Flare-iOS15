@@ -266,6 +266,7 @@ targets:
       - path: ios/UI/Component/TabBarTapModifier.swift
       - path: ios/UI/Component/MediaViewerDismissEffect.swift
       - path: ios/Common/DiscoverSearchPhase.swift
+      - path: ios/Common/NotificationPresentation.swift
       - path: ios/Common/MediaViewerDismissGesturePolicy.swift
       - path: ios/Common/MediaViewerLandscapeTransitionState.swift
       - path: ios/Common/MediaViewerPostSummaryState.swift
