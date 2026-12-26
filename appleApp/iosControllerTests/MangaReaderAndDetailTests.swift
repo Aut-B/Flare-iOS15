@@ -1479,6 +1479,20 @@ final class MangaReaderAndDetailTests: XCTestCase {
             controller.isBound && hostBox.pageFrames[0] != nil
         }
 
+        let (webtoonScrollView, webtoonSingleTap, webtoonDoubleTap, _) = try XCTUnwrap(
+            findZoneTapHost(in: window),
+            "Expected IOSMangaZoneTapCoordinator recognizers attached to webtoon UIScrollView"
+        )
+        XCTAssertFalse(
+            webtoonScrollView.delaysContentTouches,
+            "Webtoon UIScrollView must disable delaysContentTouches for instant taps"
+        )
+        for recognizer in [webtoonSingleTap, webtoonDoubleTap] {
+            XCTAssertFalse(recognizer.cancelsTouchesInView)
+            XCTAssertFalse(recognizer.delaysTouchesBegan)
+            XCTAssertFalse(recognizer.delaysTouchesEnded)
+        }
+
         // 1. Tall strip (aspectRatio 0.2 -> 600x3000 in 600x800 viewport): right tap scrolls ~80% viewport (640pt) without advancing chapter
         controller.handleTap(at: CGPoint(x: 520, y: 400), in: CGSize(width: 600, height: 800))
         try await eventually(window: window) {
@@ -5040,6 +5054,61 @@ final class MangaReaderAndDetailTests: XCTestCase {
             "Paged UIScrollView must disable delaysContentTouches for instant taps"
         )
 
+        let (tapScrollView, singleTap, doubleTap, coordinator) = try XCTUnwrap(
+            findZoneTapHost(in: window),
+            "Expected IOSMangaZoneTapCoordinator recognizers attached to paged UIScrollView"
+        )
+        XCTAssertTrue(tapScrollView === scrollView)
+        XCTAssertEqual(singleTap.numberOfTapsRequired, 1)
+        XCTAssertEqual(doubleTap.numberOfTapsRequired, 2)
+        for recognizer in [singleTap, doubleTap] {
+            XCTAssertFalse(recognizer.cancelsTouchesInView)
+            XCTAssertFalse(recognizer.delaysTouchesBegan)
+            XCTAssertFalse(recognizer.delaysTouchesEnded)
+        }
+        XCTAssertTrue(coordinator.gestureRecognizer(singleTap, shouldRequireFailureOf: doubleTap))
+        XCTAssertFalse(coordinator.gestureRecognizer(singleTap, shouldRecognizeSimultaneouslyWith: scrollView.panGestureRecognizer))
+
+        let coordView = try XCTUnwrap(controller.canvasCoordinateView)
+        XCTAssertEqual(coordView.bounds.size, CGSize(width: 400, height: 700))
+
+        // Nil canvasCoordinateView must reject touches instead of falling back to scrolled UIScrollView coordinates.
+        controller.canvasCoordinateView = nil
+        XCTAssertFalse(coordinator.gestureRecognizer(singleTap, shouldReceive: UITouch()))
+        controller.canvasCoordinateView = coordView
+
+        // Unzoomed edge point (x = 40 / 400): doubleTap rejects for 0 ms singleTap.
+        XCTAssertFalse(
+            coordinator.shouldReceive(
+                doubleTap,
+                pointInCanvas: CGPoint(x: 40, y: 350),
+                canvasBounds: coordView.bounds,
+                touchView: nil
+            )
+        )
+        XCTAssertTrue(
+            coordinator.shouldReceive(
+                singleTap,
+                pointInCanvas: CGPoint(x: 40, y: 350),
+                canvasBounds: coordView.bounds,
+                touchView: nil
+            )
+        )
+
+        // Zoomed edge point (x = 40 / 400): doubleTap accepts so zoomed reset works from edge zones.
+        controller.handleDoubleTap(at: CGPoint(x: 200, y: 350))
+        try await eventually(window: window) { controller.isZoomed }
+        XCTAssertTrue(
+            coordinator.shouldReceive(
+                doubleTap,
+                pointInCanvas: CGPoint(x: 40, y: 350),
+                canvasBounds: coordView.bounds,
+                touchView: nil
+            )
+        )
+        XCTAssertTrue(controller.handleKey(.escape))
+        try await eventually(window: window) { !controller.isZoomed }
+
         for expectedSlot in 1...3 {
             controller.handleTap(at: CGPoint(x: 360, y: 350), in: CGSize(width: 400, height: 700))
             XCTAssertEqual(fakeState.currentSlotIndex, Int32(expectedSlot))
@@ -5134,6 +5203,45 @@ final class MangaReaderAndDetailTests: XCTestCase {
             )
         )
         XCTAssertEqual(controller.interactiveFrames["error_failed-p0"], errorFrame)
+
+        let (_, errorSingleTap, errorDoubleTap, errorCoordinator) = try XCTUnwrap(
+            findZoneTapHost(in: window),
+            "Expected IOSMangaZoneTapCoordinator recognizers on error page UIScrollView"
+        )
+        let errorCoordView = try XCTUnwrap(controller.canvasCoordinateView)
+        XCTAssertFalse(
+            errorCoordinator.shouldReceive(
+                errorSingleTap,
+                pointInCanvas: CGPoint(x: errorFrame.midX, y: errorFrame.midY),
+                canvasBounds: errorCoordView.bounds,
+                touchView: nil
+            )
+        )
+        XCTAssertFalse(
+            errorCoordinator.shouldReceive(
+                errorDoubleTap,
+                pointInCanvas: CGPoint(x: errorFrame.midX, y: errorFrame.midY),
+                canvasBounds: errorCoordView.bounds,
+                touchView: nil
+            )
+        )
+        XCTAssertTrue(
+            errorCoordinator.shouldReceive(
+                errorSingleTap,
+                pointInCanvas: CGPoint(x: 10, y: errorFrame.midY),
+                canvasBounds: errorCoordView.bounds,
+                touchView: nil
+            )
+        )
+        XCTAssertFalse(
+            errorCoordinator.shouldReceive(
+                errorDoubleTap,
+                pointInCanvas: CGPoint(x: 10, y: errorFrame.midY),
+                canvasBounds: errorCoordView.bounds,
+                touchView: nil
+            )
+        )
+
         XCTAssertTrue(controller.triggerPageRetryForTesting(pageId: "failed-p0"))
         try await eventually(window: window) {
             failedState.retriedPages.contains { $0.0 == "failed-p0" && $0.1 == nil }
@@ -5260,6 +5368,36 @@ final class MangaReaderAndDetailTests: XCTestCase {
         }
         for subview in root.subviews {
             if let found = findHorizontalPagingScrollView(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func findZoneTapHost(
+        in root: UIView
+    ) -> (UIScrollView, UITapGestureRecognizer, UITapGestureRecognizer, IOSMangaZoneTapCoordinator)? {
+        if let scrollView = root as? UIScrollView,
+           let recognizers = scrollView.gestureRecognizers {
+            var singleTap: UITapGestureRecognizer?
+            var doubleTap: UITapGestureRecognizer?
+            var coordinator: IOSMangaZoneTapCoordinator?
+            for recognizer in recognizers {
+                guard let tap = recognizer as? UITapGestureRecognizer,
+                      let delegate = tap.delegate as? IOSMangaZoneTapCoordinator else { continue }
+                coordinator = delegate
+                if tap.numberOfTapsRequired == 1 {
+                    singleTap = tap
+                } else if tap.numberOfTapsRequired == 2 {
+                    doubleTap = tap
+                }
+            }
+            if let singleTap, let doubleTap, let coordinator {
+                return (scrollView, singleTap, doubleTap, coordinator)
+            }
+        }
+        for subview in root.subviews {
+            if let found = findZoneTapHost(in: subview) {
                 return found
             }
         }

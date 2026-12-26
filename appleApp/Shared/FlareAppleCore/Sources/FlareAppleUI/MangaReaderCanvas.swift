@@ -168,7 +168,7 @@ public final class MangaReaderInteractionController {
     @ObservationIgnored public fileprivate(set) var interactiveFrames: [String: CGRect] = [:]
     @ObservationIgnored var pageRetryHandlers: [String: (token: UUID, action: @MainActor () -> Void)] = [:]
     #if os(iOS)
-    @ObservationIgnored fileprivate weak var canvasCoordinateView: UIView?
+    @ObservationIgnored weak var canvasCoordinateView: UIView?
     #endif
 
     public init() {}
@@ -3562,7 +3562,7 @@ private final class IOSMangaZoneTapProbeUIView: UIView {
 }
 
 @MainActor
-private final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDelegate {
+final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDelegate {
     weak var controller: MangaReaderInteractionController?
     private nonisolated(unsafe) weak var attachedView: UIView?
     private nonisolated(unsafe) var singleTap: UITapGestureRecognizer?
@@ -3651,21 +3651,24 @@ private final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDel
         return false
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    func shouldReceive(
+        _ gestureRecognizer: UIGestureRecognizer,
+        pointInCanvas: CGPoint,
+        canvasBounds: CGRect,
+        touchView: UIView?
+    ) -> Bool {
         guard let controller, !controller.isOverlayPresented else { return false }
-        guard let coordView = controller.canvasCoordinateView ?? attachedView else { return false }
-        let pointInCanvas = touch.location(in: coordView)
-        guard coordView.bounds.contains(pointInCanvas) else { return false }
+        guard canvasBounds.contains(pointInCanvas) else { return false }
         if IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
             pointInCanvas: pointInCanvas,
             interactiveFrames: controller.interactiveFrames,
-            hitsUIControl: Self.hitsUIControl(touch.view)
+            hitsUIControl: Self.hitsUIControl(touchView)
         ) {
             return false
         }
         if gestureRecognizer === doubleTap {
             guard controller.doubleTapZoomHandler != nil else { return false }
-            let containerWidth = coordView.bounds.width > 1 ? coordView.bounds.width : controller.viewportSize.width
+            let containerWidth = canvasBounds.width > 1 ? canvasBounds.width : controller.viewportSize.width
             return IOSMangaZoneTapPolicy.shouldDoubleTapReceive(
                 pointX: pointInCanvas.x,
                 containerWidth: containerWidth,
@@ -3673,6 +3676,16 @@ private final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDel
             )
         }
         return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let coordView = controller?.canvasCoordinateView else { return false }
+        return shouldReceive(
+            gestureRecognizer,
+            pointInCanvas: touch.location(in: coordView),
+            canvasBounds: coordView.bounds,
+            touchView: touch.view
+        )
     }
 
     func gestureRecognizer(
@@ -3692,7 +3705,7 @@ private final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDel
     @objc private func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended,
               let controller,
-              let coordView = controller.canvasCoordinateView ?? attachedView else { return }
+              let coordView = controller.canvasCoordinateView else { return }
         let point = recognizer.location(in: coordView)
         let size = coordView.bounds.width > 1 ? coordView.bounds.size : controller.viewportSize
         controller.handleTap(at: point, in: size)
@@ -3701,7 +3714,7 @@ private final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDel
     @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended,
               let controller,
-              let coordView = controller.canvasCoordinateView ?? attachedView else { return }
+              let coordView = controller.canvasCoordinateView else { return }
         let point = recognizer.location(in: coordView)
         controller.handleDoubleTap(at: point)
     }
