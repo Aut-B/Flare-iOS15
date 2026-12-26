@@ -4949,6 +4949,221 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertLessThanOrEqual(proxyImages.accountHeadersCacheCount, 256)
     }
 
+    func testIOSMangaZoneTapPolicyZeroDelayEdgesZoomedResetAndInteractiveCardYield() {
+        XCTAssertFalse(
+            IOSMangaZoneTapPolicy.shouldDoubleTapReceive(pointX: 80, containerWidth: 400, isZoomed: false),
+            "Left 30% edge while unzoomed must bypass double-tap wait for 0 ms single tap"
+        )
+        XCTAssertFalse(
+            IOSMangaZoneTapPolicy.shouldDoubleTapReceive(pointX: 350, containerWidth: 400, isZoomed: false),
+            "Right 30% edge while unzoomed must bypass double-tap wait for 0 ms single tap"
+        )
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldDoubleTapReceive(pointX: 200, containerWidth: 400, isZoomed: false),
+            "Center 40% zone while unzoomed must allow double-tap zoom"
+        )
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldDoubleTapReceive(pointX: 40, containerWidth: 400, isZoomed: true),
+            "Left edge while zoomed must allow double-tap reset"
+        )
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldDoubleTapReceive(pointX: 360, containerWidth: 400, isZoomed: true),
+            "Right edge while zoomed must allow double-tap reset"
+        )
+
+        let cardFrames: [String: CGRect] = ["err": CGRect(x: 100, y: 240, width: 200, height: 120)]
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+                pointInCanvas: CGPoint(x: 200, y: 300),
+                interactiveFrames: cardFrames,
+                hitsUIControl: false
+            ),
+            "Touch inside interactive error card must yield zone-tap recognizer"
+        )
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+                pointInCanvas: CGPoint(x: 96, y: 300),
+                interactiveFrames: cardFrames,
+                hitsUIControl: false
+            ),
+            "Touch within 6pt margin around interactive card must yield zone-tap recognizer"
+        )
+        XCTAssertFalse(
+            IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+                pointInCanvas: CGPoint(x: 40, y: 300),
+                interactiveFrames: cardFrames,
+                hitsUIControl: false
+            ),
+            "Touch outside interactive card on left 30% must still trigger page turn"
+        )
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+                pointInCanvas: CGPoint(x: 40, y: 300),
+                interactiveFrames: [:],
+                hitsUIControl: true
+            ),
+            "Touch hitting a UIControl ancestor must always yield zone-tap recognizer"
+        )
+    }
+
+    func testReaderTapTurnIsImmediateWithoutAnimationAndRapidEdgeTapsNeverZoom() async throws {
+        let fakeState = FakeMangaReaderState(
+            direction: .ltr,
+            pages: makeSamplePages(count: 5),
+            slots: (0..<5).map { ReaderSlotSingle(pageIndex: Int32($0)) }
+        )
+        let controller = MangaReaderInteractionController()
+        let hostModel = ReaderTestHostModel(state: fakeState, controller: controller)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
+        window.rootViewController = UIHostingController(rootView: ReaderCanvasTestHostView(model: hostModel))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        try await eventually(window: window) {
+            controller.isBound && hostModel.pageFrames[0] != nil
+        }
+        let scrollView = try XCTUnwrap(findHorizontalPagingScrollView(in: window))
+        try await eventually(window: window) {
+            abs(scrollView.bounds.width - 400) <= 1.5 &&
+                abs(scrollView.contentSize.width - 2000) <= 2.5
+        }
+        XCTAssertFalse(
+            scrollView.delaysContentTouches,
+            "Paged UIScrollView must disable delaysContentTouches for instant taps"
+        )
+
+        for expectedSlot in 1...3 {
+            controller.handleTap(at: CGPoint(x: 360, y: 350), in: CGSize(width: 400, height: 700))
+            XCTAssertEqual(fakeState.currentSlotIndex, Int32(expectedSlot))
+            XCTAssertEqual(controller.activeZoomScale, 1.0, accuracy: 0.001)
+            XCTAssertEqual(
+                scrollView.contentOffset.x,
+                CGFloat(expectedSlot) * 400,
+                accuracy: 1.5,
+                "Expected synchronous contentOffset.x jump to \(expectedSlot * 400) immediately after tap \(expectedSlot)"
+            )
+        }
+    }
+
+    func testReaderErrorAndBoundaryCardsReportInteractiveFramesAndDeduplicateBoundaryTitle() async throws {
+        let nextChapter = UiMangaChapter(
+            id: "ch-13",
+            title: "Chapter 13: Dawn",
+            subtitle: nil,
+            uploadedAt: nil,
+            locked: false,
+            url: nil
+        )
+        let boundaryCard = MangaBoundaryCardView(
+            boundary: ChapterBoundaryUnlocked(chapter: nextChapter, startFromEnd: false),
+            isPrevious: false,
+            isStandaloneLocked: false,
+            onOpenUnlocked: { _ in },
+            onOpenLockedUrl: { _ in },
+            actionIdentifier: "manga_boundary_next_action"
+        )
+        // ImageRenderer omits PDF text under SwiftUI Material backgrounds, so inspect cardContent directly.
+        let boundaryText = try renderPDFText(
+            boundaryCard.cardContent,
+            width: 400,
+            height: 400
+        )
+        let titleOccurrences = boundaryText.components(separatedBy: "Chapter 13: Dawn").count - 1
+        XCTAssertEqual(
+            titleOccurrences,
+            1,
+            "Expected unlocked boundary title to appear exactly once, got \(titleOccurrences) in:\n\(boundaryText)"
+        )
+        let expectedEyebrow = FlareAppleUILocalization.string("manga_reader_next_chapter", fallback: "Next chapter")
+        XCTAssertTrue(
+            boundaryText.precomposedStringWithCompatibilityMapping.contains(
+                expectedEyebrow.precomposedStringWithCompatibilityMapping
+            ),
+            "Expected boundary eyebrow '\(expectedEyebrow)' in:\n\(boundaryText)"
+        )
+
+        let failedState = FakeMangaReaderState(
+            direction: .ltr,
+            pages: [
+                ReaderPageState(
+                    id: "failed-p0",
+                    index: 0,
+                    status: PageMediaStatusFailed(error: KotlinThrowable(message: "Network timeout")),
+                    aspectRatio: nil
+                ),
+            ],
+            slots: [ReaderSlotSingle(pageIndex: 0)]
+        )
+        let controller = MangaReaderInteractionController()
+        let hostModel = ReaderTestHostModel(state: failedState, controller: controller)
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 400, height: 700)
+        window.rootViewController = UIHostingController(rootView: ReaderCanvasTestHostView(model: hostModel))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        try await eventually(window: window) {
+            controller.isBound &&
+                controller.pageRetryHandlers["failed-p0"] != nil &&
+                !(hostModel.interactiveFrames["error_failed-p0"]?.isEmpty ?? true)
+        }
+        let errorFrame = try XCTUnwrap(hostModel.interactiveFrames["error_failed-p0"])
+        XCTAssertFalse(errorFrame.isEmpty)
+        XCTAssertGreaterThan(errorFrame.width, 100)
+        XCTAssertLessThan(errorFrame.width, 400)
+        XCTAssertTrue(
+            IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+                pointInCanvas: CGPoint(x: errorFrame.midX, y: errorFrame.midY),
+                interactiveFrames: hostModel.interactiveFrames,
+                hitsUIControl: false
+            )
+        )
+        XCTAssertEqual(controller.interactiveFrames["error_failed-p0"], errorFrame)
+        XCTAssertTrue(controller.triggerPageRetryForTesting(pageId: "failed-p0"))
+        try await eventually(window: window) {
+            failedState.retriedPages.contains { $0.0 == "failed-p0" && $0.1 == nil }
+        }
+
+        let boundaryState = FakeMangaReaderState(
+            direction: .ltr,
+            pages: makeSamplePages(count: 1),
+            slots: [ReaderSlotSingle(pageIndex: 0)],
+            nextBoundary: ChapterBoundaryUnlocked(chapter: nextChapter, startFromEnd: false)
+        )
+        boundaryState.activeChapterId = "ch-12"
+        hostModel.setState(boundaryState)
+        try await eventually(window: window) {
+            controller.isBound &&
+                controller.pageRetryHandlers["failed-p0"] == nil &&
+                hostModel.interactiveFrames["error_failed-p0"] == nil &&
+                hostModel.pageFrames[0] != nil
+        }
+        controller.scrollToBoundary(isNext: true)
+        try await eventually(window: window) {
+            controller.isOnNextBoundaryPage &&
+                !(hostModel.interactiveFrames["boundary_manga_boundary_next_action"]?.isEmpty ?? true)
+        }
+        let boundaryFrame = try XCTUnwrap(hostModel.interactiveFrames["boundary_manga_boundary_next_action"])
+        XCTAssertGreaterThan(boundaryFrame.width, 100)
+        XCTAssertLessThan(boundaryFrame.width, 400)
+        XCTAssertEqual(controller.interactiveFrames["boundary_manga_boundary_next_action"], boundaryFrame)
+    }
+
     private func eventuallyCondition(
         timeout: TimeInterval = 15,
         _ condition: @MainActor () -> Bool,
@@ -5091,6 +5306,7 @@ private final class ReaderTestHostModel {
     var hudVisible = true
     var isOverlayPresented = false
     var pageFrames: [Int: CGRect] = [:]
+    var interactiveFrames: [String: CGRect] = [:]
     var retryPageIds: Set<String> = []
     var scrubberLeadingLabelFrame: CGRect?
     var scrubberTrailingLabelFrame: CGRect?
@@ -5235,6 +5451,24 @@ private struct ReaderTestHostView: View {
             model.scrubberLeadingLabelFrame = frames.currentLabel
             model.scrubberTrailingLabelFrame = frames.totalLabel
         }
+    }
+}
+
+private struct ReaderCanvasTestHostView: View {
+    @Bindable var model: ReaderTestHostModel
+
+    var body: some View {
+        MangaReaderCanvas(
+            state: model.snapshot,
+            hudVisible: model.hudVisible,
+            onToggleHud: { model.hudVisible.toggle() },
+            controller: model.controller
+        )
+        .ignoresSafeArea()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onPreferenceChange(MangaReaderPageFramesPreferenceKey.self) { model.pageFrames = $0 }
+        .onPreferenceChange(MangaReaderInteractiveFramesPreferenceKey.self) { model.interactiveFrames = $0 }
+        .onPreferenceChange(MangaReaderRetryPageIdsPreferenceKey.self) { model.retryPageIds = $0 }
     }
 }
 

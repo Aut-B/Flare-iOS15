@@ -1090,17 +1090,41 @@ public struct MangaBoundaryCardView: View {
     }
 
     public var body: some View {
+        if boundary is ChapterBoundaryUnlocked || boundary is ChapterBoundaryLocked {
+            cardContent
+                .padding(20)
+                .frame(maxWidth: 360)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                }
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: MangaReaderInteractiveFramesPreferenceKey.self,
+                            value: ["boundary_\(actionIdentifier)": proxy.frame(in: .named("manga_reader_canvas"))]
+                        )
+                    }
+                }
+                .padding(.horizontal, 24)
+        }
+    }
+
+    @ViewBuilder
+    var cardContent: some View {
         if let unlocked = boundary as? ChapterBoundaryUnlocked {
             VStack(spacing: 12) {
-                Image(systemName: "book.fill")
-                    .font(.system(size: 26, weight: .semibold))
+                Image(systemName: "book.pages.fill")
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
+                    .frame(width: 48, height: 48)
+                    .background(Color.accentColor.opacity(0.18), in: Circle())
 
                 Text(
                     verbatim: FlareAppleUILocalization.string(
-                        isPrevious ? "manga_boundary_previous_chapter" : "manga_boundary_next_chapter",
-                        fallback: isPrevious ? "Previous chapter: %@" : "Next chapter: %@",
-                        arguments: [unlocked.chapter.title]
+                        isPrevious ? "manga_reader_previous_chapter" : "manga_reader_next_chapter",
+                        fallback: isPrevious ? "Previous chapter" : "Next chapter"
                     )
                 )
                 .font(.caption)
@@ -1124,26 +1148,34 @@ public struct MangaBoundaryCardView: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
                 .accessibilityIdentifier(actionIdentifier)
             }
-            .padding(20)
-            .frame(maxWidth: 360)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 24)
         } else if let locked = boundary as? ChapterBoundaryLocked {
             VStack(spacing: 12) {
-                Image(fontAwesome: .lock)
-                    .font(.system(size: 24, weight: .semibold))
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 48, height: 48)
+                    .background(Color.secondary.opacity(0.16), in: Circle())
+
+                if !isStandaloneLocked {
+                    Text(
+                        verbatim: FlareAppleUILocalization.string(
+                            isPrevious ? "manga_reader_previous_chapter" : "manga_reader_next_chapter",
+                            fallback: isPrevious ? "Previous chapter" : "Next chapter"
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                }
 
                 Text(
                     verbatim: isStandaloneLocked
                         ? FlareAppleUILocalization.string("manga_locked_chapter_title", fallback: "Locked chapter")
-                        : FlareAppleUILocalization.string(
-                            isPrevious ? "manga_boundary_previous_chapter" : "manga_boundary_next_chapter",
-                            fallback: isPrevious ? "Previous chapter: %@" : "Next chapter: %@",
-                            arguments: [locked.chapter.title]
-                        )
+                        : locked.chapter.title
                 )
                 .font(.headline)
                 .fontWeight(.semibold)
@@ -1173,13 +1205,11 @@ public struct MangaBoundaryCardView: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                     .accessibilityIdentifier(actionIdentifier)
                 }
             }
-            .padding(20)
-            .frame(maxWidth: 360)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 24)
         }
     }
 }
