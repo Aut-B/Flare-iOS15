@@ -63,6 +63,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -151,6 +152,7 @@ private const val CHUNK_PLACEHOLDER_PREFIX: String = "__chunk_placeholder_"
 private const val CURSOR_APPEND_PREFETCH_THRESHOLD: Int = 10
 private const val MIN_CHUNK_SIZE_HINT: Int = 20
 private const val MAX_CHUNK_SIZE_HINT: Int = 200
+private const val WINDOW_SYNC_BURST_DEBOUNCE_MILLIS: Long = 120L
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 public class MangaReaderPresenter(
@@ -473,6 +475,7 @@ public class MangaReaderPresenter(
             val currentSession = session ?: return@LaunchedEffect
             if (!isPagesLoaded || currentSession.pagesLoadState !is UiState.Success) return@LaunchedEffect
             val source = currentDataSource ?: return@LaunchedEffect
+            currentSession.awaitWindowSyncIfBurst(syncUserNavTick)
             currentSession.syncChunkWindow(
                 currentPageIndex = clampedPageIndex,
                 dataSource = source,
@@ -1388,6 +1391,9 @@ private class ChapterPagesSession(
     private val pageAttempts = mutableMapOf<String, Int>()
     private val pageIndexById = mutableMapOf<String, Int>()
     private var cursorAppendJob: Job? = null
+    private var lastSyncedUserNavTick: Int = 0
+    private var lastObservedUserNavTick: Int = 0
+    private var windowSyncBurstCooldownJob: Job? = null
 
     var currentPageIndex by mutableIntStateOf(0)
     var hasStartedLoad: Boolean = false
@@ -1425,6 +1431,28 @@ private class ChapterPagesSession(
         suppressCursorAppendUntilNavigation = false
         unresolvedResumeGoal = null
         userNavTick++
+    }
+
+    suspend fun awaitWindowSyncIfBurst(navTick: Int) {
+        if (navTick == lastSyncedUserNavTick) return
+        if (navTick != lastObservedUserNavTick) {
+            lastObservedUserNavTick = navTick
+            val inBurst = windowSyncBurstCooldownJob?.isActive == true
+            windowSyncBurstCooldownJob?.cancel()
+            windowSyncBurstCooldownJob =
+                scope.launch {
+                    delay(WINDOW_SYNC_BURST_DEBOUNCE_MILLIS)
+                }
+            if (!inBurst) {
+                lastSyncedUserNavTick = navTick
+                return
+            }
+        }
+        windowSyncBurstCooldownJob?.join()
+        currentCoroutineContext().ensureActive()
+        if (lastObservedUserNavTick == navTick) {
+            lastSyncedUserNavTick = navTick
+        }
     }
 
     suspend fun loadInitial(

@@ -22,6 +22,7 @@ import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -1060,6 +1061,149 @@ class PluginRuntimePoolTest {
                 assertEquals(1, keys.size)
                 assertEquals(null, keys.single().workerLane)
             } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedCallRetriesOnFreshRuntimeAfterSiblingCancellation() =
+        runBlocking {
+            val plugin = install(pageScript(STATEFUL_PAGE))
+            val transport = GateTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            try {
+                withTimeout(5_000) {
+                    coroutineScope {
+                        val first = launch { invokePage(pool, plugin, context, request("wait")) }
+                        transport.started.await()
+                        val queued = async { invokePage(pool, plugin, context, request("normal")) }
+                        // Give queued call time to acquire the same Holder and wait on its runtime mutex.
+                        delay(50)
+                        first.cancel()
+                        val result = queued.await()
+                        assertEquals(1, result["count"]!!.jsonPrimitive.int)
+                        first.join()
+                    }
+                }
+                assertTrue(pool.issues.value.isEmpty())
+                // Subsequent call reuses the fresh runtime created by the retried caller.
+                assertEquals(2, invokePage(pool, plugin, context, request("normal"))["count"]!!.jsonPrimitive.int)
+            } finally {
+                transport.release.complete(Unit)
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedWorkerSlotCallsRetryOnFreshSlotsAfterSiblingCancellations() =
+        runBlocking {
+            val plugin = install(pageScript(WORKER_PAGE))
+            val arrived = AtomicInteger()
+            val allThreeBusy = CompletableDeferred<Unit>()
+            val releaseGate = CompletableDeferred<Unit>()
+            val transport =
+                object : CapturingTransport() {
+                    override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+                        if (request.url.endsWith("/wait")) {
+                            if (arrived.incrementAndGet() == 3) {
+                                allThreeBusy.complete(Unit)
+                            }
+                            releaseGate.await()
+                        }
+                        return super.execute(request)
+                    }
+                }
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            val key = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-1")
+            try {
+                val results =
+                    withTimeout(5_000) {
+                        coroutineScope {
+                            val firstBatch =
+                                List(3) {
+                                    launch {
+                                        pool.invokeJsonOnWorkerLane(
+                                            plugin = plugin,
+                                            key = key,
+                                            context = context,
+                                            method = PAGE_METHOD,
+                                            request = request("wait"),
+                                            lane = "manga.pageImage",
+                                            maxWorkers = 3,
+                                        )
+                                    }
+                                }
+                            allThreeBusy.await()
+                            val secondBatch =
+                                List(3) {
+                                    async {
+                                        pool
+                                            .invokeJsonOnWorkerLane(
+                                                plugin = plugin,
+                                                key = key,
+                                                context = context,
+                                                method = PAGE_METHOD,
+                                                request = request("instant"),
+                                                lane = "manga.pageImage",
+                                                maxWorkers = 3,
+                                            ).jsonObject["count"]!!
+                                            .jsonPrimitive.int
+                                    }
+                                }
+                            delay(50)
+                            firstBatch.forEach { it.cancel() }
+                            secondBatch.awaitAll().also {
+                                firstBatch.forEach { job -> job.join() }
+                            }
+                        }
+                    }
+                assertEquals(listOf(1, 1, 1), results)
+                assertTrue(pool.issues.value.isEmpty())
+            } finally {
+                releaseGate.complete(Unit)
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedCallCancelledAlongsideSiblingPropagatesCancellationWithoutRuntimeFailure() =
+        runBlocking {
+            val plugin = install(pageScript(STATEFUL_PAGE))
+            val transport = GateTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            try {
+                var queuedFailure: Throwable? = null
+                withTimeout(5_000) {
+                    coroutineScope {
+                        val first = launch { invokePage(pool, plugin, context, request("wait")) }
+                        transport.started.await()
+                        val queued =
+                            launch {
+                                try {
+                                    invokePage(pool, plugin, context, request("normal"))
+                                } catch (error: Throwable) {
+                                    queuedFailure = error
+                                    throw error
+                                }
+                            }
+                        delay(50)
+                        first.cancel()
+                        queued.cancel()
+                        first.join()
+                        queued.join()
+                    }
+                }
+                assertTrue(
+                    queuedFailure is CancellationException && queuedFailure !is TimeoutCancellationException,
+                    "Expected queued call cancellation without runtime unavailability, got $queuedFailure",
+                )
+                assertTrue(pool.issues.value.isEmpty())
+                assertEquals(1, invokePage(pool, plugin, context, request("normal"))["count"]!!.jsonPrimitive.int)
+            } finally {
+                transport.release.complete(Unit)
                 pool.close()
             }
         }

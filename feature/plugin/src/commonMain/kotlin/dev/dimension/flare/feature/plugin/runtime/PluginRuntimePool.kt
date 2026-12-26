@@ -13,6 +13,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -305,35 +307,42 @@ public class PluginRuntimePool(
         ) {
             return invokeTemporary(plugin, context, method, request, timeout, validate)
         }
-        val (selectedKey, holder, staleToClose) =
-            mutex.withLock {
-                check(!closed) { "Plugin Runtime pool is closed" }
-                plugin.session.ensureActive()
-                if (plugin.installed.pluginId in paused) throw PluginRuntimePausedException(plugin.installed.pluginId)
-                val stale = evictStaleAccountEpochsLocked(key)
-                val targetKey =
-                    if (lane != null) {
-                        selectWorkerSlotKeyLocked(key, lane, maxWorkers)
-                    } else {
-                        key
-                    }
-                val targetHolder = holders.getOrPut(targetKey) { Holder(createRuntime(plugin)) }.also { it.activeCalls++ }
-                Triple(targetKey, targetHolder, stale)
-            }
-        return try {
-            if (staleToClose.isNotEmpty()) {
-                withContext(NonCancellable) {
-                    staleToClose.forEach { it.runtime.close() }
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val (selectedKey, holder, staleToClose) =
+                mutex.withLock {
+                    check(!closed) { "Plugin Runtime pool is closed" }
+                    plugin.session.ensureActive()
+                    if (plugin.installed.pluginId in paused) throw PluginRuntimePausedException(plugin.installed.pluginId)
+                    val stale = evictStaleAccountEpochsLocked(key)
+                    val targetKey =
+                        if (lane != null) {
+                            selectWorkerSlotKeyLocked(key, lane, maxWorkers)
+                        } else {
+                            key
+                        }
+                    val targetHolder = holders.getOrPut(targetKey) { Holder(createRuntime(plugin)) }.also { it.activeCalls++ }
+                    Triple(targetKey, targetHolder, stale)
                 }
+            try {
+                if (staleToClose.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        staleToClose.forEach { it.runtime.close() }
+                    }
+                }
+                return holder.runtime.invoke(method, request, context, timeout, validate)
+            } catch (error: PluginRuntimeFatalException) {
+                withContext(NonCancellable) { handleFatal(plugin.installed.pluginId, selectedKey, holder, error) }
+                val cause = error.cause ?: error
+                if (cause is CancellationException && !error.countsTowardPause) throw cause
+                if (error.retiredByCancellation) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+                throw PluginRuntimeUnavailableException(plugin.installed.pluginId, cause)
+            } finally {
+                withContext(NonCancellable) { release(holder) }
             }
-            holder.runtime.invoke(method, request, context, timeout, validate)
-        } catch (error: PluginRuntimeFatalException) {
-            withContext(NonCancellable) { handleFatal(plugin.installed.pluginId, selectedKey, holder, error) }
-            val cause = error.cause ?: error
-            if (cause is CancellationException && !error.countsTowardPause) throw cause
-            throw PluginRuntimeUnavailableException(plugin.installed.pluginId, cause)
-        } finally {
-            withContext(NonCancellable) { release(holder) }
         }
     }
 
