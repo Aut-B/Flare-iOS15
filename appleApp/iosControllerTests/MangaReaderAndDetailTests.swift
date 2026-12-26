@@ -4565,6 +4565,301 @@ final class MangaReaderAndDetailTests: XCTestCase {
         XCTAssertEqual(handle.recordedSnapshots.first?.userAgent, "FlareSlowIOSUA/2.0")
     }
 
+    func testMangaReaderPrefetcherPreservesInFlightAcrossTurnsSkipsMemoryCacheAndCancelsOnRevision() async throws {
+        func makeMedia(_ id: String) -> UiMediaImage {
+            UiMediaImage(
+                url: "https://manga.example/prefetch/\(id).jpg",
+                previewUrl: "https://manga.example/prefetch/\(id).jpg",
+                description: id,
+                height: 1400,
+                width: 1000,
+                sensitive: false,
+                customHeaders: nil,
+                proxy: ProxyRef.Global.shared
+            )
+        }
+
+        // Verify priority ordering [+1, +2, +3, +4, +5, +6, -1, -2] deduplicated by cacheKey
+        let media = (0..<12).map { makeMedia("p\($0)") }
+        let pages = media.enumerated().map { index, item in
+            ReaderPageState(
+                id: "page-\(index)",
+                index: Int32(index),
+                status: PageMediaStatusReady(original: item, displayed: item),
+                aspectRatio: nil
+            )
+        }
+        let state = FakeMangaReaderState(
+            direction: .ltr,
+            pages: pages,
+            slots: pages.map { ReaderSlotSingle(pageIndex: $0.index) }
+        )
+        state.currentPageIndex = 3
+        state.prefetchMedia = [media[4], media[11]] // media[4] duplicates +1; media[11] is unique tail
+        let ordered = MangaReaderPrefetcher.targetMedia(state: state)
+        let expectedKeys = [
+            media[4].cacheKey,
+            media[5].cacheKey,
+            media[6].cacheKey,
+            media[7].cacheKey,
+            media[8].cacheKey,
+            media[9].cacheKey,
+            media[2].cacheKey,
+            media[1].cacheKey,
+            media[11].cacheKey,
+        ]
+        XCTAssertEqual(ordered.map(\.cacheKey), expectedKeys)
+
+        @MainActor
+        final class Recorder {
+            var startedKeys: [String] = []
+            var cancelledKeys: [String] = []
+            var activeCount = 0
+            var peakConcurrency = 0
+            var continuations: [String: CheckedContinuation<Void, Never>] = [:]
+            let cachedKeys: Set<String>
+
+            init(cachedKeys: Set<String>) {
+                self.cachedKeys = cachedKeys
+            }
+
+            func recordStart(key: String) -> String {
+                startedKeys.append(key)
+                activeCount += 1
+                peakConcurrency = max(peakConcurrency, activeCount)
+                return "\(key)#\(startedKeys.filter { $0 == key }.count)"
+            }
+
+            func recordFinish() {
+                activeCount -= 1
+            }
+
+            func recordCancel(key: String, token: String) {
+                cancelledKeys.append(key)
+                continuations.removeValue(forKey: token)?.resume()
+            }
+        }
+
+        let recorder = Recorder(cachedKeys: [media[1].cacheKey])
+        let prefetcher = MangaReaderPrefetcher(
+            isMemoryCached: { recorder.cachedKeys.contains($0) },
+            retrieveMedia: { item, _ in
+                let key = item.cacheKey
+                let token = recorder.recordStart(key: key)
+                await withTaskCancellationHandler {
+                    await withCheckedContinuation { continuation in
+                        if Task.isCancelled {
+                            continuation.resume()
+                        } else {
+                            recorder.continuations[token] = continuation
+                        }
+                    }
+                } onCancel: {
+                    Task { @MainActor in
+                        recorder.recordCancel(key: key, token: token)
+                    }
+                }
+                recorder.recordFinish()
+            }
+        )
+
+        // p1 is memory-cached -> skipped; p2, p3, p4, p5 start (max concurrency 4)
+        prefetcher.update(targets: [media[1], media[2], media[3], media[4], media[5]], displayScale: 3, revision: 1)
+        await Task.yield()
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertLessThanOrEqual(recorder.peakConcurrency, 4)
+        XCTAssertFalse(recorder.startedKeys.contains(media[1].cacheKey), "Memory-cached item must be skipped")
+        XCTAssertEqual(recorder.startedKeys.count, 4)
+
+        // Advance page: p2 and p3 remain in targets while suspended -> must NOT cancel or restart
+        prefetcher.update(targets: [media[2], media[3], media[4], media[5], media[6]], displayScale: 3, revision: 1)
+        try await Task.sleep(for: .milliseconds(20))
+        XCTAssertTrue(recorder.cancelledKeys.isEmpty, "In-flight items still in target window must not be cancelled")
+        XCTAssertEqual(recorder.startedKeys.filter { $0 == media[2].cacheKey }.count, 1)
+        XCTAssertEqual(recorder.startedKeys.filter { $0 == media[3].cacheKey }.count, 1)
+
+        // Evict p2 and p3 from target window -> p2 and p3 ARE cancelled (p6 starts)
+        prefetcher.update(targets: [media[4], media[5], media[6]], displayScale: 3, revision: 1)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(recorder.cancelledKeys.contains(media[2].cacheKey), "Evicted item p2 must be cancelled")
+        XCTAssertTrue(recorder.cancelledKeys.contains(media[3].cacheKey), "Evicted item p3 must be cancelled")
+        XCTAssertEqual(recorder.startedKeys.filter { $0 == media[6].cacheKey }.count, 1)
+
+        // Increment revision to 2 with same targets -> active rev 1 tasks cancelled and restarted
+        let rev1Starts = recorder.startedKeys.count
+        prefetcher.update(targets: [media[4], media[5], media[6]], displayScale: 3, revision: 2)
+        try await Task.sleep(for: .milliseconds(30))
+        XCTAssertTrue(recorder.cancelledKeys.contains(media[4].cacheKey))
+        XCTAssertTrue(recorder.cancelledKeys.contains(media[5].cacheKey))
+        XCTAssertTrue(recorder.cancelledKeys.contains(media[6].cacheKey))
+        XCTAssertEqual(recorder.startedKeys.count, rev1Starts + 3)
+
+        prefetcher.cancelAll()
+        try await Task.sleep(for: .milliseconds(20))
+    }
+
+    func testReaderPageCellRendersMemoryCachedStaticImageWithoutSpinnerAndPreservesTranslatingAndGifPaths() async throws {
+        let suffix = UUID().uuidString
+        let page0Media = UiMediaImage(
+            url: "https://manga.example/ch-frame0/page0-\(suffix).png",
+            previewUrl: "https://manga.example/ch-frame0/page0-\(suffix).png",
+            description: "Page 0",
+            height: 140,
+            width: 100,
+            sensitive: false,
+            customHeaders: nil,
+            proxy: ProxyRef.Global.shared
+        )
+        let page1Media = UiMediaImage(
+            url: "https://manga.example/ch-frame0/page1-\(suffix).png",
+            previewUrl: "https://manga.example/ch-frame0/page1-\(suffix).png",
+            description: "Page 1",
+            height: 140,
+            width: 100,
+            sensitive: false,
+            customHeaders: nil,
+            proxy: ProxyRef.Global.shared
+        )
+        let page2Gif = UiMediaGif(
+            url: "https://manga.example/ch-frame0/page2-\(suffix).gif",
+            previewUrl: "https://manga.example/ch-frame0/page2-\(suffix).gif",
+            description: "Page 2 GIF",
+            height: 140,
+            width: 100,
+            customHeaders: nil,
+            proxy: ProxyRef.Global.shared
+        )
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let cachedImage = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 140), format: format).image { ctx in
+            UIColor.systemBlue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 140))
+        }
+        let minimalGifBytes = Data([
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
+            0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00,
+            0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x4C, 0x01, 0x00, 0x3B,
+        ])
+
+        try await KingfisherManager.shared.cache.store(cachedImage, forKey: page0Media.cacheKey, toDisk: false)
+        try await KingfisherManager.shared.cache.store(cachedImage, forKey: page1Media.cacheKey, toDisk: false)
+        try await KingfisherManager.shared.cache.store(cachedImage, forKey: page2Gif.cacheKey, toDisk: false)
+        try await KingfisherManager.shared.cache.storeToDisk(minimalGifBytes, forKey: page2Gif.cacheKey)
+        defer {
+            KingfisherManager.shared.cache.removeImage(forKey: page0Media.cacheKey, fromDisk: false)
+            KingfisherManager.shared.cache.removeImage(forKey: page1Media.cacheKey, fromDisk: false)
+            Task { try? await KingfisherManager.shared.cache.removeImage(forKey: page2Gif.cacheKey) }
+        }
+
+        let translationState = StatefulIOSImageTranslationState()
+        translationState.itemsByURL[page1Media.url] = ImageTranslationItem(
+            loading: true,
+            translated: nil,
+            showingTranslated: false,
+            error: nil,
+            previous: nil,
+            previousWasShown: false,
+            errorDetails: nil,
+            errorDetailsVisible: false
+        )
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        // page0: cached static image -> zero UIActivityIndicatorView on frame 0 and reports (100, 140)
+        let page0State = FakeMangaReaderState(
+            direction: .ltr,
+            pages: [
+                ReaderPageState(
+                    id: "p0",
+                    index: 0,
+                    status: PageMediaStatusReady(original: page0Media, displayed: page0Media),
+                    aspectRatio: KotlinFloat(value: 100.0 / 140.0)
+                ),
+            ],
+            slots: [ReaderSlotSingle(pageIndex: 0)],
+            imageTranslation: translationState
+        )
+        window.rootViewController = UIHostingController(
+            rootView: MangaReaderCanvas(state: page0State, hudVisible: false, onToggleHud: {})
+        )
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        XCTAssertEqual(
+            countSubviews(ofType: UIActivityIndicatorView.self, in: window),
+            0,
+            "Cached static page0 must render without any spinner on frame 0"
+        )
+        try await eventually(window: window) {
+            guard let dims = page0State.loadedPageDimensions["p0"] else { return false }
+            return dims.width == 100 && dims.height == 140
+        }
+
+        // page1: cached static image while translating -> UIActivityIndicatorView IS visible
+        let page1State = FakeMangaReaderState(
+            direction: .ltr,
+            pages: [
+                ReaderPageState(
+                    id: "p1",
+                    index: 0,
+                    status: PageMediaStatusReady(original: page1Media, displayed: page1Media),
+                    aspectRatio: KotlinFloat(value: 100.0 / 140.0)
+                ),
+            ],
+            slots: [ReaderSlotSingle(pageIndex: 0)],
+            imageTranslation: translationState
+        )
+        window.rootViewController = UIHostingController(
+            rootView: MangaReaderCanvas(state: page1State, hudVisible: false, onToggleHud: {})
+        )
+        window.layoutIfNeeded()
+        try await eventually(window: window) {
+            !self.visibleSubviews(ofType: UIActivityIndicatorView.self, in: window).isEmpty
+        }
+
+        // page2: cached UiMediaGif -> renders through KFAnimatedImage (AnimatedImageView), NOT static Image(uiImage:)
+        let page2State = FakeMangaReaderState(
+            direction: .ltr,
+            pages: [
+                ReaderPageState(
+                    id: "p2",
+                    index: 0,
+                    status: PageMediaStatusReady(original: page2Gif, displayed: page2Gif),
+                    aspectRatio: KotlinFloat(value: 100.0 / 140.0)
+                ),
+            ],
+            slots: [ReaderSlotSingle(pageIndex: 0)],
+            imageTranslation: translationState
+        )
+        window.rootViewController = UIHostingController(
+            rootView: MangaReaderCanvas(state: page2State, hudVisible: false, onToggleHud: {})
+        )
+        window.layoutIfNeeded()
+        try await eventually(window: window) {
+            self.descendants(window).contains { $0 is AnimatedImageView }
+        }
+    }
+
+    func testMediaCacheMaintenanceMemoryCostLimitPolicy() {
+        XCTAssertEqual(
+            MediaCacheMaintenance.memoryCostLimit(forPhysicalMemory: 4 * 1024 * 1024 * 1024),
+            192 * 1024 * 1024
+        )
+        XCTAssertEqual(
+            MediaCacheMaintenance.memoryCostLimit(forPhysicalMemory: 512 * 1024 * 1024),
+            512 * 1024 * 1024 / 5
+        )
+    }
+
     private func eventuallyCondition(
         timeout: TimeInterval = 15,
         _ condition: @MainActor () -> Bool,
@@ -4925,6 +5220,7 @@ private final class FakeMangaReaderState: NSObject, MangaReaderPresenterState {
     var retryChapterCount = 0
     var retryChallengeFailuresCount = 0
     var loadedPageIds: Set<String> = []
+    var loadedPageDimensions: [String: (width: Float, height: Float)] = [:]
 
     init(
         direction: MangaReadingDirection,
@@ -4951,7 +5247,10 @@ private final class FakeMangaReaderState: NSObject, MangaReaderPresenterState {
         lastWideViewport = isWide
     }
 
-    func onPageDimensionsLoaded(pageId: String, width: Float, height: Float) { loadedPageIds.insert(pageId) }
+    func onPageDimensionsLoaded(pageId: String, width: Float, height: Float) {
+        loadedPageIds.insert(pageId)
+        loadedPageDimensions[pageId] = (width, height)
+    }
 
     func goToPage(pageIndex: Int32) {
         guard !pages.isEmpty else { return }

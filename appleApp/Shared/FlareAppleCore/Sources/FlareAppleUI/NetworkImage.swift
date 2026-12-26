@@ -14,6 +14,7 @@ public struct NetworkImage: View {
     private let onImageSize: ((CGSize) -> Void)?
     private let onImageFailure: (() -> Void)?
     private var downsamplingEnabled = true
+    private var fadeDisabled = false
     private let keepsCurrentImage: Bool
     @State private var prepared: PreparedMediaImage?
     @State private var preparedIdentity: String?
@@ -43,7 +44,8 @@ public struct NetworkImage: View {
                     requestModifier: prepared.requestModifier, contentMode: contentMode,
                     usesCrossfade: usesCrossfade && !keepsCurrentImage, onProgress: onProgress, onImageSize: onImageSize,
                     onImageFailure: preparedIdentity == identity ? onImageFailure : nil,
-                    downsamplingEnabled: downsamplingEnabled, shareImageID: shareImageID, keepsCurrentImage: keepsCurrentImage)
+                    downsamplingEnabled: downsamplingEnabled, fadeDisabled: fadeDisabled,
+                    shareImageID: shareImageID, keepsCurrentImage: keepsCurrentImage)
                     .id(keepsCurrentImage ? shareImageID.uuidString : prepared.key)
             } else {
                 Rectangle().fill(.placeholder).redacted(reason: .placeholder)
@@ -86,6 +88,7 @@ private struct ResolvedNetworkImage: View {
     let onImageSize: ((CGSize) -> Void)?
     var onImageFailure: (() -> Void)? = nil
     let downsamplingEnabled: Bool
+    let fadeDisabled: Bool
     let shareImageID: UUID
     let keepsCurrentImage: Bool
     @Environment(\.shareImageLoading) private var shareImageLoading
@@ -109,7 +112,7 @@ private struct ResolvedNetworkImage: View {
                     }
                     .flareAsyncCacheTypeCheck()
                     .loadDiskFileSynchronously(false)
-                    .fade(duration: keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
+                    .fade(duration: fadeDisabled || keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
                     .requestModifier(requestModifier)
                     .onProgress { receivedSize, totalSize in
                         reportProgress(receivedSize: receivedSize, totalSize: totalSize)
@@ -148,7 +151,7 @@ private struct ResolvedNetworkImage: View {
                     .flareBackgroundDecodeIfSupported()
                     .loadDiskFileSynchronously(false)
                     .resizable()
-                    .fade(duration: keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
+                    .fade(duration: fadeDisabled || keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
                     .requestModifier(requestModifier)
                     .onProgress { receivedSize, totalSize in
                         reportProgress(receivedSize: receivedSize, totalSize: totalSize)
@@ -382,6 +385,13 @@ public extension NetworkImage {
     func originalImage() -> Self {
         var result = self
         result.downsamplingEnabled = false
+        return result
+    }
+
+    /// Disable the default image fade-in transition.
+    func noFade() -> Self {
+        var result = self
+        result.fadeDisabled = true
         return result
     }
 }

@@ -25,10 +25,18 @@ public struct PreparedMediaImage {
 @MainActor
 @Observable
 public final class ProxyMediaImages {
+    private struct PreparedRouteContext {
+        let routeKey: String
+        let headers: [String: String]
+        let headerKey: String
+        let downloader: ImageDownloader
+    }
+
     public static let shared = ProxyMediaImages()
     public private(set) var revision: UInt64 = 0
     @ObservationIgnored private var observation: AnyCancellable?
     @ObservationIgnored private var downloaders: [String: (ProxyRef, String, ImageDownloader)] = [:]
+    @ObservationIgnored private var preparedContextCache: [String: PreparedRouteContext] = [:]
 
     private init() {
         observation = ProxyNetwork.shared.changes.toPublisher()
@@ -36,6 +44,7 @@ public final class ProxyMediaImages {
             .sink { [weak self] _ in
                 guard let self else { return }
                 self.revision &+= 1
+                self.invalidatePreparationCache()
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     for (key, value) in self.downloaders {
@@ -49,6 +58,10 @@ public final class ProxyMediaImages {
             }
     }
 
+    public func invalidatePreparationCache() {
+        preparedContextCache.removeAll()
+    }
+
     public func prepare(_ media: any UiMedia) async throws -> PreparedMediaImage {
         guard let url = URL(string: media.url) else { throw URLError(.badURL) }
         if !media.isRemote {
@@ -57,25 +70,49 @@ public final class ProxyMediaImages {
                                       options: [], redirectHandler: AnyRedirectHandler { _, _, request, completion in completion(request) },
                                       downloader: .default, requestModifier: AnyModifier { $0 }, key: media.cacheKey)
         }
-        let route = try await ProxyNetwork.shared.snapshot(ref: media.proxy)
-        let accountHeaders = try await MediaRequestHeaders.shared.accountHeaders(url: url.absoluteString, proxy: media.proxy)
-        let headers = (media.customHeaders ?? [:]).merging(accountHeaders) { _, accountValue in accountValue }
-        let headerData = headers.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: "\n")
-        let headerKey = SHA256.hash(data: Data(headerData.utf8)).map { String(format: "%02x", $0) }.joined()
-        let key = route.key + "|" + headerKey
-        let downloader: ImageDownloader
-        if let existing = downloaders[key] {
-            downloader = existing.2
+        let currentRevision = revision
+        let customHeadersSignature = (media.customHeaders ?? [:])
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key):\($0.value)" }
+            .joined(separator: "\n")
+        let contextKey = "\(currentRevision)|\(String(describing: media.proxy))|\(url.host ?? "")|\(customHeadersSignature)"
+        let context: PreparedRouteContext
+        if let cached = preparedContextCache[contextKey] {
+            context = cached
         } else {
-            downloader = ImageDownloader(name: key)
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.urlCredentialStorage = nil
-            configuration.urlCache = nil
-            configuration.httpCookieStorage = nil
-            ProxySessionConfigurator().configure(configuration: configuration, connection: route.connection)
-            downloader.sessionConfiguration = configuration
-            downloaders[key] = (media.proxy, route.key, downloader)
+            let route = try await ProxyNetwork.shared.snapshot(ref: media.proxy)
+            let accountHeaders = try await MediaRequestHeaders.shared.accountHeaders(url: url.absoluteString, proxy: media.proxy)
+            let headers = (media.customHeaders ?? [:]).merging(accountHeaders) { _, accountValue in accountValue }
+            let headerData = headers.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }.joined(separator: "\n")
+            let headerKey = SHA256.hash(data: Data(headerData.utf8)).map { String(format: "%02x", $0) }.joined()
+            let key = route.key + "|" + headerKey
+            let downloader: ImageDownloader
+            if let existing = downloaders[key] {
+                downloader = existing.2
+            } else {
+                downloader = ImageDownloader(name: key)
+                let configuration = URLSessionConfiguration.ephemeral
+                configuration.urlCredentialStorage = nil
+                configuration.urlCache = nil
+                configuration.httpCookieStorage = nil
+                ProxySessionConfigurator().configure(configuration: configuration, connection: route.connection)
+                downloader.sessionConfiguration = configuration
+                downloaders[key] = (media.proxy, route.key, downloader)
+            }
+            let created = PreparedRouteContext(
+                routeKey: route.key,
+                headers: headers,
+                headerKey: headerKey,
+                downloader: downloader
+            )
+            if revision == currentRevision {
+                preparedContextCache[contextKey] = created
+            }
+            context = created
         }
+        let key = context.routeKey + "|" + context.headerKey
+        let headers = context.headers
+        let downloader = context.downloader
         let redirect = AnyRedirectHandler { _, _, request, completion in
             completion(MediaTransfer.redirectedRequest(request, origin: url, headerNames: Array(headers.keys)))
         }

@@ -374,7 +374,17 @@ public final class MangaReaderInteractionController {
 }
 
 public struct MangaReaderCanvas: View {
+    private struct PrefetchTrigger: Equatable {
+        let currentPageIndex: Int32
+        let activeChapterId: String
+        let pageCount: Int
+        let readySignature: Int
+        let revision: UInt64
+        let displayScale: CGFloat
+    }
+
     @Environment(\.openURL) private var openURL
+    @Environment(\.displayScale) private var displayScale
     public let state: any MangaReaderPresenterState
     public let hudVisible: Bool
     public let onToggleHud: () -> Void
@@ -384,6 +394,7 @@ public struct MangaReaderCanvas: View {
     public let onDismissOverlay: (() -> Bool)?
     public let pageContextMenu: ((ReaderPageState, PageMediaStatusReady) -> AnyView)?
     @State private var fallbackController = MangaReaderInteractionController()
+    @State private var prefetcher = MangaReaderPrefetcher()
     @State private var canvasID = UUID()
     private let externalController: MangaReaderInteractionController?
 
@@ -537,6 +548,10 @@ public struct MangaReaderCanvas: View {
                 if viewportSize.width > 0 {
                     state.setWideViewport(isWide: isWide)
                 }
+                updatePrefetcher()
+            }
+            .onChange(of: prefetchTrigger) { _, _ in
+                updatePrefetcher()
             }
             .onChange(of: viewportSize) { _, newSize in
                 controller.updateViewportSize(newSize)
@@ -546,6 +561,7 @@ public struct MangaReaderCanvas: View {
             }
         }
         .onDisappear {
+            prefetcher.cancelAll()
             guard controller.canvasID == canvasID else { return }
             controller.canvasID = nil
             controller.stateProvider = nil
@@ -556,8 +572,47 @@ public struct MangaReaderCanvas: View {
             controller.onDismissOverlayHandler = nil
             controller.isBound = false
         }
-        .mangaPrefetchMedia(state: state)
         .accessibilityIdentifier("manga_reader_canvas")
+    }
+
+    private var prefetchTrigger: PrefetchTrigger {
+        var hasher = Hasher()
+        let pages = state.pages
+        var readyCount = 0
+        for page in pages where page.status is PageMediaStatusReady {
+            readyCount += 1
+        }
+        hasher.combine(readyCount)
+        let current = Int(state.currentPageIndex)
+        let lower = max(0, current - 2)
+        let upper = min(pages.count - 1, current + 6)
+        if lower <= upper {
+            for index in lower...upper where pages.indices.contains(index) {
+                if let ready = pages[index].status as? PageMediaStatusReady {
+                    hasher.combine(index)
+                    hasher.combine(ready.displayed.cacheKey)
+                }
+            }
+        }
+        for media in state.prefetchMedia {
+            hasher.combine(media.cacheKey)
+        }
+        return PrefetchTrigger(
+            currentPageIndex: state.currentPageIndex,
+            activeChapterId: state.activeChapterId,
+            pageCount: pages.count,
+            readySignature: hasher.finalize(),
+            revision: ProxyMediaImages.shared.revision,
+            displayScale: displayScale
+        )
+    }
+
+    private func updatePrefetcher() {
+        prefetcher.update(
+            targets: MangaReaderPrefetcher.targetMedia(state: state),
+            displayScale: displayScale,
+            revision: ProxyMediaImages.shared.revision
+        )
     }
 
     private func bindController(_ controller: MangaReaderInteractionController) {
@@ -581,24 +636,6 @@ public struct MangaReaderCanvas: View {
             openURL(url)
         } else if let direct = URL(string: rawURL) {
             openURL(direct)
-        }
-    }
-}
-
-private extension View {
-    func mangaPrefetchMedia(state: any MangaReaderPresenterState) -> some View {
-        let urlsKey = state.prefetchMedia.map { "\($0.cacheKey)|\(String(describing: $0.proxy))" }.joined(separator: "\n")
-        let taskKey = "\(urlsKey)|\(ProxyMediaImages.shared.revision)"
-        return task(id: taskKey) {
-            let items = state.prefetchMedia
-            guard !items.isEmpty else { return }
-            await withTaskGroup(of: Void.self) { group in
-                for media in items {
-                    group.addTask {
-                        _ = try? await ProxyMediaImages.shared.retrieve(media, options: [.cacheOriginalImage])
-                    }
-                }
-            }
         }
     }
 }
@@ -2978,6 +3015,7 @@ private struct ReaderPageCell: View {
 
             case .ready(let ready):
                 let translating = state.imageTranslation.item(media: ready.original).loading
+                let cachedImage = synchronousMemoryCachedImage(for: ready, isTranslating: translating)
                 if failedOriginalURL == ready.displayed.url && ready.displayed.url == ready.original.url {
                     ReaderPageErrorView(
                         error: nil,
@@ -2992,11 +3030,11 @@ private struct ReaderPageCell: View {
                     )
                 } else {
                     ZStack(alignment: alignment) {
-                        readyMediaView(ready: ready)
+                        readyMediaView(ready: ready, cachedImage: cachedImage)
                             .blur(radius: translating ? 8 : 0)
                             .id("\(page.id)|\(ready.displayed.url)|\(retryNonce)")
 
-                        if translating || (!imageLoaded && ready.displayed.isRemote && !(ready.displayed is UiMediaUgoira)) {
+                        if translating || (cachedImage == nil && !imageLoaded && ready.displayed.isRemote && !(ready.displayed is UiMediaUgoira)) {
                             ProgressView()
                                 .tint(.white)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -3012,13 +3050,29 @@ private struct ReaderPageCell: View {
                         )
                     )
                     .onAppear {
-                        if !ready.displayed.isRemote {
+                        if let cachedImage {
+                            imageLoaded = true
+                            state.onPageDimensionsLoaded(
+                                pageId: page.id,
+                                width: Float(cachedImage.size.width),
+                                height: Float(cachedImage.size.height)
+                            )
+                        } else if !ready.displayed.isRemote {
                             imageLoaded = true
                         }
                     }
                     .onChange(of: ready.displayed.url) { _, _ in
                         failedOriginalURL = nil
-                        imageLoaded = !ready.displayed.isRemote
+                        if let cachedImage {
+                            imageLoaded = true
+                            state.onPageDimensionsLoaded(
+                                pageId: page.id,
+                                width: Float(cachedImage.size.width),
+                                height: Float(cachedImage.size.height)
+                            )
+                        } else {
+                            imageLoaded = !ready.displayed.isRemote
+                        }
                     }
                 }
 
@@ -3042,11 +3096,52 @@ private struct ReaderPageCell: View {
         .accessibilityIdentifier("manga_reader_page_\(page.index)")
     }
 
+    private func synchronousMemoryCachedImage(
+        for ready: PageMediaStatusReady,
+        isTranslating: Bool
+    ) -> KFCrossPlatformImage? {
+        guard !isTranslating else { return nil }
+        let displayed = ready.displayed
+        if displayed is UiMediaUgoira || displayed is UiMediaGif {
+            return nil
+        }
+        let parsedURL = URL(string: displayed.url)
+        if AppleMediaFileExtension.isGIF(url: parsedURL) {
+            return nil
+        }
+        if let cached = KingfisherManager.shared.cache.retrieveImageInMemoryCache(forKey: displayed.cacheKey) {
+            return cached
+        }
+        if !displayed.isRemote,
+           let url = parsedURL,
+           ImageTranslationExportFile.isOwned(url),
+           let data = try? Data(contentsOf: url),
+           let image = KFCrossPlatformImage(data: data) {
+            return image
+        }
+        return nil
+    }
+
     @ViewBuilder
-    private func readyMediaView(ready: PageMediaStatusReady) -> some View {
+    private func readyMediaView(
+        ready: PageMediaStatusReady,
+        cachedImage: KFCrossPlatformImage?
+    ) -> some View {
         if let ugoira = ready.displayed as? UiMediaUgoira {
             UgoiraPlayer(media: ugoira, contentMode: contentMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        } else if let cachedImage {
+            #if os(iOS)
+            Image(uiImage: cachedImage)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            #elseif os(macOS)
+            Image(nsImage: cachedImage)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            #endif
         } else {
             NetworkImage(
                 data: ready.displayed,
@@ -3071,6 +3166,7 @@ private struct ReaderPageCell: View {
                 }
             )
             .originalImage()
+            .noFade()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         }
     }
