@@ -4121,7 +4121,7 @@ class MangaReaderPresenterTest {
     @Test
     fun rapidConsecutivePageSwitchesCoalesceWindowSyncAndSkipIntermediateRequests() =
         runTest {
-            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            val dispatcher = StandardTestDispatcher(testScheduler)
             Dispatchers.setMain(dispatcher)
             val tempDir = Files.createTempDirectory("manga-reader-burst-coalesce-test")
             val root = createTestRootPath()
@@ -4230,10 +4230,10 @@ class MangaReaderPresenterTest {
                 }
 
                 // Initial load resolves the initial window around page 0 immediately.
+                runCurrent()
                 awaitReaderState(states) { state ->
                     state.loadState is UiState.Success && (0..3).all { state.pages[it].status is PageMediaStatus.Ready }
                 }
-                // Wait for any initial Room/Molecule recomposition settle before entering virtual-time assertions.
                 runCurrent()
                 advanceTimeBy(350)
                 runCurrent()
@@ -4249,6 +4249,7 @@ class MangaReaderPresenterTest {
                 resolvedPageIds.clear()
                 for (target in listOf(20, 30, 40, 50)) {
                     advanceTimeBy(40)
+                    runCurrent()
                     states.value!!.goToPage(target)
                     Snapshot.sendApplyNotifications()
                     runCurrent()
@@ -4289,7 +4290,7 @@ class MangaReaderPresenterTest {
     @Test
     fun backgroundChunkArrivalDuringBurstDoesNotResetDebounceWindow() =
         runTest {
-            val dispatcher = UnconfinedTestDispatcher(testScheduler)
+            val dispatcher = StandardTestDispatcher(testScheduler)
             Dispatchers.setMain(dispatcher)
             val tempDir = Files.createTempDirectory("manga-reader-burst-chunk-arrival-test")
             val root = createTestRootPath()
@@ -4401,8 +4402,12 @@ class MangaReaderPresenterTest {
                     moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { states.value = it }
                 }
 
+                runCurrent()
                 awaitReaderState(states) { state -> state.loadState is UiState.Success }
-                chunk20Started.await()
+                runCurrent()
+                withContext(Dispatchers.Default) {
+                    withTimeout(5_000) { chunk20Started.await() }
+                }
                 runCurrent()
 
                 // First navigation arms the burst cooldown; second navigation 40ms later enters burst debounce (120ms).
@@ -4412,6 +4417,7 @@ class MangaReaderPresenterTest {
                 assertEquals(5, states.value!!.currentPageIndex)
 
                 advanceTimeBy(40)
+                runCurrent()
                 states.value!!.goToPage(80)
                 Snapshot.sendApplyNotifications()
                 runCurrent()
@@ -4420,9 +4426,15 @@ class MangaReaderPresenterTest {
 
                 // 70ms into the 120ms debounce, background chunk 20 finishes and bumps loadedPagesVersion.
                 advanceTimeBy(70)
+                runCurrent()
                 chunk20Gate.complete(Unit)
+                runCurrent()
                 Snapshot.sendApplyNotifications()
                 runCurrent()
+                assertTrue(
+                    states.value!!.pages[20].status is PageMediaStatus.Ready,
+                    "Expected background chunk 20 arrival to recompose mid-burst",
+                )
                 assertTrue(requestedOffsets.none { it >= 60 })
 
                 // 60ms later (130ms total after goToPage(80), but only 60ms after chunk 20 arrived), the landing window must have synced.
