@@ -1,16 +1,14 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.serialization.Serializable
 
 internal class SearchCachedPostsTool(
     private val session: AgentToolSession,
-) : SimpleTool<SearchCachedPostsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<SearchCachedPostsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Search posts already stored in Flare's local cache. This tool does not use the network and may return stale data.",
@@ -51,8 +49,8 @@ internal class SearchCachedPostsTool(
 
 internal class ListViewedPostsTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListViewedPostsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListViewedPostsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List posts from Flare's local viewed-post history. This tool does not use the network and may return stale data.",
@@ -83,8 +81,8 @@ internal class ListViewedPostsTool(
 
 internal class SearchCachedUsersTool(
     private val session: AgentToolSession,
-) : SimpleTool<SearchCachedUsersTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<SearchCachedUsersTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Search users already stored in Flare's local cache. This tool does not use the network and may return stale data.",
@@ -150,8 +148,8 @@ internal class SearchCachedUsersTool(
 
 internal class ListViewedUsersTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListViewedUsersTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListViewedUsersTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List users from Flare's local viewed-user history. This tool does not use the network and may return stale data.",

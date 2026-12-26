@@ -1245,8 +1245,9 @@ public struct MangaReaderScrubberView: View {
     public let compactSpacing: Bool
     public let onScrubbingChanged: ((Bool, Int) -> Void)?
     public let onPageSelected: (Int) -> Void
+    public let onDraggingChanged: ((Bool) -> Void)?
 
-    @State private var dragValue: Double = 0
+    @State private var dragValue: Double
     @State private var isDragging = false
 
     public init(
@@ -1255,7 +1256,8 @@ public struct MangaReaderScrubberView: View {
         isRtl: Bool,
         compactSpacing: Bool = false,
         onScrubbingChanged: ((Bool, Int) -> Void)? = nil,
-        onPageSelected: @escaping (Int) -> Void
+        onPageSelected: @escaping (Int) -> Void,
+        onDraggingChanged: ((Bool) -> Void)? = nil
     ) {
         self.pageCount = pageCount
         self.currentPageIndex = currentPageIndex
@@ -1263,6 +1265,9 @@ public struct MangaReaderScrubberView: View {
         self.compactSpacing = compactSpacing
         self.onScrubbingChanged = onScrubbingChanged
         self.onPageSelected = onPageSelected
+        self.onDraggingChanged = onDraggingChanged
+        let initialMaxPage = max(pageCount - 1, 0)
+        _dragValue = State(initialValue: Double(min(max(currentPageIndex, 0), initialMaxPage)))
     }
 
     private var maxPage: Int {
@@ -1300,8 +1305,7 @@ public struct MangaReaderScrubberView: View {
                             dragValue = Double(clampedPage)
                             if isDragging {
                                 onScrubbingChanged?(true, clampedPage)
-                            }
-                            if clampedPage != currentPageIndex {
+                            } else if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
                             }
                         }
@@ -1310,13 +1314,14 @@ public struct MangaReaderScrubberView: View {
                     step: 1,
                     onEditingChanged: { editing in
                         if editing {
-                            let clampedPage = min(max(currentPageIndex, 0), maxPage)
-                            dragValue = Double(clampedPage)
+                            let clampedPage = min(max(Int(dragValue.rounded()), 0), maxPage)
                             isDragging = true
+                            onDraggingChanged?(true)
                             onScrubbingChanged?(true, clampedPage)
                         } else {
                             let clampedPage = min(max(Int(dragValue.rounded()), 0), maxPage)
                             isDragging = false
+                            onDraggingChanged?(false)
                             onScrubbingChanged?(false, clampedPage)
                             if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
@@ -1368,6 +1373,21 @@ public struct MangaReaderScrubberView: View {
                 if abs(dragValue - target) > 0.001 {
                     dragValue = target
                 }
+            }
+        }
+        .onChange(of: pageCount) { _, _ in
+            let resetPage = min(max(currentPageIndex, 0), maxPage)
+            if isDragging {
+                isDragging = false
+                onDraggingChanged?(false)
+                onScrubbingChanged?(false, resetPage)
+            }
+            dragValue = Double(resetPage)
+        }
+        .onDisappear {
+            if isDragging {
+                isDragging = false
+                onDraggingChanged?(false)
             }
         }
     }

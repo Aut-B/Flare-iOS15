@@ -19,12 +19,14 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public interface ListMembersState {
     public val memberInfo: PagingState<UiProfile>
 }
 
+@HiddenFromObjC
 public class ListMembersPresenter(
     private val accountType: AccountType,
     private val listId: String,

@@ -5,7 +5,6 @@ package dev.dimension.flare.data.network.nostr
 import dev.dimension.flare.common.JSON
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 // Generated offline with org.rust-nostr:nostr-sdk-kmp-jvm:0.44.8, the pre-migration SDK.
 // Public test scalars only (1, repeated 0x11, secp256k1 order - 1); timestamps are fixed at 1700000000.
@@ -397,4 +396,4 @@ internal val rustNostrEventFixtures =
             }
             """.trimIndent(),
         ).jsonObject
-        .mapValues { (_, value) -> QuartzEvent.fromJson(value.toString()) }
+        .mapValues { (_, value) -> parseNostrEventJson(value.toString()) }

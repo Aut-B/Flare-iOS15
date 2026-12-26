@@ -118,6 +118,7 @@ public data class PluginMarketplaceEntryV1(
     }
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginMarketplaceCatalogV1(
     val schemaVersion: Int,

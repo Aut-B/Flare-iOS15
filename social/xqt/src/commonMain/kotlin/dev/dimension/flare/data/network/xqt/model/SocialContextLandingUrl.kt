@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class SocialContextLandingUrl (
+internal class SocialContextLandingUrl (
 
     @Contextual @SerialName(value = "url")
     val url: kotlin.String? = null,

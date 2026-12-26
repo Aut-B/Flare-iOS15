@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetPreviewDisplayTweetViewCount (
+internal class TweetPreviewDisplayTweetViewCount (
 
     @SerialName(value = "count")
     val count: kotlin.String

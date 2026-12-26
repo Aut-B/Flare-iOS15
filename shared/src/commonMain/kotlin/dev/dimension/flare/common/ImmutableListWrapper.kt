@@ -2,7 +2,9 @@ package dev.dimension.flare.common
 
 import androidx.compose.runtime.Immutable
 import kotlinx.collections.immutable.ImmutableList
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Immutable
 public data class ImmutableListWrapper<T : Any>(
     private val data: ImmutableList<T>,

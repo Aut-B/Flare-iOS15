@@ -39,7 +39,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ArticlePreview (
+internal class ArticlePreview (
 
     @SerialName(value = "article_id")
     val articleId: kotlin.Int,

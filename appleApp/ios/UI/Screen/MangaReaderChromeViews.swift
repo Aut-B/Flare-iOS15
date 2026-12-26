@@ -520,6 +520,7 @@ struct IOSMangaReaderBottomDock: View {
                     state.goToPage(pageIndex: Int32(page))
                 }
             )
+            .id(state.activeChapterId)
 
             if showJumpButtons {
                 Button {

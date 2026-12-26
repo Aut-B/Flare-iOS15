@@ -27,19 +27,17 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.profile_banner
-import dev.dimension.flare.compose.ui.profile_picture
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.render.UiRichText
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.profileName
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun CommonProfileHeader(
@@ -93,7 +91,7 @@ internal fun CommonProfileHeader(
         banner?.let {
             NetworkImage(
                 model = it,
-                contentDescription = stringResource(Res.string.profile_banner, profileName),
+                contentDescription = composeString(ComposeUiString.profile_banner, profileName),
                 modifier =
                     Modifier
 //                        .sharedElement(
@@ -148,7 +146,7 @@ internal fun CommonProfileHeader(
                     AvatarComponent(
                         data = avatar,
                         size = ProfileHeaderConstants.AVATAR_SIZE.dp,
-                        contentDescription = stringResource(Res.string.profile_picture, profileName),
+                        contentDescription = composeString(ComposeUiString.profile_picture, profileName),
 //                        beforeModifier =
 //                            Modifier
 //                                .sharedElement(

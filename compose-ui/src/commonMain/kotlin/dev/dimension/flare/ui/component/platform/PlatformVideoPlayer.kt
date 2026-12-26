@@ -12,12 +12,11 @@ import androidx.compose.ui.layout.ContentScale
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.FaceFrown
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.media_video_error
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.NetworkImage
 import dev.dimension.flare.ui.model.UiMedia
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 @Composable
 internal expect fun PlatformVideoPlayer(
@@ -40,7 +39,7 @@ internal expect fun PlatformVideoPlayer(
         ) {
             FAIcon(
                 FontAwesomeIcons.Solid.FaceFrown,
-                contentDescription = stringResource(Res.string.media_video_error),
+                contentDescription = composeString(ComposeUiString.media_video_error),
             )
         }
     },

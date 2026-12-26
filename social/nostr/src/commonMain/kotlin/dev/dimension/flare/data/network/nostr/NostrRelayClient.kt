@@ -1,22 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.relay.client.INostrClient
-import com.vitorpamplona.quartz.nip01Core.relay.client.NostrClient
-import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.FetchAllResult
-import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.fetchAllWithHooks
-import com.vitorpamplona.quartz.nip01Core.relay.client.accessories.publishAndCollectResults
-import com.vitorpamplona.quartz.nip01Core.relay.client.auth.AuthOutcome
-import com.vitorpamplona.quartz.nip01Core.relay.client.auth.RelayAuthenticator
-import com.vitorpamplona.quartz.nip01Core.relay.client.auth.authSuccessMarks
-import com.vitorpamplona.quartz.nip01Core.relay.client.auth.awaitAuthOutcome
-import com.vitorpamplona.quartz.nip01Core.relay.commands.toClient.MachineReadablePrefix
-import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebSocket
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebSocketListener
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebsocketBuilder
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
-import com.vitorpamplona.quartz.nip42RelayAuth.RelayAuthEvent
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.ktorClient
 import io.ktor.client.HttpClient
@@ -25,7 +8,6 @@ import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,31 +15,29 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.selects.select
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
+import kotlin.uuid.Uuid
+import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl as QuartzNormalizedRelayUrl
 
 internal class NostrRelayClient(
     signer: NostrEventSigner? = null,
-    relays: () -> Set<NormalizedRelayUrl> = { emptySet() },
+    relays: () -> Set<QuartzNormalizedRelayUrl> = { emptySet() },
 ) : AutoCloseable {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val httpClient = ktorClient(ProxyRef.System) { install(WebSockets) }
-    val client: INostrClient =
-        NostrClient(
-            websocketBuilder =
-                object : WebsocketBuilder {
-                    override fun build(
-                        url: NormalizedRelayUrl,
-                        out: WebSocketListener,
-                    ): WebSocket = NostrWebSocket(url, httpClient, out, scope)
+    val client: FlareNostrClient =
+        DefaultFlareNostrClient(
+            websocketFactory =
+                RelayWebSocketFactory { url, out ->
+                    NostrWebSocket(url, httpClient, out, scope)
                 },
             parentScope = scope,
         )
@@ -73,37 +53,93 @@ internal class NostrRelayClient(
     }
 }
 
-internal fun INostrClient.authenticateNostrRelays(
-    scope: CoroutineScope,
-    signer: NostrEventSigner,
-    relays: () -> Set<NormalizedRelayUrl>,
-): RelayAuthenticator =
-    RelayAuthenticator(this, scope) { relay, template, interactive ->
-        if (relay !in relays() || !signer.canSign || (!interactive && !signer.canSignWithoutInteraction)) {
-            emptyList()
-        } else {
-            val event = signer.sign(EventTemplate(template.createdAt, template.kind, template.tags, template.content))
-            listOf(event as RelayAuthEvent)
-        }
+internal class FlareRelayAuthenticator(
+    private val client: FlareNostrClient,
+    private val signer: NostrEventSigner,
+    private val relays: () -> Set<QuartzNormalizedRelayUrl>,
+) {
+    init {
+        client.setAuthHandler(::signAuthEvent)
     }
 
-internal fun normalizedNostrRelays(relays: List<String>): Set<NormalizedRelayUrl> =
-    relays.map { NormalizedRelayUrl(requireNotNull(RelayUrlNormalizer.normalizeOrNull(it)) { "Invalid Nostr relay URL: $it" }) }.toSet()
+    suspend fun signAuthEvent(
+        relay: QuartzNormalizedRelayUrl,
+        challenge: String,
+        interactive: Boolean,
+    ): SignedNostrEvent? {
+        if (relay !in relays() || !signer.canSign || (!interactive && !signer.canSignWithoutInteraction)) {
+            return null
+        }
+        val template =
+            NostrEventTemplate(
+                createdAt = Clock.System.now().epochSeconds,
+                kind = 22242,
+                tags =
+                    arrayOf(
+                        arrayOf("relay", relay.url),
+                        arrayOf("challenge", challenge),
+                    ),
+                content = "",
+            )
+        return signer.sign(template)
+    }
+
+    fun destroy() {
+        client.setAuthHandler(null)
+    }
+}
+
+internal fun FlareNostrClient.authenticateNostrRelays(
+    @Suppress("UNUSED_PARAMETER") scope: CoroutineScope,
+    signer: NostrEventSigner,
+    relays: () -> Set<QuartzNormalizedRelayUrl>,
+): FlareRelayAuthenticator = FlareRelayAuthenticator(this, signer, relays)
+
+internal fun normalizedNostrRelays(relays: List<String>): Set<QuartzNormalizedRelayUrl> =
+    relays
+        .map { raw ->
+            val normalized = requireNotNull(RelayUrlNormalizer.normalizeOrNull(raw)) { "Invalid Nostr relay URL: $raw" }
+            QuartzNormalizedRelayUrl(normalized)
+        }.toSet()
 
 internal data class NostrFetchResult(
-    val events: List<QuartzEvent>,
+    val events: List<SignedNostrEvent>,
     val anyRelayServed: Boolean,
     val detail: String? = null,
 )
 
-internal suspend fun INostrClient.fetchNostrEvents(
-    relays: Set<NormalizedRelayUrl>,
+internal suspend fun FlareNostrClient.fetchNostrEvents(
+    relays: Set<QuartzNormalizedRelayUrl>,
     filters: List<Filter>,
     timeout: Duration = 10.seconds,
-): List<QuartzEvent> = fetchNostrEventsResult(relays, filters, timeout).events
+): List<SignedNostrEvent> = fetchNostrEventsResult(relays, filters, timeout).events
 
-internal suspend fun INostrClient.fetchNostrEventsResult(
-    relays: Set<NormalizedRelayUrl>,
+private sealed interface FetchSignal {
+    data class EventReceived(
+        val relay: QuartzNormalizedRelayUrl,
+        val event: SignedNostrEvent,
+    ) : FetchSignal
+
+    data class EoseReceived(
+        val relay: QuartzNormalizedRelayUrl,
+    ) : FetchSignal
+
+    data class ClosedReceived(
+        val relay: QuartzNormalizedRelayUrl,
+        val message: String,
+    ) : FetchSignal
+
+    data object OverallTimeout : FetchSignal
+
+    data class IdleTimeout(
+        val token: Long,
+    ) : FetchSignal
+
+    data object SettleTimeout : FetchSignal
+}
+
+internal suspend fun FlareNostrClient.fetchNostrEventsResult(
+    relays: Set<QuartzNormalizedRelayUrl>,
     filters: List<Filter>,
     timeout: Duration = 10.seconds,
 ): NostrFetchResult {
@@ -121,95 +157,180 @@ internal suspend fun INostrClient.fetchNostrEventsResult(
             detail = "No filters specified",
         )
     }
-    val queries = filters.map { it.toQuartz() }
-    val events = linkedMapOf<String, QuartzEvent>()
+    val events = linkedMapOf<String, SignedNostrEvent>()
     // Replaceable lists can feed account updates, so collect their newer versions until completion.
     val settleAfterFirstEvent =
         filters.all { filter ->
             val hasReplaceableKind = filter.kinds.any { it == 0 || it == 3 || it in 10_000..19_999 || it in 30_000..39_999 }
             filter.ids.isNotEmpty() || (filter.kinds.isNotEmpty() && !hasReplaceableKind)
         }
-    var fetchResult: FetchAllResult? = null
-    coroutineScope {
-        val firstEvent = CompletableDeferred<Unit>()
-        val fetch =
-            launch {
-                fetchResult =
-                    withTimeoutOrNull(timeout) {
-                        fetchAllWithHooks(
-                            filters = relays.associateWith { queries },
-                            idleTimeoutMs = minOf(timeout.inWholeMilliseconds, 3_000),
-                        ) { _, event ->
-                            if (event.id !in events && queries.any { it.match(event) } && event.verify()) {
-                                events[event.id] = event
-                                if (settleAfterFirstEvent) firstEvent.complete(Unit)
-                                true
-                            } else {
-                                false
-                            }
-                        }
+    val idleTimeout = minOf(timeout.inWholeMilliseconds, 3_000L).milliseconds
+    val signals = Channel<FetchSignal>(Channel.UNLIMITED)
+    val subId = Uuid.random().toString()
+    val pendingRelays = relays.toMutableSet()
+    val servedRelays = mutableSetOf<QuartzNormalizedRelayUrl>()
+    val doneReasons = linkedMapOf<QuartzNormalizedRelayUrl, String>()
+    var overallTimedOut = false
+
+    subscribe(
+        subId = subId,
+        filtersByRelay = relays.associateWith { filters },
+        listener =
+            object : NostrSubscriptionListener {
+                override suspend fun onEvent(
+                    event: SignedNostrEvent,
+                    relay: QuartzNormalizedRelayUrl,
+                ) {
+                    signals.trySend(FetchSignal.EventReceived(relay, event))
+                }
+
+                override suspend fun onEose(relay: QuartzNormalizedRelayUrl) {
+                    signals.trySend(FetchSignal.EoseReceived(relay))
+                }
+
+                override suspend fun onClosed(
+                    relay: QuartzNormalizedRelayUrl,
+                    message: String,
+                ) {
+                    signals.trySend(FetchSignal.ClosedReceived(relay, message))
+                }
+            },
+    )
+    try {
+        coroutineScope {
+            val overallJob =
+                launch {
+                    delay(timeout)
+                    signals.trySend(FetchSignal.OverallTimeout)
+                }
+            var idleToken = 0L
+            var idleJob: Job =
+                launch {
+                    val token = idleToken
+                    delay(idleTimeout)
+                    signals.trySend(FetchSignal.IdleTimeout(token))
+                }
+            var settleJob: Job? = null
+
+            fun resetIdle() {
+                idleToken++
+                val token = idleToken
+                idleJob.cancel()
+                idleJob =
+                    launch {
+                        delay(idleTimeout)
+                        signals.trySend(FetchSignal.IdleTimeout(token))
                     }
             }
-        try {
-            select<Unit> {
-                fetch.onJoin { }
-                // Live events from healthy relays must not extend the wait for a silent peer.
-                firstEvent.onAwait { withTimeoutOrNull(2.seconds) { fetch.join() } }
+
+            try {
+                while (pendingRelays.isNotEmpty()) {
+                    when (val signal = signals.receive()) {
+                        is FetchSignal.EventReceived -> {
+                            val event = signal.event
+                            if (event.id !in events && filters.any { it.matches(event) } && event.verify()) {
+                                events[event.id] = event
+                                resetIdle()
+                                if (settleAfterFirstEvent && settleJob == null) {
+                                    settleJob =
+                                        launch {
+                                            delay(2.seconds)
+                                            signals.trySend(FetchSignal.SettleTimeout)
+                                        }
+                                }
+                            }
+                        }
+
+                        is FetchSignal.EoseReceived -> {
+                            servedRelays += signal.relay
+                            pendingRelays -= signal.relay
+                            resetIdle()
+                        }
+
+                        is FetchSignal.ClosedReceived -> {
+                            pendingRelays -= signal.relay
+                            doneReasons[signal.relay] = signal.message
+                        }
+
+                        FetchSignal.OverallTimeout -> {
+                            overallTimedOut = true
+                            break
+                        }
+
+                        is FetchSignal.IdleTimeout -> {
+                            if (signal.token == idleToken) break
+                        }
+
+                        FetchSignal.SettleTimeout -> {
+                            break
+                        }
+                    }
+                }
+            } finally {
+                overallJob.cancel()
+                idleJob.cancel()
+                settleJob?.cancel()
             }
-        } finally {
-            fetch.cancelAndJoin()
         }
+    } finally {
+        unsubscribe(subId)
+        signals.close()
     }
-    val result = fetchResult
-    val anyRelayServed = result?.anyRelayServed == true
+    val anyRelayServed = servedRelays.isNotEmpty()
     val detail =
         if (anyRelayServed) {
             null
-        } else if (result == null) {
+        } else if (overallTimedOut && doneReasons.isEmpty()) {
             "Timed out waiting for relays to respond"
         } else {
             buildString {
                 append("No relay completed the request")
-                if (result.doneReasons.isNotEmpty()) {
+                if (doneReasons.isNotEmpty()) {
                     append(": ")
-                    append(result.doneReasons.entries.joinToString { (relay, reason) -> "${relay.url}: $reason" })
-                } else if (result.stalled.isNotEmpty()) {
+                    append(doneReasons.entries.joinToString { (relay, reason) -> "${relay.url}: $reason" })
+                } else if (pendingRelays.isNotEmpty()) {
                     append(" (stalled: ")
-                    append(result.stalled.joinToString { it.url })
+                    append(pendingRelays.joinToString { it.url })
                     append(")")
                 }
             }
         }
     return NostrFetchResult(
-        events = events.values.sortedWith(compareByDescending<QuartzEvent> { it.createdAt }.thenBy { it.id }),
+        events = events.values.sortedWith(compareByDescending<SignedNostrEvent> { it.createdAt }.thenBy { it.id }),
         anyRelayServed = anyRelayServed,
         detail = detail,
     )
 }
 
-internal suspend fun INostrClient.publishNostrEvent(
-    event: QuartzEvent,
-    relays: Set<NormalizedRelayUrl>,
+internal suspend fun FlareNostrClient.publishNostrEvent(
+    event: SignedNostrEvent,
+    relays: Set<QuartzNormalizedRelayUrl>,
 ): String {
     require(relays.isNotEmpty()) { "No valid relay URLs available for publishing" }
     require(event.verify()) { "Cannot publish an invalid Nostr event" }
-    val authMarks = authSuccessMarks(relays)
-    val results = publishAndCollectResults(event, relays).toMutableMap()
+    val marks = authMarks(relays)
+    val results = publishAndCollect(event, relays).toMutableMap()
     val retryRelays =
         coroutineScope {
             results
-                .filterValues { !it.accepted && MachineReadablePrefix.parse(it.message) == MachineReadablePrefix.AUTH_REQUIRED }
+                .filterValues { !it.accepted && NostrMessagePrefix.parse(it.message) == NostrMessagePrefix.AUTH_REQUIRED }
                 .keys
                 .map { relay ->
                     async {
-                        relay.takeIf { awaitAuthOutcome(relay, authMarks[relay] ?: 0, settleMs = 15_000) == AuthOutcome.AUTHENTICATED }
+                        relay.takeIf {
+                            awaitAuthOutcome(
+                                relay = relay,
+                                previousMark = marks[relay] ?: AuthMark(),
+                                settleTimeout = 15.seconds,
+                            ) == RelayAuthOutcome.AUTHENTICATED
+                        }
                     }
                 }.awaitAll()
                 .filterNotNull()
                 .toSet()
         }
-    // Reuse the signed event ID so Quartz's automatic outbox retry stays idempotent.
-    if (retryRelays.isNotEmpty()) results.putAll(publishAndCollectResults(event, retryRelays))
+    // Reuse the signed event ID so automatic outbox retry stays idempotent.
+    if (retryRelays.isNotEmpty()) results.putAll(publishAndCollect(event, retryRelays))
     val required = minOf(3, relays.size)
     val accepted = results.values.count { it.accepted }
     check(accepted >= required) {
@@ -219,13 +340,13 @@ internal suspend fun INostrClient.publishNostrEvent(
     return event.id
 }
 
-// Quartz creates a fresh adapter for every dial. Each adapter reports at most one terminal event.
+// Each adapter instance corresponds to one dial and reports at most one terminal event.
 internal class NostrWebSocket(
-    private val url: NormalizedRelayUrl,
+    private val url: QuartzNormalizedRelayUrl,
     private val httpClient: HttpClient,
-    private val out: WebSocketListener,
+    private val out: RelayWebSocketListener,
     parentScope: CoroutineScope,
-) : WebSocket {
+) : RelayWebSocket {
     private val scope = CoroutineScope(parentScope.coroutineContext + SupervisorJob(parentScope.coroutineContext[Job]))
     private val started = MutableStateFlow(false)
     private val ended = MutableStateFlow(false)
@@ -243,7 +364,7 @@ internal class NostrWebSocket(
                     try {
                         if (ended.value) return@webSocket
                         connected.value = true
-                        out.onOpen(0, false)
+                        out.onOpen()
                         coroutineScope {
                             val writer = launch { for (message in messages) session.send(Frame.Text(message)) }
                             try {
@@ -263,7 +384,7 @@ internal class NostrWebSocket(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (ended.compareAndSet(false, true)) out.onFailure(e, null, null)
+                if (ended.compareAndSet(false, true)) out.onFailure(e)
             } finally {
                 connected.value = false
                 messages.close()

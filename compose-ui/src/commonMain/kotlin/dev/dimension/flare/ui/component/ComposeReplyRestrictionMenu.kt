@@ -20,20 +20,14 @@ import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.CircleCheck
 import compose.icons.fontawesomeicons.solid.Globe
 import compose.icons.fontawesomeicons.solid.Users
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.compose_x_reply_everyone
-import dev.dimension.flare.compose.ui.compose_x_reply_following
-import dev.dimension.flare.compose.ui.compose_x_reply_mentioned
-import dev.dimension.flare.compose.ui.compose_x_reply_restriction
-import dev.dimension.flare.compose.ui.compose_x_reply_verified
 import dev.dimension.flare.data.datasource.microblog.ComposeReplyRestriction
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenu
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuItem
 import dev.dimension.flare.ui.component.platform.PlatformIconButton
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun ComposeReplyRestrictionMenu(
@@ -43,8 +37,8 @@ public fun ComposeReplyRestrictionMenu(
     focusable: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val title = stringResource(Res.string.compose_x_reply_restriction)
-    val current = stringResource(restriction.labelRes)
+    val title = composeString(ComposeUiString.compose_x_reply_restriction)
+    val current = composeString(restriction.labelRes)
 
     Box(modifier = modifier) {
         PlatformIconButton(
@@ -67,7 +61,7 @@ public fun ComposeReplyRestrictionMenu(
             ComposeReplyRestriction.entries.forEach { option ->
                 val isSelected = option == restriction
                 PlatformDropdownMenuItem(
-                    text = { PlatformText(text = stringResource(option.labelRes)) },
+                    text = { PlatformText(text = composeString(option.labelRes)) },
                     onClick = {
                         expanded = false
                         onSelect(option)
@@ -85,13 +79,13 @@ public fun ComposeReplyRestrictionMenu(
     }
 }
 
-private val ComposeReplyRestriction.labelRes: StringResource
+private val ComposeReplyRestriction.labelRes: ComposeUiString
     get() =
         when (this) {
-            ComposeReplyRestriction.Everyone -> Res.string.compose_x_reply_everyone
-            ComposeReplyRestriction.Following -> Res.string.compose_x_reply_following
-            ComposeReplyRestriction.Mentioned -> Res.string.compose_x_reply_mentioned
-            ComposeReplyRestriction.Verified -> Res.string.compose_x_reply_verified
+            ComposeReplyRestriction.Everyone -> ComposeUiString.compose_x_reply_everyone
+            ComposeReplyRestriction.Following -> ComposeUiString.compose_x_reply_following
+            ComposeReplyRestriction.Mentioned -> ComposeUiString.compose_x_reply_mentioned
+            ComposeReplyRestriction.Verified -> ComposeUiString.compose_x_reply_verified
         }
 
 private val ComposeReplyRestriction.icon: ImageVector

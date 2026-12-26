@@ -43,7 +43,7 @@ import kotlinx.serialization.Contextual
 @Serializable
 @SerialName("TweetPreviewDisplay")
 
-internal data class TweetPreviewDisplay (
+internal class TweetPreviewDisplay (
 
 @SerialName(value = "cta")
     val cta: TweetPreviewDisplayCta,

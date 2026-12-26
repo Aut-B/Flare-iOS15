@@ -2,7 +2,9 @@ package dev.dimension.flare.feature.plugin.wire
 
 import dev.dimension.flare.media.UgoiraFrame
 import dev.dimension.flare.media.UgoiraMetadata
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public fun TimelineItemV1.requireValid(depth: Int = 0) {
     require(depth <= 4) { "Timeline nesting is too deep" }
     when (this) {
@@ -72,6 +74,7 @@ internal fun String?.requireActionToken() {
     require(this == null || length <= WireLimitsV1.MAX_ACTION_TOKEN_LENGTH) { "Action token is too large" }
 }
 
+@HiddenFromObjC
 public fun FeedV1.requireValid() {
     url.requireHttpsUrl(required = true)
     createdAt.requireTimestamp()
@@ -87,6 +90,7 @@ public fun FeedV1.requireValid() {
     target?.requireValid()
 }
 
+@HiddenFromObjC
 public fun MessageV1.requireValid() {
     key.requireValid()
     createdAt.requireTimestamp()
@@ -97,6 +101,7 @@ public fun MessageV1.requireValid() {
     target?.requireValid()
 }
 
+@HiddenFromObjC
 public fun NavigationTargetV1.requireValid() {
     when (this) {
         NavigationTargetV1.Unknown -> {}
@@ -139,6 +144,7 @@ public fun NavigationTargetV1.requireValid() {
     }
 }
 
+@HiddenFromObjC
 public fun PollV1.requireValid() {
     require(id.isNotBlank() && id.length <= 512) { "Invalid poll ID" }
     require(options.size in 2..100 && options.all { it.title.length <= 4_096 && it.votesCount >= 0 }) { "Invalid poll options" }
@@ -148,11 +154,13 @@ public fun PollV1.requireValid() {
     actionToken.requireActionToken()
 }
 
+@HiddenFromObjC
 public fun UgoiraMetadataV1.requireValid() {
     zipUrl.requireHttpsUrl(required = true)
     UgoiraMetadata(zipUrl, frames.map { UgoiraFrame(it.file, it.delayMillis) }).validate()
 }
 
+@HiddenFromObjC
 public fun MutationResultV1.requireUserMutationResult(expectedKey: EntityKeyV1) {
     requireValid()
     expectedKey.requireValid()

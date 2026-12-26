@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
  * @param media
  */
 @Serializable
-internal data class Entities(
+internal class Entities(
     @SerialName(value = "hashtags")
     val hashtags: kotlin.collections.List<Hashtag>? = null,
     @SerialName(value = "symbols")
@@ -50,25 +50,25 @@ internal data class Entities(
 )
 
 @Serializable
-internal data class Description(
+internal class Description(
     @SerialName(value = "urls")
     val urls: kotlin.collections.List<XqtUrl>? = null,
 )
 
 @Serializable
-internal data class Hashtag(
+internal class Hashtag(
     @SerialName("text") val text: String? = null,
     @SerialName("indices") val indices: List<Int> = emptyList(),
 )
 
 @Serializable
-internal data class Symbol(
+internal class Symbol(
     @SerialName("text") val text: String? = null,
     @SerialName("indices") val indices: List<Int> = emptyList(),
 )
 
 @Serializable
-internal data class UserMention(
+internal class UserMention(
     @SerialName("screen_name") val screenName: String? = null,
     @SerialName("name") val name: String? = null,
     @SerialName("id_str") val idStr: String? = null,

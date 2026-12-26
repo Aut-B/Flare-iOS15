@@ -41,7 +41,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ArticleCoverMediaInfo (
+internal class ArticleCoverMediaInfo (
 
     @SerialName(value = "color_info")
     val colorInfo: ArticleCoverMediaColorInfo,

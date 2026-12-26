@@ -26,6 +26,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 import kotlin.uuid.Uuid
 
+@HiddenFromObjC
 public class MisskeyCallbackPresenter(
     private val session: String?,
     private val toHome: () -> Unit,

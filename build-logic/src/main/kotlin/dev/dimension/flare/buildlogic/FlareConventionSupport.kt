@@ -91,13 +91,6 @@ class FlareAndroidApplicationSpec internal constructor(
                     useSupportLibrary = true
                 }
                 testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
-                packaging {
-                    resources {
-                        excludes.add("/META-INF/{AL2.0,LGPL2.1}")
-                        excludes.add("DebugProbesKt.bin")
-                    }
-                }
             }
 
             compileOptions {
@@ -111,7 +104,18 @@ class FlareAndroidApplicationSpec internal constructor(
             }
             packaging {
                 resources {
-                    excludes += "/META-INF/{AL2.0,LGPL2.1}"
+                    excludes += listOf(
+                        "/META-INF/{AL2.0,LGPL2.1}",
+                        "DebugProbesKt.bin",
+                        "org/fusesource/jansi/**",
+                        "META-INF/native-image/**",
+                        "META-INF/androidx/**/LICENSE.txt",
+                        "META-INF/*LICENSE*",
+                        "META-INF/DEPENDENCIES",
+                        "META-INF/*.version",
+                        "kotlin/*.kotlin_builtins",
+                        "kotlin/**/*.kotlin_builtins",
+                    )
                 }
             }
             lint {
@@ -119,6 +123,7 @@ class FlareAndroidApplicationSpec internal constructor(
             }
             androidResources {
                 generateLocaleConfig = true
+                localeFilters += project.resolveLocaleFilters()
             }
             configure()
         }
@@ -275,4 +280,35 @@ private fun Project.versionCatalog() = extensions.getByType<VersionCatalogsExten
 
 private fun KotlinMultiplatformExtension.hasTarget(name: String): Boolean {
     return targets.names.contains(name)
+}
+
+private val regionLocaleDirRegex = Regex("^([a-z]{2,3})(?:-r([A-Z]{2}))?$")
+
+private fun Project.resolveLocaleFilters(): Set<String> {
+    val resDir = file("src/main/res")
+    val qualifiers = resDir.listFiles()
+        ?.asSequence()
+        ?.filter { it.isDirectory && it.name.startsWith("values-") }
+        ?.mapNotNull { dir ->
+            val qualifier = dir.name.removePrefix("values-")
+            when {
+                regionLocaleDirRegex.matches(qualifier) -> qualifier
+                qualifier.startsWith("b+") -> qualifier
+                else -> null
+            }
+        }
+        ?.toSortedSet()
+        .orEmpty()
+    if (qualifiers.isEmpty()) return emptySet()
+
+    val filters = linkedSetOf("en")
+    qualifiers.forEach { qualifier ->
+        filters += qualifier
+        when (qualifier) {
+            "iw-rIL" -> filters += "he-rIL"
+            "no-rNO" -> filters += "nb"
+            "sr-rSP" -> filters += "sr"
+        }
+    }
+    return filters
 }

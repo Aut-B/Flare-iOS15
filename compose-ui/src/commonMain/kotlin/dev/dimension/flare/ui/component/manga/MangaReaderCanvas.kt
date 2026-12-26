@@ -93,17 +93,6 @@ import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.BookOpen
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.RotateRight
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.manga_boundary_next_chapter
-import dev.dimension.flare.compose.ui.manga_boundary_previous_chapter
-import dev.dimension.flare.compose.ui.manga_boundary_read_next
-import dev.dimension.flare.compose.ui.manga_boundary_read_previous
-import dev.dimension.flare.compose.ui.manga_locked_chapter_message
-import dev.dimension.flare.compose.ui.manga_locked_chapter_title
-import dev.dimension.flare.compose.ui.manga_open_in_browser
-import dev.dimension.flare.compose.ui.manga_page_retry
-import dev.dimension.flare.compose.ui.session_challenge_complete_verification
-import dev.dimension.flare.compose.ui.status_loadmore_error_retry
 import dev.dimension.flare.data.network.ProxyNetwork
 import dev.dimension.flare.data.repository.SessionChallengeException
 import dev.dimension.flare.ui.component.ErrorContent
@@ -132,13 +121,14 @@ import dev.dimension.flare.ui.presenter.manga.ReaderPageState
 import dev.dimension.flare.ui.presenter.manga.ReaderSlot
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 internal const val MAX_CONSTRAINED_WEBTOON_WIDTH_DP = 800
@@ -1622,7 +1612,7 @@ private fun ReaderPageErrorContent(
                 text =
                     challengeError?.displayMessage?.takeIf { it.isNotBlank() }
                         ?: error.message?.takeIf { it.isNotBlank() }
-                        ?: stringResource(Res.string.manga_page_retry),
+                        ?: composeString(ComposeUiString.manga_page_retry),
                 style = PlatformTheme.typography.body,
                 color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
@@ -1632,14 +1622,14 @@ private fun ReaderPageErrorContent(
                     onClick = { challengeLauncher(challengeError, onChallengeCompleted) },
                     modifier = Modifier.testTag("manga_page_verify_$pageId"),
                 ) {
-                    PlatformText(text = stringResource(Res.string.session_challenge_complete_verification))
+                    PlatformText(text = composeString(ComposeUiString.session_challenge_complete_verification))
                 }
                 PlatformTextButton(
                     onClick = onChallengeCompleted,
                     modifier = Modifier.testTag("manga_page_retry_$pageId"),
                 ) {
                     PlatformText(
-                        text = stringResource(Res.string.status_loadmore_error_retry),
+                        text = composeString(ComposeUiString.status_loadmore_error_retry),
                         color = Color.White.copy(alpha = 0.85f),
                     )
                 }
@@ -1654,7 +1644,7 @@ private fun ReaderPageErrorContent(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.size(6.dp))
-                    PlatformText(text = stringResource(Res.string.manga_page_retry))
+                    PlatformText(text = composeString(ComposeUiString.manga_page_retry))
                 }
             }
         }
@@ -1725,11 +1715,11 @@ private fun MangaBoundaryCard(
                     )
                     PlatformText(
                         text =
-                            stringResource(
+                            composeString(
                                 if (isPrevious) {
-                                    Res.string.manga_boundary_previous_chapter
+                                    ComposeUiString.manga_boundary_previous_chapter
                                 } else {
-                                    Res.string.manga_boundary_next_chapter
+                                    ComposeUiString.manga_boundary_next_chapter
                                 },
                                 boundary.chapter.title,
                             ),
@@ -1749,11 +1739,11 @@ private fun MangaBoundaryCard(
                     ) {
                         PlatformText(
                             text =
-                                stringResource(
+                                composeString(
                                     if (isPrevious) {
-                                        Res.string.manga_boundary_read_previous
+                                        ComposeUiString.manga_boundary_read_previous
                                     } else {
-                                        Res.string.manga_boundary_read_next
+                                        ComposeUiString.manga_boundary_read_next
                                     },
                                 ),
                         )
@@ -1786,13 +1776,13 @@ private fun MangaBoundaryCard(
                     PlatformText(
                         text =
                             if (isStandaloneLocked) {
-                                stringResource(Res.string.manga_locked_chapter_title)
+                                composeString(ComposeUiString.manga_locked_chapter_title)
                             } else {
-                                stringResource(
+                                composeString(
                                     if (isPrevious) {
-                                        Res.string.manga_boundary_previous_chapter
+                                        ComposeUiString.manga_boundary_previous_chapter
                                     } else {
-                                        Res.string.manga_boundary_next_chapter
+                                        ComposeUiString.manga_boundary_next_chapter
                                     },
                                     boundary.chapter.title,
                                 )
@@ -1802,7 +1792,7 @@ private fun MangaBoundaryCard(
                         textAlign = TextAlign.Center,
                     )
                     PlatformText(
-                        text = stringResource(Res.string.manga_locked_chapter_message, boundary.chapter.title),
+                        text = composeString(ComposeUiString.manga_locked_chapter_message, boundary.chapter.title),
                         style = PlatformTheme.typography.body,
                         color = PlatformTheme.colorScheme.caption,
                         textAlign = TextAlign.Center,
@@ -1812,7 +1802,7 @@ private fun MangaBoundaryCard(
                             onClick = { onOpenLockedUrl(boundary.openUrl) },
                             modifier = Modifier.testTag(actionTestTag),
                         ) {
-                            PlatformText(text = stringResource(Res.string.manga_open_in_browser))
+                            PlatformText(text = composeString(ComposeUiString.manga_open_in_browser))
                         }
                     }
                 }

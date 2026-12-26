@@ -10,7 +10,9 @@ import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.route.toUri
 import dev.dimension.flare.ui.route.toWebPath
 import dev.dimension.flare.web.shared.WebPresenter
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("deepLink")
 public class WebDeepLinkPresenter(
     private val onRoute: (String) -> Unit,

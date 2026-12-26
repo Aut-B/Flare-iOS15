@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("TimelineAddToModule")
-internal data class TimelineAddToModule(
+internal class TimelineAddToModule(
     @SerialName(value = "moduleEntryId")
     val moduleEntryId: kotlin.String,
     @SerialName(value = "moduleItems")

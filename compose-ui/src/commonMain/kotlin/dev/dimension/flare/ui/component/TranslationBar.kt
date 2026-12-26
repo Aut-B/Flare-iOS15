@@ -43,13 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.common.SystemUtils
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.translation_bar_failed_retry
-import dev.dimension.flare.compose.ui.translation_bar_show
-import dev.dimension.flare.compose.ui.translation_bar_show_original
-import dev.dimension.flare.compose.ui.translation_bar_translated_fallback
-import dev.dimension.flare.compose.ui.translation_bar_translated_from
-import dev.dimension.flare.compose.ui.translation_bar_translating
 import dev.dimension.flare.ui.component.platform.PlatformCircularProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformIcon
 import dev.dimension.flare.ui.component.platform.PlatformText
@@ -57,8 +50,9 @@ import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationBarState
 import dev.dimension.flare.ui.model.onClicked
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 private val TranslationBarShape = RoundedCornerShape(6.dp)
 private val TranslationBarIconSize = 13.dp
@@ -228,7 +222,7 @@ private fun translationBarLabel(
         TranslationBarState.Status.Idle -> {
             buildAnnotatedString {
                 withStyle(SpanStyle(color = actionColor)) {
-                    append(stringResource(Res.string.translation_bar_show))
+                    append(composeString(ComposeUiString.translation_bar_show))
                 }
             }
         }
@@ -236,14 +230,14 @@ private fun translationBarLabel(
         TranslationBarState.Status.Translating -> {
             buildAnnotatedString {
                 withStyle(SpanStyle(color = secondaryColor)) {
-                    append(stringResource(Res.string.translation_bar_translating))
+                    append(composeString(ComposeUiString.translation_bar_translating))
                 }
             }
         }
 
         TranslationBarState.Status.Translated -> {
             val prefix = translatedLabel(state.sourceLanguageDisplayName)
-            val showOriginal = stringResource(Res.string.translation_bar_show_original)
+            val showOriginal = composeString(ComposeUiString.translation_bar_show_original)
             buildAnnotatedString {
                 withStyle(SpanStyle(color = secondaryColor)) {
                     append(prefix)
@@ -260,7 +254,7 @@ private fun translationBarLabel(
         TranslationBarState.Status.Failed -> {
             buildAnnotatedString {
                 withStyle(SpanStyle(color = errorColor)) {
-                    append(stringResource(Res.string.translation_bar_failed_retry))
+                    append(composeString(ComposeUiString.translation_bar_failed_retry))
                 }
             }
         }
@@ -269,7 +263,7 @@ private fun translationBarLabel(
 @Composable
 private fun translatedLabel(sourceLanguageDisplayName: String?): String =
     if (!sourceLanguageDisplayName.isNullOrBlank()) {
-        stringResource(Res.string.translation_bar_translated_from, sourceLanguageDisplayName.trim())
+        composeString(ComposeUiString.translation_bar_translated_from, sourceLanguageDisplayName.trim())
     } else {
-        stringResource(Res.string.translation_bar_translated_fallback)
+        composeString(ComposeUiString.translation_bar_translated_fallback)
     }

@@ -39,7 +39,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class NotificationsResult (
+internal class NotificationsResult (
 
     @Contextual @SerialName(value = "__typename")
     val typename: TypeName,

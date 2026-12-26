@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserValue (
+internal class UserValue (
 
     @SerialName(value = "id_str")
     val idStr: kotlin.String

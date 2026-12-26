@@ -30,14 +30,13 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.mastodon_item_show_more
 import dev.dimension.flare.ui.component.status.StatusReactionRow
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import org.jetbrains.compose.resources.stringResource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -184,7 +183,7 @@ class TimelineItemPerformanceTest {
         }
         composeRule.setContent {
             MaterialTheme {
-                moreLabel = stringResource(Res.string.mastodon_item_show_more)
+                moreLabel = composeString(ComposeUiString.mastodon_item_show_more)
                 CompositionLocalProvider(LocalLayoutDirection provides direction.value) {
                     Box(Modifier.size(width.value, 500.dp)) {
                         StatusReactionRow(itemCount = itemCount.intValue, isDetail = detail.value) { index ->

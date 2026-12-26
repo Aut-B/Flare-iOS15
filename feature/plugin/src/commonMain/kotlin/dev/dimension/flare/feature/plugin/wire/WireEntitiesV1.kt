@@ -2,7 +2,9 @@ package dev.dimension.flare.feature.plugin.wire
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class RelationV1(
     val profileKey: EntityKeyV1,
@@ -17,6 +19,7 @@ public data class RelationV1(
     val hasPendingFollowRequestToYou: Boolean = false,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class SocialListV1(
     val id: String,
@@ -29,6 +32,7 @@ public data class SocialListV1(
     val readOnly: Boolean? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class DirectMessageRoomV1(
     val key: EntityKeyV1,
@@ -39,6 +43,7 @@ public data class DirectMessageRoomV1(
     val entityToken: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class DirectMessageV1(
     val key: EntityKeyV1,
@@ -51,6 +56,7 @@ public data class DirectMessageV1(
     val body: DirectMessageBodyV1? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface DirectMessageBodyV1 {
     @Serializable
@@ -71,6 +77,7 @@ public sealed interface DirectMessageBodyV1 {
     public data object Deleted : DirectMessageBodyV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class ArticleV1(
     val key: EntityKeyV1,
@@ -84,6 +91,7 @@ public data class ArticleV1(
     val blocks: List<ArticleBlockV1> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class ArticleAttributionV1(
     val siteName: String? = null,
@@ -91,6 +99,7 @@ public data class ArticleAttributionV1(
     val iconUrl: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface ArticleBlockV1 {
     @Serializable
@@ -138,6 +147,7 @@ public sealed interface ArticleBlockV1 {
     ) : ArticleBlockV1
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class GalleryOrientationV1 {
     @SerialName("horizontal")
@@ -147,6 +157,7 @@ public enum class GalleryOrientationV1 {
     Vertical,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class GalleryV1(
     val key: EntityKeyV1,
@@ -163,6 +174,7 @@ public data class GalleryV1(
     val actions: List<ActionDescriptorV1> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class TimelineDescriptorV1(
     val id: String,
@@ -173,6 +185,7 @@ public data class TimelineDescriptorV1(
     val iconUrl: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class TimelineSectionV1(
     val id: String,

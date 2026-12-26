@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class GrokTranslatedPostWithAvailability (
+internal class GrokTranslatedPostWithAvailability (
 
     @SerialName(value = "is_available")
     val isAvailable: kotlin.Boolean,

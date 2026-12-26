@@ -1,5 +1,8 @@
 package dev.dimension.flare.feature.plugin.abi
 
+import kotlin.native.HiddenFromObjC
+
+@HiddenFromObjC
 public object PluginAbiV1 {
     public const val API_VERSION: Int = 1
     public val supportedApiVersions: Set<Int> = setOf(1, 2)

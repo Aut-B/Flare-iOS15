@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param focusRects
  */
 @Serializable
-internal data class MediaOriginalInfo(
+internal class MediaOriginalInfo(
     @SerialName(value = "height")
     val height: kotlin.Int,
     @SerialName(value = "width")

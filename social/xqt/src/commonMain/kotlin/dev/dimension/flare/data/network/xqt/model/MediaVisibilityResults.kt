@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class MediaVisibilityResults (
+internal class MediaVisibilityResults (
 
     @SerialName(value = "blurred_image_interstitial")
     val blurredImageInterstitial: MediaVisibilityResultsBlurredImageInterstitial

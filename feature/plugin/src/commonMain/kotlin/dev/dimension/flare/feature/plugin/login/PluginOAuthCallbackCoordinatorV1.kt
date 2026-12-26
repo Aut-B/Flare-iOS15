@@ -7,8 +7,10 @@ import dev.dimension.flare.feature.plugin.wire.LoginSuccessV1
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.native.HiddenFromObjC
 
 /** Owns OAuth callback completion so a flow can finish with or without its original login UI. */
+@HiddenFromObjC
 public class PluginOAuthCallbackCoordinatorV1(
     private val oauth: PluginOAuthLoginCoordinatorV1,
     private val accountService: AccountService,

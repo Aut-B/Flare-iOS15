@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetInterstitialTextEntity (
+internal class TweetInterstitialTextEntity (
 
     @SerialName(value = "fromIndex")
     val fromIndex: kotlin.Int,

@@ -4,18 +4,18 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class TwitterArticle(
+internal class TwitterArticle(
     @SerialName("article_results")
     val articleResults: TwitterArticleResults? = null,
 )
 
 @Serializable
-internal data class TwitterArticleResults(
+internal class TwitterArticleResults(
     val result: TwitterArticleResult? = null,
 )
 
 @Serializable
-internal data class TwitterArticleResult(
+internal class TwitterArticleResult(
     @SerialName("content_state")
     val contentState: TwitterArticleContentState? = null,
     @SerialName("cover_media")
@@ -30,13 +30,13 @@ internal data class TwitterArticleResult(
 )
 
 @Serializable
-internal data class TwitterArticleContentState(
+internal class TwitterArticleContentState(
     val blocks: List<TwitterArticleBlock> = emptyList(),
     val entityMap: List<TwitterArticleEntityEntry> = emptyList(),
 )
 
 @Serializable
-internal data class TwitterArticleBlock(
+internal class TwitterArticleBlock(
     val data: TwitterArticleBlockData = TwitterArticleBlockData(),
     val entityRanges: List<TwitterArticleEntityRange> = emptyList(),
     val inlineStyleRanges: List<TwitterArticleInlineStyleRange> = emptyList(),
@@ -46,46 +46,45 @@ internal data class TwitterArticleBlock(
 )
 
 @Serializable
-internal data class TwitterArticleBlockData(
+internal class TwitterArticleBlockData(
     val urls: List<TwitterArticleBlockUrl> = emptyList(),
 )
 
 @Serializable
-internal data class TwitterArticleBlockUrl(
+internal class TwitterArticleBlockUrl(
     val text: String? = null,
     val fromIndex: Int? = null,
     val toIndex: Int? = null,
 )
 
 @Serializable
-internal data class TwitterArticleEntityRange(
+internal class TwitterArticleEntityRange(
     val key: Int,
     val length: Int,
     val offset: Int,
 )
 
 @Serializable
-internal data class TwitterArticleInlineStyleRange(
+internal class TwitterArticleInlineStyleRange(
     val length: Int,
     val offset: Int,
     val style: String,
 )
 
 @Serializable
-internal data class TwitterArticleEntityEntry(
+internal class TwitterArticleEntityEntry(
     val key: String? = null,
     val value: TwitterArticleEntity? = null,
 )
 
 @Serializable
-internal data class TwitterArticleEntity(
+internal class TwitterArticleEntity(
     val data: TwitterArticleEntityData = TwitterArticleEntityData(),
-    val mutability: String? = null,
     val type: String? = null,
 )
 
 @Serializable
-internal data class TwitterArticleEntityData(
+internal class TwitterArticleEntityData(
     val caption: String? = null,
     val entityKey: String? = null,
     val mediaItems: List<TwitterArticleMediaItem> = emptyList(),
@@ -93,14 +92,12 @@ internal data class TwitterArticleEntityData(
 )
 
 @Serializable
-internal data class TwitterArticleMediaItem(
-    val localMediaId: String? = null,
-    val mediaCategory: String? = null,
+internal class TwitterArticleMediaItem(
     val mediaId: String? = null,
 )
 
 @Serializable
-internal data class TwitterArticleMedia(
+internal class TwitterArticleMedia(
     val id: String? = null,
     @SerialName("media_id")
     val mediaId: String? = null,
@@ -111,7 +108,7 @@ internal data class TwitterArticleMedia(
 )
 
 @Serializable
-internal data class TwitterArticleMediaInfo(
+internal class TwitterArticleMediaInfo(
     @SerialName("__typename")
     val typeName: String? = null,
     @SerialName("original_img_height")
@@ -126,7 +123,7 @@ internal data class TwitterArticleMediaInfo(
 )
 
 @Serializable
-internal data class TwitterArticlePreviewImage(
+internal class TwitterArticlePreviewImage(
     @SerialName("original_img_height")
     val originalImgHeight: Int? = null,
     @SerialName("original_img_url")
@@ -136,7 +133,7 @@ internal data class TwitterArticlePreviewImage(
 )
 
 @Serializable
-internal data class TwitterArticleMediaVariant(
+internal class TwitterArticleMediaVariant(
     @SerialName("bit_rate")
     val bitRate: Int? = null,
     @SerialName("content_type")

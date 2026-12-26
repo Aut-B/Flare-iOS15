@@ -1084,4 +1084,17 @@
     <string name="search_clear_all">清除全部</string>
     <string name="search_for_query">搜尋「%1$s」</string>
     <string name="search_filter">篩選</string>
+    <string name="notification_unread_count">%1$d 則未讀</string>
+    <string name="notification_switch_account_description">切換通知帳號，目前 %1$s</string>
+    <string name="notification_empty_no_accounts_title">尚無支援通知的帳號</string>
+    <string name="notification_empty_no_accounts_subtitle">登入支援通知功能的帳號後，新動態會顯示在這裡。</string>
+    <string name="notification_empty_all_title">尚無通知</string>
+    <string name="notification_empty_all_subtitle">按讚、回覆、轉發和追蹤會顯示在這裡。</string>
+    <string name="notification_empty_mention_title">尚無提及</string>
+    <string name="notification_empty_mention_subtitle">提及你的貼文會顯示在這裡。</string>
+    <string name="notification_empty_comment_title">尚無留言</string>
+    <string name="notification_empty_comment_subtitle">對你貼文的回覆與留言會顯示在這裡。</string>
+    <string name="notification_empty_like_title">尚無按讚</string>
+    <string name="notification_empty_like_subtitle">對你貼文的按讚和回應會顯示在這裡。</string>
+    <string name="notification_empty_refresh">重新整理</string>
 </resources>

@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
@@ -15,8 +13,8 @@ import kotlinx.serialization.Serializable
 
 internal class ListPostActionsTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListPostActionsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListPostActionsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List executable post actions from a target post's ActionMenu. " +
@@ -83,8 +81,8 @@ internal class ExecutePostActionTool(
     private val actionHandler: (PostDataSource, PostEvent) -> Unit = { dataSource, event ->
         dataSource.postEventHandler.handleEvent(event)
     },
-) : SimpleTool<ExecutePostActionTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ExecutePostActionTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Execute an available post action from a target post's ActionMenu after explicit confirmation. " +

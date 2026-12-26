@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import com.vitorpamplona.quartz.nip19Bech32.entities.NEvent
 import com.vitorpamplona.quartz.nip19Bech32.entities.NNote
 import com.vitorpamplona.quartz.nip19Bech32.entities.NProfile
@@ -28,7 +27,6 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 class NostrFeatureTest {
     private val me = nostrTestSigner().pubKey
@@ -123,7 +121,7 @@ class NostrFeatureTest {
                 val own = nostrTestEvent("own archived post", time = 100)
                 val followed = nostrTestEvent("followed archived post", time = 99, author = 1)
                 val unrelated = nostrTestEvent(time = 101, author = 2)
-                val forged = QuartzEvent.fromJson(own.toJson().replace("own archived post", "forged archived post"))
+                val forged = parseNostrEventJson(own.toWireJson().replace("own archived post", "forged archived post"))
                 val metadata =
                     listOf(nostrTestEvent("""{"name":"alice"}""", kind = 0), nostrTestEvent("""{"name":"bob"}""", kind = 0, author = 1))
                 val requests = mutableListOf<String>()
@@ -250,7 +248,8 @@ class NostrFeatureTest {
             QuartzTestRelays(this).use { network ->
                 val own = nostrTestEvent(time = 100)
                 val theirs = nostrTestEvent(time = 101, author = 1)
-                val repost = nostrTestEvent(kind = 6, content = own.toJson(), time = 102, author = 1, tags = listOf(listOf("e", own.id)))
+                val repost =
+                    nostrTestEvent(kind = 6, content = own.toWireJson(), time = 102, author = 1, tags = listOf(listOf("e", own.id)))
                 network.storedEvents += listOf(own, theirs, repost)
                 network.service().use { service ->
                     assertEquals(listOf(own.id), service.loadHomeTimeline(20, null).ids())
@@ -353,7 +352,7 @@ class NostrFeatureTest {
                 val like = nostrTestEvent("+", kind = 7, time = 12, author = 1, tags = listOf(p, listOf("e", target.id)))
                 val reposts =
                     listOf(6, 16).map { kind ->
-                        nostrTestEvent(target.toJson(), kind, time = kind + 10L, author = 1, tags = listOf(p, listOf("e", target.id)))
+                        nostrTestEvent(target.toWireJson(), kind, time = kind + 10L, author = 1, tags = listOf(p, listOf("e", target.id)))
                     }
                 network.storedEvents += listOf(target, mention, reply, like) + reposts +
                     listOf(
@@ -454,7 +453,7 @@ class NostrFeatureTest {
                 val target = nostrTestEvent(author = 1)
                 val tags = listOf(listOf("e", target.id), listOf("p", other))
                 val like = nostrTestEvent("+", kind = 7, tags = tags)
-                val repost = nostrTestEvent(target.toJson(), kind = 6, tags = tags)
+                val repost = nostrTestEvent(target.toWireJson(), kind = 6, tags = tags)
                 network.storedEvents +=
                     listOf(
                         target,
@@ -463,7 +462,7 @@ class NostrFeatureTest {
                         repost,
                         nostrTestEvent("", kind = 7, tags = tags, author = 2),
                         nostrTestEvent("-", kind = 7, tags = tags, author = 1),
-                        nostrTestEvent(target.toJson(), kind = 16, tags = tags, author = 2),
+                        nostrTestEvent(target.toWireJson(), kind = 16, tags = tags, author = 2),
                     )
                 network.service().use { service ->
                     val post = assertNotNull(service.loadStatus(target.key()).asTimelinePostItem()).post
@@ -679,7 +678,7 @@ class NostrFeatureTest {
             val contacts = nostrTestEvent(kind = 3, tags = listOf(listOf("r", "wss://contacts.example")))
             val legacy = nostrTestEvent("""{"wss://legacy.example":{"read":true,"write":true}}""", kind = 3)
 
-            fun extract(vararg events: QuartzEvent) = NostrService.extractRelayUrls(events.map { it.toCompatEvent() })
+            fun extract(vararg events: SignedNostrEvent) = NostrService.extractRelayUrls(events.map { it.toCompatEvent() })
             assertEquals(listOf("wss://new.example"), extract(old, latest, contacts))
             assertEquals(listOf("wss://contacts.example"), extract(contacts))
             assertEquals(listOf("wss://legacy.example"), extract(legacy))
@@ -688,7 +687,7 @@ class NostrFeatureTest {
             assertTrue(extract().isEmpty())
         }
 
-    private fun QuartzEvent.key() = MicroBlogKey(id, "nostr")
+    private fun SignedNostrEvent.key() = MicroBlogKey(id, "nostr")
 
     private fun List<UiTimelineV2>.ids() = map { assertNotNull(it.asTimelinePostItem()).post.statusKey.id }
 }

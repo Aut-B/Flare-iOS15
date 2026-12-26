@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UrtEndpointOptions (
+internal class UrtEndpointOptions (
 
     @SerialName(value = "requestParams")
     val requestParams: kotlin.collections.List<UrtEndpointRequestParams> = emptyList(),

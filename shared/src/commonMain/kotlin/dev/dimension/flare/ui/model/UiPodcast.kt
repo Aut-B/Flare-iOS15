@@ -2,7 +2,9 @@ package dev.dimension.flare.ui.model
 
 import androidx.compose.runtime.Immutable
 import dev.dimension.flare.common.SerializableImmutableList
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Immutable
 public data class UiPodcast(
     val id: String,

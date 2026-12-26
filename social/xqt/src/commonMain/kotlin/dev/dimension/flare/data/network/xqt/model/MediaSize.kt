@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param w
  */
 @Serializable
-internal data class MediaSize(
+internal class MediaSize(
     @SerialName(value = "h")
     val h: kotlin.Int,
     @SerialName(value = "resize")

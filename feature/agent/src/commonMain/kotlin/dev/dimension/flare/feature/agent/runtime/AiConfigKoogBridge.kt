@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.runtime
 
 import ai.koog.http.client.KoogHttpClient
-import ai.koog.prompt.executor.clients.openai.OpenAIClientSettings
-import ai.koog.prompt.executor.clients.openai.OpenAIModels
 import ai.koog.prompt.executor.llms.MultiLLMPromptExecutor
 import ai.koog.prompt.llm.LLMCapability
 import ai.koog.prompt.llm.LLMCapability.OpenAIEndpoint
@@ -104,7 +102,7 @@ internal class AiConfigKoogBridge {
         val pinnedEndpoint = explicitEndpoint ?: retryEndpoint ?: OpenAIEndpoint.Completions.takeIf { azure }
         val contextWindow =
             openAIConfig.contextWindow?.also { require(it >= 1_024) { "Context window must be at least 1024 tokens" } }?.toLong()
-                ?: OpenAIModels.models.firstOrNull { it.id == openAIConfig.model }?.contextLength
+                ?: OPENAI_MODEL_CONTEXT_LENGTHS[openAIConfig.model]
         val extraBody = openAIConfig.extraBody.takeIf { it.isNotBlank() }?.let { JSON.parseToJsonElement(it).jsonObject }
         val params =
             LLMParams(
@@ -129,15 +127,7 @@ internal class AiConfigKoogBridge {
             AgentOpenAIClient(
                 apiKey = openAIConfig.apiKey,
                 customHeaders = openAIConfig.customHeaders,
-                settings =
-                    OpenAIClientSettings(
-                        baseUrl = baseUrl,
-                        chatCompletionsPath = "chat/completions",
-                        responsesAPIPath = "responses",
-                        embeddingsPath = "embeddings",
-                        moderationsPath = "moderations",
-                        modelsPath = "models",
-                    ),
+                baseUrl = baseUrl,
                 httpClientFactory = httpClientFactory,
                 scope = scope,
                 preferredEndpoint = preferredEndpoint,
@@ -171,5 +161,47 @@ internal class AiConfigKoogBridge {
     private companion object {
         // The agent owns conversation history, tool selection and response transport.
         val AGENT_REQUEST_FIELDS = setOf("model", "messages", "tools", "tool_choice", "stream", "stream_options", "n")
+
+        // Context lengths mirrored from moe.tlaster.koog:prompt-executor-openai-client:1.3.0 OpenAIModels.models.
+        val OPENAI_MODEL_CONTEXT_LENGTHS =
+            mapOf(
+                "gpt-4o" to 128_000L,
+                "gpt-4o-mini" to 128_000L,
+                "gpt-4.1" to 1_047_576L,
+                "gpt-4.1-nano" to 1_047_576L,
+                "gpt-4.1-mini" to 1_047_576L,
+                "o1" to 200_000L,
+                "o3" to 200_000L,
+                "o3-mini" to 200_000L,
+                "o4-mini" to 200_000L,
+                "gpt-5" to 400_000L,
+                "gpt-5-mini" to 400_000L,
+                "gpt-5-nano" to 400_000L,
+                "gpt-5-codex" to 400_000L,
+                "gpt-5-pro" to 400_000L,
+                "gpt-5.1" to 400_000L,
+                "gpt-5.1-codex" to 400_000L,
+                "gpt-5.1-codex-max" to 400_000L,
+                "gpt-5.2" to 400_000L,
+                "gpt-5.2-pro" to 400_000L,
+                "gpt-5.2-codex" to 400_000L,
+                "gpt-5.3-codex" to 400_000L,
+                "gpt-5.4" to 1_050_000L,
+                "gpt-5.4-mini" to 400_000L,
+                "gpt-5.4-nano" to 400_000L,
+                "gpt-5.4-pro" to 1_050_000L,
+                "gpt-5.5" to 1_050_000L,
+                "gpt-5.5-pro" to 1_050_000L,
+                "gpt-5.6-sol" to 1_050_000L,
+                "gpt-5.6-terra" to 1_050_000L,
+                "gpt-5.6-luna" to 1_050_000L,
+                "gpt-audio" to 128_000L,
+                "gpt-4o-mini-audio-preview" to 128_000L,
+                "gpt-4o-audio-preview" to 128_000L,
+                "text-embedding-3-small" to 8_191L,
+                "text-embedding-3-large" to 8_191L,
+                "text-embedding-ada-002" to 8_191L,
+                "omni-moderation-latest" to 32_768L,
+            )
     }
 }

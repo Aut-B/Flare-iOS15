@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class DisplayTreatment (
+internal class DisplayTreatment (
 
     @SerialName(value = "actionText")
     val actionText: kotlin.String,

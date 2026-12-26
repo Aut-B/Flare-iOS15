@@ -3,7 +3,9 @@ package dev.dimension.flare.feature.plugin.wire
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class HttpRequestV1(
     val method: String = "GET",
@@ -16,6 +18,7 @@ public data class HttpRequestV1(
     val redirect: HttpRedirectV1? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public enum class HttpRedirectV1 {
     @SerialName("follow")
@@ -25,6 +28,7 @@ public enum class HttpRedirectV1 {
     Manual,
 }
 
+@HiddenFromObjC
 @Serializable
 public sealed interface HttpAuthorizationV1 {
     @Serializable
@@ -41,12 +45,14 @@ public sealed interface HttpAuthorizationV1 {
     ) : HttpAuthorizationV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class HttpCookieV1(
     val name: String,
     val value: String,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface HttpBodyV1 {
     @Serializable
@@ -75,6 +81,7 @@ public sealed interface HttpBodyV1 {
     ) : HttpBodyV1
 }
 
+@HiddenFromObjC
 @Serializable
 public sealed interface HttpMultipartPartV1 {
     public val name: String
@@ -97,6 +104,7 @@ public sealed interface HttpMultipartPartV1 {
     ) : HttpMultipartPartV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class HttpResponseV1(
     val status: Int,
@@ -106,6 +114,7 @@ public data class HttpResponseV1(
     val redirectUrl: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public enum class PluginErrorCodeV1 {
     AuthenticationRequired,
@@ -120,12 +129,14 @@ public enum class PluginErrorCodeV1 {
     Cancelled,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginChallengeV1(
     val url: String,
     val seedCookies: List<HttpCookieV1> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class PluginErrorV1(
     val code: PluginErrorCodeV1,

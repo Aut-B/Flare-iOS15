@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserResultByScreenNameCore (
+internal class UserResultByScreenNameCore (
 
     @SerialName(value = "name")
     val name: kotlin.String,

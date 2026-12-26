@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
  * @param small
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentMediaSizes(
+internal class InboxConversationTimelineMessageDataAttachmentMediaSizes(
     @SerialName(value = "thumb")
     val thumb: InboxConversationTimelineMessageDataAttachmentMediaSize? = null,
     @SerialName(value = "large")

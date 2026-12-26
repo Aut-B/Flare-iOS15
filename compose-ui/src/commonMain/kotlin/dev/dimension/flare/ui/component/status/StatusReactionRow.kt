@@ -8,11 +8,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.mastodon_item_show_more
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalLayoutApi::class)
 // The indexed layout in our Compose version bounds composition to the visible rows.
@@ -34,7 +33,7 @@ internal fun StatusReactionRow(
         overflow =
             ContextualFlowRowOverflow.expandIndicator {
                 PlatformText(
-                    text = stringResource(Res.string.mastodon_item_show_more),
+                    text = composeString(ComposeUiString.mastodon_item_show_more),
                     style = PlatformTheme.typography.postBody,
                     color = StatusComponentDefaults.secondaryColor,
                 )

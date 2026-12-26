@@ -62,14 +62,13 @@ import androidx.media3.ui.compose.state.rememberPresentationState
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CirclePlay
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.media_play_video
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.core.annotation.Provided
 import org.koin.core.annotation.Single
@@ -162,7 +161,7 @@ public fun VideoPlayer(
                 MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                     FAIcon(
                         FontAwesomeIcons.Solid.CirclePlay,
-                        contentDescription = stringResource(Res.string.media_play_video),
+                        contentDescription = composeString(ComposeUiString.media_play_video),
                         modifier =
                             Modifier
                                 .size(16.dp),

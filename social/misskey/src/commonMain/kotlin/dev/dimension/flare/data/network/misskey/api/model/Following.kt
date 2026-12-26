@@ -22,7 +22,7 @@ import kotlinx.serialization.Serializable
  * *
  * @param id * @param createdAt * @param followeeId * @param followerId * @param followee * @param follower */
 @Serializable
-internal data class Following(
+internal class Following(
     @SerialName(value = "id") val id: kotlin.String,
     @SerialName(value = "createdAt") val createdAt: kotlin.String,
     @SerialName(value = "followeeId") val followeeId: kotlin.String,

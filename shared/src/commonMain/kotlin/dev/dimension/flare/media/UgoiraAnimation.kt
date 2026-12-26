@@ -1,6 +1,7 @@
 package dev.dimension.flare.media
 
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
 @Serializable
 public data class UgoiraFrame(
@@ -8,6 +9,7 @@ public data class UgoiraFrame(
     val delayMillis: Int,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class UgoiraMetadata(
     val zipUrl: String,

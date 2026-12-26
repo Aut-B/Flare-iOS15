@@ -7,7 +7,9 @@ import dev.dimension.flare.data.model.SettingsExport
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.di.koinInject
 import kotlinx.coroutines.flow.first
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class ExportSettingsPresenter : PresenterBase<ExportState>() {
     private val settingsRepository: SettingsRepository by koinInject()
 

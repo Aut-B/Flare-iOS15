@@ -12,7 +12,9 @@ import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.ui.presenter.guestMastodonHomeTimelineTab
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class HomeTabItemPresenter(
     private val id: String,
 ) : PresenterBase<HomeTabItemPresenter.State>() {

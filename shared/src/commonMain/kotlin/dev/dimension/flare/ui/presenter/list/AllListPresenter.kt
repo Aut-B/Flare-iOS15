@@ -19,11 +19,13 @@ import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.map
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
 /**
  * Retrieving lists.
  * This presenter should be used for displaying lists.
  */
+@HiddenFromObjC
 public class AllListPresenter(
     private val accountType: AccountType,
 ) : PresenterBase<AllListState>() {

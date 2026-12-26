@@ -8,6 +8,7 @@ import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlin.native.HiddenFromObjC
 
 public enum class SearchTabKind {
     Timeline,
@@ -22,12 +23,14 @@ public data class SearchTabFilterOption(
     public val title: UiText,
 )
 
+@HiddenFromObjC
 @Immutable
 public data class SearchTabFilter(
     public val options: ImmutableList<SearchTabFilterOption>,
     public val defaultOptionId: String,
 )
 
+@HiddenFromObjC
 @Immutable
 public data class SearchTab(
     public val id: String,
@@ -97,6 +100,7 @@ public data class SearchTab(
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public data class SearchSuggestions(
     public val users: ImmutableList<UiProfile> = persistentListOf(),

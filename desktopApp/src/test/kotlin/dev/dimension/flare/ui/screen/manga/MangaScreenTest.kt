@@ -14,6 +14,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -407,6 +408,59 @@ class MangaScreenTest {
             click(Offset(canvasBounds.width * 0.5f, canvasBounds.height * 0.5f))
         }
         compose.onNodeWithTag("manga_reader_collapsed_page_badge").assertIsDisplayed()
+    }
+
+    @Test
+    fun readerPageSliderPreviewsDuringDragAndCommitsOnRelease() {
+        val fakeReaderState = FakeDesktopReaderState(pageCount = 20, initialDirection = MangaReadingDirection.Ltr)
+
+        compose.setContent {
+            FlareTheme(isDarkTheme = true) {
+                Box(Modifier.size(900.dp, 700.dp)) {
+                    MangaReaderContent(
+                        state = fakeReaderState,
+                        onBack = {},
+                    )
+                }
+            }
+        }
+
+        val sliderBounds = compose.onNodeWithTag("manga_reader_page_slider").fetchSemanticsNode().boundsInRoot
+        val centerY = sliderBounds.height * 0.5f
+        compose.onNodeWithTag("manga_reader_page_slider").performTouchInput {
+            down(Offset(sliderBounds.width * 0.05f, centerY))
+            moveTo(Offset(sliderBounds.width * 0.30f, centerY))
+            moveTo(Offset(sliderBounds.width * 0.60f, centerY))
+            moveTo(Offset(sliderBounds.width * 0.85f, centerY))
+        }
+        compose.runOnIdle {
+            assertTrue(
+                "Dragging slider must not commit intermediate goToPage calls before release, got ${fakeReaderState.goToPageHistory}",
+                fakeReaderState.goToPageHistory.isEmpty(),
+            )
+            assertEquals(0, fakeReaderState.currentPageIndex)
+            val previewDescription =
+                compose
+                    .onNodeWithTag("manga_reader_page_slider")
+                    .fetchSemanticsNode()
+                    .config[SemanticsProperties.StateDescription]
+            val previewPage = Regex("""\d+""").find(previewDescription)?.value?.toIntOrNull()
+            assertTrue(
+                "Expected live drag preview stateDescription >= 15 (1-based) before release, got '$previewDescription'",
+                previewPage != null && previewPage >= 15,
+            )
+        }
+
+        compose.onNodeWithTag("manga_reader_page_slider").performTouchInput {
+            up()
+        }
+        compose.runOnIdle {
+            assertEquals(1, fakeReaderState.goToPageHistory.size)
+            assertTrue(
+                "Expected release near 85% of 20-page LTR slider to land >= 14, got ${fakeReaderState.currentPageIndex}",
+                fakeReaderState.currentPageIndex >= 14,
+            )
+        }
     }
 
     @Test
@@ -2398,6 +2452,7 @@ private class FakeDesktopReaderState(
                 }.toImmutableList()
         }
     val selectedChapterIds = mutableListOf<String>()
+    val goToPageHistory = mutableListOf<Int>()
     override val previousBoundary: ChapterBoundary = ChapterBoundary.None
     override val nextBoundary: ChapterBoundary = ChapterBoundary.None
     override val prefetchMedia: ImmutableList<UiMedia.Image> = persistentListOf()
@@ -2436,7 +2491,9 @@ private class FakeDesktopReaderState(
     ) {}
 
     override fun goToPage(pageIndex: Int) {
-        currentPageIndex = pageIndex.coerceIn(0, pages.lastIndex)
+        val clamped = pageIndex.coerceIn(0, pages.lastIndex)
+        goToPageHistory += clamped
+        currentPageIndex = clamped
     }
 
     override fun goToSlot(slotIndex: Int) {

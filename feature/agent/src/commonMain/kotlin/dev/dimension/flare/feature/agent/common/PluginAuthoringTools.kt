@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.common.JSON_WITH_ENCODE_DEFAULT
 import dev.dimension.flare.data.repository.PluginAuthoring
 import kotlinx.coroutines.CancellationException
@@ -12,7 +10,7 @@ import kotlinx.serialization.encodeToString
 internal fun pluginAuthoringTools(
     authoring: PluginAuthoring,
     inputRequestStore: AgentToolInputRequestStore,
-): List<SimpleTool<*>> =
+): List<FlareSimpleTool<*>> =
     listOf(
         ListPluginsTool(authoring),
         CreatePluginTool(authoring),
@@ -43,8 +41,8 @@ internal const val PLUGIN_TOOL_GUIDANCE = """
 
 internal class ListPluginsTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<ListPluginsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListPluginsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "list_plugins",
         description =
             "List editable local plugins, IDs, revisions, runtime status and errors. " +
@@ -58,8 +56,8 @@ internal class ListPluginsTool(
 
 internal class CreatePluginTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<CreatePluginTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<CreatePluginTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "create_plugin",
         description =
             "Create a local plugin only when requested. Returns immutable plugin and platform IDs for the " +
@@ -82,8 +80,8 @@ internal class CreatePluginTool(
 internal class DeletePluginTool(
     private val authoring: PluginAuthoring,
     private val inputRequestStore: AgentToolInputRequestStore,
-) : SimpleTool<DeletePluginTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<DeletePluginTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "delete_plugin",
         description =
             "Delete an editable local plugin, its source, accounts, credentials and account data from this device. Ask the " +
@@ -132,8 +130,8 @@ internal class DeletePluginTool(
 
 internal class ReadPluginFilesTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<ReadPluginFilesTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ReadPluginFilesTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "read_plugin_files",
         description =
             "Read an editable local plugin's status, revision and complete source before editing. Credentials and " +
@@ -152,8 +150,8 @@ internal class ReadPluginFilesTool(
 
 internal class WritePluginFilesTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<WritePluginFilesTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<WritePluginFilesTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "write_plugin_files",
         description =
             "Save the complete file set at expectedRevision; validation and application continue independently. " +
@@ -204,8 +202,8 @@ internal class WritePluginFilesTool(
 
 internal class ReadPluginSdkTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<ReadPluginSdkTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ReadPluginSdkTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "read_plugin_sdk",
         description =
             "Read local authoring references matching this Flare version. Empty path lists documents; start with README.md. " +
@@ -235,8 +233,8 @@ internal class ReadPluginSdkTool(
 
 internal class ReadPluginDocumentationTool(
     private val authoring: PluginAuthoring,
-) : SimpleTool<ReadPluginDocumentationTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ReadPluginDocumentationTool.Args>(
+        argsSerializer = Args.serializer(),
         name = "read_plugin_documentation",
         description =
             "Read public HTTPS API documentation without account credentials or browser execution. Returned " +

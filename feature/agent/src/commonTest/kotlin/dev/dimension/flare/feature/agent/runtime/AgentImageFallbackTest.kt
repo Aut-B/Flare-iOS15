@@ -1,18 +1,17 @@
 package dev.dimension.flare.feature.agent.runtime
 
 import ai.koog.agents.chatMemory.feature.ChatHistoryProvider
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.message.AttachmentContent
 import ai.koog.prompt.message.AttachmentSource
 import ai.koog.prompt.message.Message
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.feature.agent.common.AgentPhase
 import dev.dimension.flare.feature.agent.common.AgentToolSet
 import dev.dimension.flare.feature.agent.common.FlareAgentRequest
+import dev.dimension.flare.feature.agent.common.FlareSimpleTool
 import dev.dimension.flare.feature.agent.common.createAgent
 import dev.dimension.flare.ui.model.UiMedia
 import io.ktor.client.HttpClient
@@ -420,7 +419,7 @@ class AgentImageFallbackTest {
         override suspend fun load(conversationId: String): List<Message> = messages
     }
 
-    private class EchoTool : SimpleTool<EchoTool.Args>(argsType = typeToken<Args>(), name = "echo", description = "Echo text") {
+    private class EchoTool : FlareSimpleTool<EchoTool.Args>(argsSerializer = Args.serializer(), name = "echo", description = "Echo text") {
         var calls = 0
 
         @Serializable

@@ -2,7 +2,9 @@ package dev.dimension.flare.feature.plugin.wire
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public enum class TextLengthModeV1 {
     @SerialName("codePoints")
@@ -15,6 +17,7 @@ public enum class TextLengthModeV1 {
     Utf16Chars,
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class TextInputKindV1 {
     @SerialName("plain")
@@ -27,6 +30,7 @@ public enum class TextInputKindV1 {
     Date,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class ProfileImageSlotV1(
     val currentUrl: String? = null,
@@ -37,6 +41,7 @@ public data class ProfileImageSlotV1(
     val maxBytes: Long? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class ProfileTextSlotV1(
     val value: String,
@@ -46,18 +51,21 @@ public data class ProfileTextSlotV1(
     val placeholder: WireTextV1? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditKeyValueEntryV1(
     val key: String,
     val value: String,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditSelectOptionV1(
     val id: String,
     val label: WireTextV1,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface AccountEditFieldV1 {
     public val id: String
@@ -113,6 +121,7 @@ public sealed interface AccountEditFieldV1 {
     ) : AccountEditFieldV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditSectionV1(
     val id: String,
@@ -120,6 +129,7 @@ public data class AccountEditSectionV1(
     val fields: List<AccountEditFieldV1> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditLinkV1(
     val id: String,
@@ -129,6 +139,7 @@ public data class AccountEditLinkV1(
     val url: String,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditDraftV1(
     val banner: ProfileImageSlotV1? = null,
@@ -140,6 +151,7 @@ public data class AccountEditDraftV1(
     val revision: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed interface ProfileImageUpdateV1 {
     @Serializable
@@ -163,6 +175,7 @@ public sealed interface ProfileImageUpdateV1 {
     public data object Remove : ProfileImageUpdateV1
 }
 
+@HiddenFromObjC
 @Serializable
 public sealed interface AccountEditFieldValueV1 {
     @Serializable
@@ -190,6 +203,7 @@ public sealed interface AccountEditFieldValueV1 {
     ) : AccountEditFieldValueV1
 }
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditUpdateRequestV1(
     val revision: String? = null,
@@ -200,6 +214,7 @@ public data class AccountEditUpdateRequestV1(
     val values: Map<String, AccountEditFieldValueV1> = emptyMap(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class AccountEditUpdateResultV1(
     val profile: ProfileV1? = null,

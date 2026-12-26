@@ -36,7 +36,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("accounts")
 public class AccountsPresenter : PresenterBase<AccountsState>() {
     private val accountRepository: AccountRepository by koinInject()

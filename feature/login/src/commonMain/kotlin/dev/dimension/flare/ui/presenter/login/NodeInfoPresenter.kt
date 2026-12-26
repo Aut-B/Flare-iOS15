@@ -34,7 +34,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("loginServiceSelect")
 public class NodeInfoPresenter : PresenterBase<NodeInfoState>() {
     private val loginPlatformRegistry: LoginPlatformRegistry by koinInject()

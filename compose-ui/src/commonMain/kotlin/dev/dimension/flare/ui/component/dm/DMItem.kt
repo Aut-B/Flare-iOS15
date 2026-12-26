@@ -22,10 +22,6 @@ import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CircleExclamation
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.dm_deleted
-import dev.dimension.flare.compose.ui.dm_sending
-import dev.dimension.flare.compose.ui.send
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
@@ -46,8 +42,9 @@ import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun DMItem(
@@ -99,7 +96,7 @@ public fun DMItem(
                     ) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CircleExclamation,
-                            contentDescription = stringResource(Res.string.send),
+                            contentDescription = composeString(ComposeUiString.send),
                             tint = PlatformTheme.colorScheme.error,
                         )
                     }
@@ -128,7 +125,7 @@ public fun DMItem(
 
                     UiDMItem.Message.Deleted -> {
                         PlatformText(
-                            text = stringResource(Res.string.dm_deleted),
+                            text = composeString(ComposeUiString.dm_deleted),
                             style = PlatformTheme.typography.caption,
                             color = PlatformTheme.colorScheme.onCard,
                         )
@@ -206,7 +203,7 @@ public fun DMItem(
             }
             if (item.sendState == UiDMItem.SendState.Sending) {
                 PlatformText(
-                    text = stringResource(Res.string.dm_sending),
+                    text = composeString(ComposeUiString.dm_sending),
                     style = PlatformTheme.typography.caption,
                     color = PlatformTheme.colorScheme.onCard,
                 )

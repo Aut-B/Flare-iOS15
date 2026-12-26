@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param `data`
  */
 @Serializable
-internal data class ProfileResponse(
+internal class ProfileResponse(
     @SerialName(value = "data")
     val `data`: ProfileResponseData,
     @SerialName(value = "errors")

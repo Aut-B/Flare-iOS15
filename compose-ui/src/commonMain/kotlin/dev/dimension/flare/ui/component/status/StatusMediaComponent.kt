@@ -66,16 +66,6 @@ import compose.icons.fontawesomeicons.solid.Download
 import compose.icons.fontawesomeicons.solid.EyeSlash
 import compose.icons.fontawesomeicons.solid.ShareNodes
 import dev.dimension.flare.common.SystemUtils
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.hide_sensitive_media
-import dev.dimension.flare.compose.ui.media_menu_copy_link
-import dev.dimension.flare.compose.ui.media_menu_download
-import dev.dimension.flare.compose.ui.media_menu_download_all
-import dev.dimension.flare.compose.ui.media_menu_share_image
-import dev.dimension.flare.compose.ui.media_play_video
-import dev.dimension.flare.compose.ui.media_view_alt_text
-import dev.dimension.flare.compose.ui.show_sensitive_media
-import dev.dimension.flare.compose.ui.status_sensitive_media
 import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
@@ -111,10 +101,11 @@ import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -185,8 +176,8 @@ internal fun StatusMediaComponent(
                 it
             }
         }
-    val showSensitiveMediaLabel = stringResource(Res.string.show_sensitive_media)
-    val hideSensitiveMediaLabel = stringResource(Res.string.hide_sensitive_media)
+    val showSensitiveMediaLabel = composeString(ComposeUiString.show_sensitive_media)
+    val hideSensitiveMediaLabel = composeString(ComposeUiString.hide_sensitive_media)
     Box(
         modifier =
             if (usesCarousel) {
@@ -324,7 +315,7 @@ internal fun StatusMediaComponent(
                                         .mediaBadgePadding(horizontal = 16.dp, vertical = 16.dp),
                             ) {
                                 PlatformText(
-                                    text = stringResource(Res.string.status_sensitive_media),
+                                    text = composeString(ComposeUiString.status_sensitive_media),
                                 )
                             }
                         } else {
@@ -552,7 +543,7 @@ private fun StatusMediaItem(
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val uriHandler = LocalUriHandler.current
-    val viewAltTextLabel = stringResource(Res.string.media_view_alt_text)
+    val viewAltTextLabel = composeString(ComposeUiString.media_view_alt_text)
     val appearanceSettings = LocalTimelineAppearance.current
     val mediaActionConfig = LocalTimelineMediaActionConfig.current
     val borderColor =
@@ -690,7 +681,7 @@ private fun TimelineMediaDropdownMenu(
     ) {
         if (media !is UiMedia.Ugoira || mediaActionConfig.canSaveUgoira) {
             TimelineMediaMenuItem(
-                label = stringResource(Res.string.media_menu_download),
+                label = composeString(ComposeUiString.media_menu_download),
                 icon = {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.Download,
@@ -704,7 +695,7 @@ private fun TimelineMediaDropdownMenu(
             )
             if (showDownloadAll) {
                 TimelineMediaMenuItem(
-                    label = stringResource(Res.string.media_menu_download_all),
+                    label = composeString(ComposeUiString.media_menu_download_all),
                     icon = {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Download,
@@ -720,7 +711,7 @@ private fun TimelineMediaDropdownMenu(
         }
         if (media is UiMedia.Image && mediaActionConfig.showShareImage) {
             TimelineMediaMenuItem(
-                label = stringResource(Res.string.media_menu_share_image),
+                label = composeString(ComposeUiString.media_menu_share_image),
                 icon = {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.ShareNodes,
@@ -734,7 +725,7 @@ private fun TimelineMediaDropdownMenu(
             )
         }
         TimelineMediaMenuItem(
-            label = stringResource(Res.string.media_menu_copy_link),
+            label = composeString(ComposeUiString.media_menu_copy_link),
             icon = {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Copy,
@@ -878,7 +869,7 @@ public fun MediaItem(
                         MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                             FAIcon(
                                 FontAwesomeIcons.Solid.CirclePlay,
-                                contentDescription = stringResource(Res.string.media_play_video),
+                                contentDescription = composeString(ComposeUiString.media_play_video),
                                 modifier =
                                     Modifier
                                         .size(16.dp),
@@ -930,7 +921,7 @@ public fun MediaItem(
                     MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CirclePlay,
-                            contentDescription = stringResource(Res.string.media_play_video),
+                            contentDescription = composeString(ComposeUiString.media_play_video),
                             modifier =
                                 Modifier
                                     .size(16.dp),

@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetLimitedActionResults (
+internal class TweetLimitedActionResults (
 
     @SerialName(value = "limited_actions")
     val limitedActions: kotlin.collections.List<LimitedActionResultsData>

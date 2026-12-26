@@ -30,12 +30,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.mastodon_item_show_less
-import dev.dimension.flare.compose.ui.mastodon_item_show_more
-import dev.dimension.flare.compose.ui.reply_preview_show_more
-import dev.dimension.flare.compose.ui.reply_preview_view_all
-import dev.dimension.flare.compose.ui.reply_preview_view_all_count
 import dev.dimension.flare.ui.component.AvatarComponent
 import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.BilingualDivider
@@ -53,9 +47,10 @@ import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 internal fun ReplyPreviewComponent(
@@ -90,10 +85,10 @@ internal fun ReplyPreviewComponent(
             val count = preview.actionCount
             val label =
                 when {
-                    isExpanded -> stringResource(Res.string.mastodon_item_show_less)
-                    count != null -> stringResource(Res.string.reply_preview_view_all_count, count)
-                    target != null -> stringResource(Res.string.reply_preview_view_all)
-                    else -> stringResource(Res.string.reply_preview_show_more)
+                    isExpanded -> composeString(ComposeUiString.mastodon_item_show_less)
+                    count != null -> composeString(ComposeUiString.reply_preview_view_all_count, count)
+                    target != null -> composeString(ComposeUiString.reply_preview_view_all)
+                    else -> composeString(ComposeUiString.reply_preview_show_more)
                 }
             PlatformText(
                 text = label,
@@ -208,7 +203,14 @@ private fun ReplyPreviewRow(
             }
             if (canRevealWarning) {
                 PlatformText(
-                    text = stringResource(if (warningRevealed) Res.string.mastodon_item_show_less else Res.string.mastodon_item_show_more),
+                    text =
+                        composeString(
+                            if (warningRevealed) {
+                                ComposeUiString.mastodon_item_show_less
+                            } else {
+                                ComposeUiString.mastodon_item_show_more
+                            },
+                        ),
                     style = PlatformTheme.typography.postBody,
                     color = PlatformTheme.colorScheme.primary,
                     fontWeight = FontWeight.SemiBold,

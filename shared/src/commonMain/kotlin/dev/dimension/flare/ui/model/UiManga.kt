@@ -10,6 +10,7 @@ import dev.dimension.flare.ui.render.UiRichText
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public data class UiMangaDetail(
@@ -93,6 +94,7 @@ public data class UiMangaChapter(
     public fun openUrl(mangaUrl: String?): String? = url?.trim()?.takeIf(String::isNotEmpty) ?: mangaUrl?.trim()?.takeIf(String::isNotEmpty)
 }
 
+@HiddenFromObjC
 @Immutable
 public sealed interface UiMangaPage {
     public val id: String

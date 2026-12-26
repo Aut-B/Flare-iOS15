@@ -12,7 +12,9 @@ import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.flattenUiState
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class PodcastPresenter(
     private val accountType: AccountType,
     private val id: String,

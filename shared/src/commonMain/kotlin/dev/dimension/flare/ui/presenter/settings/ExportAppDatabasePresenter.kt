@@ -8,7 +8,9 @@ import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.presenter.ExportState
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.flow.first
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class ExportAppDatabasePresenter : PresenterBase<ExportState>() {
     private val appDatabase: AppDatabase by koinInject()
 

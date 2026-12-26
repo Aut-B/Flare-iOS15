@@ -520,6 +520,7 @@ public sealed interface PostEvent {
     }
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class SemanticPostAction {
     Favourite,

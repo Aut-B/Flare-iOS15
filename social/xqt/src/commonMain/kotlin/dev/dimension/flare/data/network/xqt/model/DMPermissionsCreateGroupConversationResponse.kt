@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
  * @param users
  */
 @Serializable
-internal data class DMPermissionsCreateGroupConversationResponse(
+internal class DMPermissionsCreateGroupConversationResponse(
     @SerialName(value = "permissions")
     val permissions: DMPermissionsCreateGroupConversationResponsePermissions? = null,
     @Contextual @SerialName(value = "users")

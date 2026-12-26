@@ -103,6 +103,7 @@ class PlatformPluginRuntimeTest {
                     cancelled.await()
                     val failure = assertFailsWith<PluginRuntimeFatalException> { invoke(runtime, credential) }
                     assertFalse(failure.countsTowardPause)
+                    assertTrue(failure.retiredByCancellation)
                 }
             } finally {
                 runtime.close()
@@ -120,7 +121,9 @@ class PlatformPluginRuntimeTest {
                 assertEquals("Missing", assertFailsWith<PluginCallException> { invoke(typed) }.message)
                 // Recoverable plugin errors do not retire the runtime.
                 assertFailsWith<PluginCallException> { invoke(typed) }
-                assertTrue(assertFailsWith<PluginRuntimeFatalException> { invoke(fatal) }.countsTowardPause)
+                val fatalFailure = assertFailsWith<PluginRuntimeFatalException> { invoke(fatal) }
+                assertTrue(fatalFailure.countsTowardPause)
+                assertFalse(fatalFailure.retiredByCancellation)
             } finally {
                 detached.close()
                 typed.close()

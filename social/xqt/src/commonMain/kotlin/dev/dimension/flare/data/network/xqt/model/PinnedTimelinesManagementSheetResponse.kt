@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class PinnedTimelinesManagementSheetResponse(
+internal class PinnedTimelinesManagementSheetResponse(
     val data: PinnedTimelinesManagementSheetResponseData? = null,
 ) {
     val tagPinnedTimelines: List<TagPinnedTimeline>
@@ -17,19 +17,19 @@ internal data class PinnedTimelinesManagementSheetResponse(
 }
 
 @Serializable
-internal data class PinnedTimelinesManagementSheetResponseData(
+internal class PinnedTimelinesManagementSheetResponseData(
     @SerialName("pinnable_timelines")
     val pinnableTimelines: PinnableTimelines? = null,
 )
 
 @Serializable
-internal data class PinnableTimelines(
+internal class PinnableTimelines(
     @SerialName("pinnable_timelines")
     val items: List<PinnableTimeline> = emptyList(),
 )
 
 @Serializable
-internal data class PinnableTimeline(
+internal class PinnableTimeline(
     @SerialName("__typename")
     val typeName: String,
     @SerialName("icon_name")

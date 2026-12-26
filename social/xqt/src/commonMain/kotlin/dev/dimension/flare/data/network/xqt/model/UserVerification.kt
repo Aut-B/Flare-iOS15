@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserVerification (
+internal class UserVerification (
 
     @SerialName(value = "verified")
     val verified: kotlin.Boolean,

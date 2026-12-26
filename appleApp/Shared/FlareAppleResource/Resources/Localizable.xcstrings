@@ -229940,6 +229940,97 @@
       "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择" } },
       "zh-Hant": { "stringUnit": { "state": "translated", "value": "選擇" } }
     }
+  },
+  "notification_unread_count": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%lld unread" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 条未读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 則未讀" } }
+    }
+  },
+  "notification_actor_summary_one_other": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ and 1 other" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } }
+    }
+  },
+  "notification_actor_summary_others": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ and %lld others" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 及其他 %lld 人" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 及其他 %lld 人" } }
+    }
+  },
+  "notification_empty_no_accounts_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Notification Accounts" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无支持通知的账号" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無支援通知的帳號" } }
+    }
+  },
+  "notification_empty_no_accounts_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Sign in to an account that supports notifications to see activity here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "登录支持通知功能的账号后，新动态会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "登入支援通知功能的帳號後，新動態會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_all_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Notifications Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无通知" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無通知" } }
+    }
+  },
+  "notification_empty_all_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Likes, replies, reposts, and follows will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "点赞、回复、转发和关注会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "按讚、回覆、轉發和追蹤會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_mention_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Mentions Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无提及" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無提及" } }
+    }
+  },
+  "notification_empty_mention_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Posts that mention you will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "提到你的帖子会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "提及你的貼文會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_comment_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Comments Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无评论" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無留言" } }
+    }
+  },
+  "notification_empty_comment_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Replies and comments on your posts will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "对你帖子的回复和评论会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "對你貼文的回覆與留言會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_like_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Likes Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无点赞" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無按讚" } }
+    }
+  },
+  "notification_empty_like_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Likes and reactions to your posts will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "对你帖子的点赞和回应会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "對你貼文的按讚和回應會顯示在這裡。" } }
+    }
   }
 
   },

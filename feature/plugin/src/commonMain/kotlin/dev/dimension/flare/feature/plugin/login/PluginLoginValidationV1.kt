@@ -10,6 +10,7 @@ import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.wire.LoginSuccessV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import io.ktor.http.Url
+import kotlin.native.HiddenFromObjC
 
 internal fun RunningPluginV1.requireLoginMethod(
     methodId: String,
@@ -73,6 +74,7 @@ internal fun resolveManifestUrl(
     return PluginUrlPolicy.requireRequestUrl(resolved, approvedOrigins).toString()
 }
 
+@HiddenFromObjC
 public class PluginLoginException(
     public val code: String,
     message: String,

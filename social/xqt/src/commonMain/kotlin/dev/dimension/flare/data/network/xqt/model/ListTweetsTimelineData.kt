@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param list
  */
 @Serializable
-internal data class ListTweetsTimelineData(
+internal class ListTweetsTimelineData(
     @SerialName(value = "list")
     val list: ListTweetsTimelineList,
 )

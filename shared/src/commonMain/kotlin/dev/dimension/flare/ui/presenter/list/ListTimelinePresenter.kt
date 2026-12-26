@@ -11,10 +11,12 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.home.TimelinePresenter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
 /**
  * Presenter for retrieving list timeline.
  */
+@HiddenFromObjC
 public class ListTimelinePresenter(
     private val accountType: AccountType,
     private val listId: String,

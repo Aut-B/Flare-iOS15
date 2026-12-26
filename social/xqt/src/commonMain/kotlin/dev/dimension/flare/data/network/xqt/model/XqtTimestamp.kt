@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class XqtTimestamp (
+internal class XqtTimestamp (
 
     @SerialName(value = "indices")
     val indices: kotlin.collections.List<kotlin.Int>,

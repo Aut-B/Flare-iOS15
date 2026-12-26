@@ -20,7 +20,9 @@ import dev.dimension.flare.ui.presenter.home.TimelineState
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class RssTimelinePresenter(
     private val url: String,
 ) : TimelinePresenter() {
@@ -29,6 +31,7 @@ public class RssTimelinePresenter(
     }
 }
 
+@HiddenFromObjC
 public class SubscriptionTimelinePresenter(
     private val type: SubscriptionType,
     private val url: String,
@@ -38,6 +41,7 @@ public class SubscriptionTimelinePresenter(
     }
 }
 
+@HiddenFromObjC
 public class AllRssTimelinePresenter : TimelinePresenter() {
     private val subscriptionRepository: SubscriptionRepository by koinInject()
     private val subscriptionTimelineLoaderFactory: SubscriptionTimelineLoaderFactory by koinInject()
@@ -56,6 +60,7 @@ public class AllRssTimelinePresenter : TimelinePresenter() {
     }
 }
 
+@HiddenFromObjC
 public class RssSourcePresenter(
     private val id: Int,
 ) : PresenterBase<RssSourcePresenter.State>() {

@@ -13,7 +13,9 @@ import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.flattenUiState
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.delay
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class SplashPresenter(
     private val toHome: () -> Unit,
     private val toLogin: () -> Unit,
@@ -45,6 +47,7 @@ public class SplashPresenter(
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public enum class SplashType {
     Splash,

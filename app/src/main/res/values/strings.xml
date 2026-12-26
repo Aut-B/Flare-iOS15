@@ -1170,4 +1170,17 @@
     <string name="session_challenge_expired">This verification session has expired or is no longer valid. Close this window and retry.</string>
     <string name="session_challenge_relogin_title">Login required</string>
     <string name="session_challenge_relogin_message">Your session is no longer valid. Please log in again to continue.</string>
+    <string name="notification_unread_count">%1$d unread</string>
+    <string name="notification_switch_account_description">Switch notification account, currently %1$s</string>
+    <string name="notification_empty_no_accounts_title">No Notification Accounts</string>
+    <string name="notification_empty_no_accounts_subtitle">Sign in to an account that supports notifications to see activity here.</string>
+    <string name="notification_empty_all_title">No Notifications Yet</string>
+    <string name="notification_empty_all_subtitle">Likes, replies, reposts, and follows will appear here.</string>
+    <string name="notification_empty_mention_title">No Mentions Yet</string>
+    <string name="notification_empty_mention_subtitle">Posts that mention you will appear here.</string>
+    <string name="notification_empty_comment_title">No Comments Yet</string>
+    <string name="notification_empty_comment_subtitle">Replies and comments on your posts will appear here.</string>
+    <string name="notification_empty_like_title">No Likes Yet</string>
+    <string name="notification_empty_like_subtitle">Likes and reactions to your posts will appear here.</string>
+    <string name="notification_empty_refresh">Refresh</string>
 </resources>

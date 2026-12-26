@@ -34,9 +34,35 @@ kotlin {
                 implementation(projects.feature.subscription)
                 implementation(dependencies.platform(libs.compose.bom))
                 implementation(libs.compose.runtime)
-                implementation(libs.koog.agents)
-                implementation(libs.koog.agents.features.memory)
-                implementation(libs.koog.http.client.ktor)
+                val koogExclusions =
+                    listOf(
+                        "io.ktor" to "ktor-server-sse",
+                        "io.ktor" to "ktor-server-cio",
+                        "io.ktor" to "ktor-server-core",
+                        "org.fusesource.jansi" to "jansi",
+                        "moe.tlaster.koog" to "serialization-jackson",
+                        "org.jetbrains.kotlinx" to "kotlinx-coroutines-jdk9",
+                        "org.jetbrains.kotlinx" to "kotlinx-schema-generator-json",
+                        "org.jetbrains.kotlinx" to "kotlinx-schema-generator-core",
+                        "org.jetbrains.kotlin" to "kotlin-reflect",
+                    )
+                val koogDeps =
+                    listOf(
+                        libs.koog.agents.core,
+                        libs.koog.agents.features.event.handler,
+                        libs.koog.agents.features.memory,
+                        libs.koog.prompt.executor.clients,
+                        libs.koog.prompt.executor.model,
+                        libs.koog.http.client.ktor,
+                    )
+                koogDeps.forEach { dep ->
+                    val dependency = dep.get()
+                    implementation("${dependency.group}:${dependency.name}:${dependency.version}") {
+                        koogExclusions.forEach { (group, module) ->
+                            exclude(group = group, module = module)
+                        }
+                    }
+                }
                 implementation(libs.bundles.kotlinx)
                 implementation(libs.okio)
                 implementation(libs.room.runtime)

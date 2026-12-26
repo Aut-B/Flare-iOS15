@@ -45,6 +45,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
+@HiddenFromObjC
 @Serializable
 public data class GitHubPluginRepositoryV1(
     val id: Long,
@@ -66,6 +67,7 @@ public data class GitHubPluginVersionV1(
     val commitSha: String,
 )
 
+@HiddenFromObjC
 public data class GitHubPluginCatalogV1(
     val repository: GitHubPluginRepositoryV1,
     val versions: List<GitHubPluginVersionV1>,

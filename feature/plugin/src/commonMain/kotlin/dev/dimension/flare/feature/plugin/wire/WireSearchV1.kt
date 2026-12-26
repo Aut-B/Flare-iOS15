@@ -1,7 +1,9 @@
 package dev.dimension.flare.feature.plugin.wire
 
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class SearchPageRequestV1(
     val query: String,
@@ -10,12 +12,14 @@ public data class SearchPageRequestV1(
     val filterId: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class SearchSuggestRequestV1(
     val query: String,
     val limit: Int = 5,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class SearchSuggestionsV1(
     val users: List<ProfileV1> = emptyList(),

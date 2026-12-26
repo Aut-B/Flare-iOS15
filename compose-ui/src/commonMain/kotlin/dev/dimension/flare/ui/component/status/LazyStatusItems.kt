@@ -32,9 +32,6 @@ import dev.dimension.flare.common.onEndOfList
 import dev.dimension.flare.common.onError
 import dev.dimension.flare.common.onLoading
 import dev.dimension.flare.common.onSuccess
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.status_empty
-import dev.dimension.flare.compose.ui.status_loadmore_end
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.AvatarScaleRole
@@ -46,15 +43,17 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 public fun LazyStaggeredGridScope.status(
     pagingState: PagingState<UiTimelineV2>,
     detailStatusKey: MicroBlogKey? = null,
     onLoadGap: ((UiTimelineV2.Gap) -> Unit)? = null,
+    emptyContent: (@Composable () -> Unit)? = null,
 ): Unit =
     with(pagingState) {
         onSuccess {
@@ -132,15 +131,19 @@ public fun LazyStaggeredGridScope.status(
             item(
                 span = StaggeredGridItemSpan.FullLine,
             ) {
-                ListEmptyView(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
+                if (emptyContent != null) {
+                    emptyContent()
+                } else {
+                    ListEmptyView(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
 //                            .animateItem()
-                            .clickable {
-                                refresh()
-                            },
-                )
+                                .clickable {
+                                    refresh()
+                                },
+                    )
+                }
             }
         }
     }
@@ -210,7 +213,7 @@ public fun <T : Any> LazyStaggeredGridScope.appendStateUI(
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     PlatformText(
-                        text = stringResource(Res.string.status_loadmore_end),
+                        text = composeString(ComposeUiString.status_loadmore_end),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -221,7 +224,7 @@ public fun <T : Any> LazyStaggeredGridScope.appendStateUI(
 @Composable
 public fun ListEmptyView(
     modifier: Modifier = Modifier,
-    text: String = stringResource(Res.string.status_empty),
+    text: String = composeString(ComposeUiString.status_empty),
     icon: ImageVector = FontAwesomeIcons.Solid.File,
 ) {
     Column(

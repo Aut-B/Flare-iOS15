@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param inboxTimeline
  */
 @Serializable
-internal data class InboxDMTrustedTimelineResponse(
+internal class InboxDMTrustedTimelineResponse(
     @SerialName(value = "inbox_timeline")
     val inboxTimeline: InboxDMTrustedTimelineResponseInboxTimeline? = null,
 )

@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param minEntryId
  */
 @Serializable
-internal data class DMInboxTimelines(
+internal class DMInboxTimelines(
     @SerialName(value = "status")
     val status: kotlin.String? = null,
     @SerialName(value = "min_entry_id")

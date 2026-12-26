@@ -8,7 +8,9 @@ import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
 import kotlinx.serialization.encoding.Decoder
 import kotlinx.serialization.encoding.Encoder
 import kotlinx.serialization.json.JsonDecoder
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable(with = MangaStatusV1Serializer::class)
 public enum class MangaStatusV1 {
     @SerialName("ongoing")
@@ -26,6 +28,7 @@ public enum class MangaStatusV1 {
     Unknown,
 }
 
+@HiddenFromObjC
 @Serializable(with = MangaReadingDirectionV1Serializer::class)
 public enum class MangaReadingDirectionV1 {
     @SerialName("rtl")
@@ -40,12 +43,14 @@ public enum class MangaReadingDirectionV1 {
     Unknown,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class MangaTagV1(
     val name: String,
     val target: NavigationTargetV1? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaTagGroupV1(
     val id: String,
@@ -53,6 +58,7 @@ public data class MangaTagGroupV1(
     val tags: List<MangaTagV1>,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaChapterV1(
     val id: String,
@@ -64,6 +70,7 @@ public data class MangaChapterV1(
     val entityToken: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaChapterGroupV1(
     val id: String,
@@ -71,6 +78,7 @@ public data class MangaChapterGroupV1(
     val chapters: List<MangaChapterV1>,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaV1(
     val key: EntityKeyV1,
@@ -95,6 +103,7 @@ public data class MangaV1(
     val sourceLanguages: List<String> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaPagesRequestV1(
     val key: EntityKeyV1,
@@ -106,6 +115,7 @@ public data class MangaPagesRequestV1(
     val cursor: String? = null,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaPageV1(
     val id: String,
@@ -117,6 +127,7 @@ public data class MangaPageV1(
     val customHeaders: Map<String, String> = emptyMap(),
 )
 
+@HiddenFromObjC
 @Serializable
 public data class MangaPagesV1(
     val pages: List<MangaPageV1>,
@@ -126,6 +137,7 @@ public data class MangaPagesV1(
     val endReached: Boolean = true,
 )
 
+@HiddenFromObjC
 @Serializable
 public enum class MangaPageImageReasonV1 {
     @SerialName("initial")
@@ -138,6 +150,7 @@ public enum class MangaPageImageReasonV1 {
     ImageLoadFailed,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class MangaPageImageRequestV1(
     val key: EntityKeyV1,

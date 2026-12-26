@@ -1,5 +1,8 @@
 package dev.dimension.flare.data.translation
 
+import kotlin.native.HiddenFromObjC
+
+@HiddenFromObjC
 public enum class TextScript {
     Unknown,
     Latin,
@@ -15,6 +18,7 @@ public enum class TextScript {
     Other,
 }
 
+@HiddenFromObjC
 public data class LanguageDetectionResult(
     public val languageCode: String?,
     public val dominantScript: TextScript,

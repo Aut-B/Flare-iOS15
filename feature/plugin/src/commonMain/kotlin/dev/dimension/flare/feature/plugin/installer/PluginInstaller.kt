@@ -409,6 +409,7 @@ public class PluginInstaller(
     }
 }
 
+@HiddenFromObjC
 public class PreparedPluginInstallV1 internal constructor(
     public val packageHash: String,
     public val packageSize: Long,
@@ -461,6 +462,7 @@ public data class PluginInstallWarningV1(
     val permission: PluginPermission? = null,
 )
 
+@HiddenFromObjC
 public data class PluginIndexRebuildResultV1(
     val restored: Int,
     val skipped: Int,

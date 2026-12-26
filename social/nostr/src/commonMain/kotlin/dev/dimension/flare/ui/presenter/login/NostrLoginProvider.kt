@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeout
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Duration.Companion.minutes
 
 private const val LOGIN_ACTION = "login"
@@ -29,6 +30,7 @@ private const val START_QR_ACTION = "start_qr"
 private const val CANCEL_ACTION = "cancel"
 private const val INPUT_FIELD = "credential"
 
+@HiddenFromObjC
 public data object NostrLoginProvider :
     LoginPlatformProvider {
     private val amberSignerBridge: AmberSignerBridge by koinInject()

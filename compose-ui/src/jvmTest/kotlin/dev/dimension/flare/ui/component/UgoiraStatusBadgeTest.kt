@@ -19,11 +19,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.ugoira_loading
-import dev.dimension.flare.compose.ui.ugoira_play
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import io.github.composefluent.FluentTheme
-import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -45,8 +43,8 @@ class UgoiraStatusBadgeTest {
         var loadingDescription = ""
         composeRule.setContent {
             FluentTheme {
-                playDescription = stringResource(Res.string.ugoira_play)
-                loadingDescription = stringResource(Res.string.ugoira_loading)
+                playDescription = composeString(ComposeUiString.ugoira_play)
+                loadingDescription = composeString(ComposeUiString.ugoira_loading)
                 Box(Modifier.size(300.dp).testTag("media").clickable { viewerOpens++ }) {
                     UgoiraStatusBadge(
                         active,

@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param fullText
  */
 @Serializable
-internal data class RetweetLegacy(
+internal class RetweetLegacy(
     @SerialName(value = "full_text")
     val fullText: kotlin.String,
 )

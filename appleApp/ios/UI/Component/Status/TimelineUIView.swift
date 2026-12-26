@@ -423,7 +423,8 @@ final class TimelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightProvid
     private func configureMessage(_ message: UiTimelineV2.Message, topMessageOnly: Bool, isPost: Bool = false) {
         messageView.onOpenURL = onOpenURL
         messageView.configure(message: message, topMessageOnly: topMessageOnly,
-                              postTextContentSizeCategory: appearance.preferredContentSizeCategory, isAbovePost: isPost)
+                              postTextContentSizeCategory: appearance.preferredContentSizeCategory, isAbovePost: isPost,
+                              usesSemanticIconTint: appearance.usesSemanticMessageIconTint)
 
         let leading: CGFloat
         if !appearance.fullWidthPost && !topMessageOnly {

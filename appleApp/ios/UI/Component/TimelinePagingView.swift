@@ -15,6 +15,10 @@ struct UITimelinePagingView: View {
     let accessoryItems: [UITimelineCollectionViewAccessoryItem]
     let suppressInitialRefreshIndicator: Bool
     let columnPolicy: TimelineColumnPolicy
+    let contentKey: AnyHashable?
+    let retainsScrollPositionOnContentSwitch: Bool
+    let emptyState: TimelineEmptyState
+    let usesSemanticMessageIconTint: Bool
     let onIsAtTopChanged: (Bool) -> Void
 
     init(
@@ -26,6 +30,10 @@ struct UITimelinePagingView: View {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         columnPolicy: TimelineColumnPolicy = .adaptive,
+        contentKey: AnyHashable? = nil,
+        retainsScrollPositionOnContentSwitch: Bool = true,
+        emptyState: TimelineEmptyState = .default,
+        usesSemanticMessageIconTint: Bool = false,
         onIsAtTopChanged: @escaping (Bool) -> Void = { _ in }
     ) {
         self.data = data
@@ -36,6 +44,10 @@ struct UITimelinePagingView: View {
         self.accessoryItems = accessoryItems
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.columnPolicy = columnPolicy
+        self.contentKey = contentKey
+        self.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
+        self.emptyState = emptyState
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
         self.onIsAtTopChanged = onIsAtTopChanged
     }
 
@@ -57,6 +69,10 @@ struct UITimelinePagingView: View {
                     columnCount: columnPolicy.columnCount(for: proxy.size.width),
                     accessoryItems: accessoryItems,
                     suppressInitialRefreshIndicator: suppressInitialRefreshIndicator,
+                    contentKey: contentKey,
+                    retainsScrollPositionOnContentSwitch: retainsScrollPositionOnContentSwitch,
+                    emptyState: emptyState,
+                    usesSemanticMessageIconTint: usesSemanticMessageIconTint,
                     onIsAtTopChanged: onIsAtTopChanged
                 )
                 .id("\(accountID):\(key)")

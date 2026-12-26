@@ -12,12 +12,14 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.collections.immutable.ImmutableList
 import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public enum class MangaPageImageResolveReason {
     Initial,
     ResolveRetry,
     ImageLoadFailed,
 }
 
+@HiddenFromObjC
 @Immutable
 public data class MangaPagesChunk(
     val pages: ImmutableList<UiMangaPage>,

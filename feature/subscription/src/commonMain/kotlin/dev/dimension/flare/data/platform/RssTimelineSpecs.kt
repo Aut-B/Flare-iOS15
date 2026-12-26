@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.map
 import org.koin.core.annotation.Single
 import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public data object RssTimelineSpecs {
     public val rss: TimelineSpec<RssTimelineData> =
         TimelineSpec(
