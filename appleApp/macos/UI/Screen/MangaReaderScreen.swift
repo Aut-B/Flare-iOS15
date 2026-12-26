@@ -294,6 +294,7 @@ struct MangaReaderContentView: View {
     @State private var showChapters = false
     @State private var isScrubberIdleHidden = false
     @State private var isHoveringScrubber = false
+    @State private var isDraggingScrubber = false
     @State private var lastHoverLocation: CGPoint?
     @State private var pointerIdleTask: Task<Void, Never>?
 
@@ -507,10 +508,10 @@ struct MangaReaderContentView: View {
     private func scheduleScrubberIdleHideIfNeeded() {
         guard usesWindowToolbar else { return }
         pointerIdleTask?.cancel()
-        guard !isHoveringScrubber, !showSettings, !showChapters else { return }
+        guard !isHoveringScrubber, !isDraggingScrubber, !showSettings, !showChapters else { return }
         pointerIdleTask = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(2500))
-            guard !Task.isCancelled, !isHoveringScrubber, !showSettings, !showChapters else { return }
+            guard !Task.isCancelled, !isHoveringScrubber, !isDraggingScrubber, !showSettings, !showChapters else { return }
             withAnimation(.easeInOut(duration: 0.22)) {
                 isScrubberIdleHidden = true
             }
@@ -797,8 +798,17 @@ struct MangaReaderContentView: View {
                 isRtl: isRtl,
                 onPageSelected: { page in
                     state.goToPage(pageIndex: Int32(page))
+                },
+                onDraggingChanged: { dragging in
+                    isDraggingScrubber = dragging
+                    if dragging {
+                        pointerIdleTask?.cancel()
+                    } else {
+                        scheduleScrubberIdleHideIfNeeded()
+                    }
                 }
             )
+            .id(state.activeChapterId)
 
             Button {
                 if let rightTarget {

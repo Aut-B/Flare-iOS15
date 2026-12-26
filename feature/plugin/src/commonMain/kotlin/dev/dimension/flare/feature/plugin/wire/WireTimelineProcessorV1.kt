@@ -29,7 +29,9 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public object WireTimelineProcessorLimitsV1 {
     public const val MAX_BATCH_SIZE: Int = 50
     public const val MAX_CARDS_PER_ITEM: Int = 4
@@ -51,6 +53,7 @@ public object WireTimelineProcessorLimitsV1 {
     public const val MAX_TTL_SECONDS: Long = 604_800L
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class TimelineProcessTriggerV1 {
     @SerialName("auto")
@@ -60,6 +63,7 @@ public enum class TimelineProcessTriggerV1 {
     ManualRefresh,
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class WidgetCachePolicyV1 {
     @SerialName("disk")
@@ -72,6 +76,7 @@ public enum class WidgetCachePolicyV1 {
     None,
 }
 
+@HiddenFromObjC
 public data class ValidatedPluginItemCardsV1(
     public val itemId: String,
     public val cards: List<CachedWidgetCardPayloadV1>,
@@ -79,6 +84,7 @@ public data class ValidatedPluginItemCardsV1(
     public val ttlSeconds: Long?,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class CachedWidgetCardPayloadV1(
     public val id: String,
@@ -91,6 +97,7 @@ public data class CachedWidgetCardPayloadV1(
     public val actions: List<UiWidgetButton> = emptyList(),
 )
 
+@HiddenFromObjC
 @Serializable
 public sealed class CachedWidgetNodeV1 {
     @Serializable
@@ -194,6 +201,7 @@ public sealed class CachedWidgetNodeV1 {
     public data object Divider : CachedWidgetNodeV1()
 }
 
+@HiddenFromObjC
 public fun encodeTimelineProcessBatchRequest(
     locale: String,
     trigger: TimelineProcessTriggerV1,
@@ -287,6 +295,7 @@ internal fun JsonObject.splitTimelineProcessBatchRequest(maxBytes: Int): List<Pa
     }
 }
 
+@HiddenFromObjC
 public fun parseAndValidateTimelineProcessBatchResponse(
     element: JsonElement,
     validItemIds: Set<String>,
@@ -344,6 +353,7 @@ public fun parseAndValidateTimelineProcessBatchResponse(
  *
  * Returns `null` if stripping media nodes when `allowMediaNetwork == false` leaves the card `body` empty.
  */
+@HiddenFromObjC
 public fun CachedWidgetCardPayloadV1.toUiCard(
     pluginId: String,
     pluginName: String,
@@ -383,6 +393,7 @@ public fun CachedWidgetCardPayloadV1.toUiCard(
     )
 }
 
+@HiddenFromObjC
 public fun requireValidHttpsUrl(url: String): String {
     require(url.isNotBlank() && url.length <= WireTimelineProcessorLimitsV1.MAX_URL_OR_COPY_LENGTH) {
         "URL must be 1..${WireTimelineProcessorLimitsV1.MAX_URL_OR_COPY_LENGTH} characters"

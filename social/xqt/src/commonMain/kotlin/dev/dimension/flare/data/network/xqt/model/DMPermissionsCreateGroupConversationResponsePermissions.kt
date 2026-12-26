@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param idKeys
  */
 @Serializable
-internal data class DMPermissionsCreateGroupConversationResponsePermissions(
+internal class DMPermissionsCreateGroupConversationResponsePermissions(
     @Contextual @SerialName(value = "id_keys")
     val idKeys: kotlin.collections.Map<kotlin.String, DMPermissionsCreateGroupConversationResponsePermissionsIdKeysValue>? = null,
 )

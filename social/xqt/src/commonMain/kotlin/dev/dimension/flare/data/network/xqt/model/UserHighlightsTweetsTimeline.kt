@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param timeline
  */
 @Serializable
-internal data class UserHighlightsTweetsTimeline(
+internal class UserHighlightsTweetsTimeline(
     @SerialName(value = "timeline")
     val timeline: Timeline,
 )

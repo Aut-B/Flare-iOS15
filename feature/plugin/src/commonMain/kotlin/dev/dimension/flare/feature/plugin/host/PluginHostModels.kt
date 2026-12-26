@@ -38,6 +38,7 @@ public interface PluginAccountHttpAccess {
     public suspend fun authenticate(request: AccountHttpRequest): Map<String, String>
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginCredentialSnapshot(
     val value: JsonElement,
@@ -54,6 +55,7 @@ public interface PluginAsset {
     public fun openSource(): Source
 }
 
+@HiddenFromObjC
 @Serializable
 public enum class PluginInvocationScopeV1 {
     @SerialName("detector")
@@ -75,6 +77,7 @@ public enum class PluginInvocationScopeV1 {
     Extension,
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginInvocationMetadataV1(
     val pluginId: String,
@@ -90,6 +93,7 @@ public data class PluginInvocationMetadataV1(
     val targetPlatformId: String? = null,
 )
 
+@HiddenFromObjC
 public class PluginInvocationContextV1 private constructor(
     public val metadata: PluginInvocationMetadataV1,
     internal val credential: PluginCredentialAccess?,
@@ -283,6 +287,7 @@ public class PluginInvocationContextV1 private constructor(
     }
 }
 
+@HiddenFromObjC
 public enum class PluginCallTimeoutV1(
     public val millis: Long,
 ) {
@@ -291,6 +296,7 @@ public enum class PluginCallTimeoutV1(
     Extended(120_000),
 }
 
+@HiddenFromObjC
 public class PluginHostException(
     public val code: String,
     message: String,

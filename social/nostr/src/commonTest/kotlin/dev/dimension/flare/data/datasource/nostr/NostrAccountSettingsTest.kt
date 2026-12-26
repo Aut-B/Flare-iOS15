@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.datasource.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.common.SwitchingServiceManager
 import dev.dimension.flare.data.datasource.microblog.account.AccountEditField

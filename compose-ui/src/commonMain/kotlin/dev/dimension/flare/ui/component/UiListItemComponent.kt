@@ -21,17 +21,15 @@ import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.List
 import compose.icons.fontawesomeicons.solid.Rss
 import dev.dimension.flare.common.PagingState
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.feeds_discover_feeds_created_by
-import dev.dimension.flare.compose.ui.list_empty
 import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.platform.PlatformListItem
 import dev.dimension.flare.ui.component.platform.PlatformSegmentedListItem
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.UiList
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 public fun <T : UiList> LazyListScope.uiListItemComponent(
     items: PagingState<T>,
@@ -52,11 +50,11 @@ public fun <T : UiList> LazyListScope.uiListItemComponent(
                 ) {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.List,
-                        contentDescription = stringResource(Res.string.list_empty),
+                        contentDescription = composeString(ComposeUiString.list_empty),
                         modifier = Modifier.size(48.dp),
                     )
                     PlatformText(
-                        text = stringResource(Res.string.list_empty),
+                        text = composeString(ComposeUiString.list_empty),
                         style = PlatformTheme.typography.title,
                     )
                 }
@@ -217,8 +215,8 @@ private fun UiListCard(
                     if (item.creator != null) {
                         PlatformText(
                             text =
-                                stringResource(
-                                    Res.string.feeds_discover_feeds_created_by,
+                                composeString(
+                                    ComposeUiString.feeds_discover_feeds_created_by,
                                     item.creator?.handle?.display ?: "Unknown",
                                 ),
                             style = PlatformTheme.typography.caption,
@@ -278,8 +276,8 @@ private fun UiListCard(
                 if (item.creator != null) {
                     PlatformText(
                         text =
-                            stringResource(
-                                Res.string.feeds_discover_feeds_created_by,
+                            composeString(
+                                ComposeUiString.feeds_discover_feeds_created_by,
                                 item.creator?.handle?.display ?: "Unknown",
                             ),
                         style = PlatformTheme.typography.caption,
@@ -353,8 +351,8 @@ private fun UiFeedCard(
                     if (item.creator != null) {
                         PlatformText(
                             text =
-                                stringResource(
-                                    Res.string.feeds_discover_feeds_created_by,
+                                composeString(
+                                    ComposeUiString.feeds_discover_feeds_created_by,
                                     item.creator?.handle ?: "Unknown",
                                 ),
                             style = PlatformTheme.typography.caption,
@@ -414,8 +412,8 @@ private fun UiFeedCard(
                 if (item.creator != null) {
                     PlatformText(
                         text =
-                            stringResource(
-                                Res.string.feeds_discover_feeds_created_by,
+                            composeString(
+                                ComposeUiString.feeds_discover_feeds_created_by,
                                 item.creator?.handle ?: "Unknown",
                             ),
                         style = PlatformTheme.typography.caption,

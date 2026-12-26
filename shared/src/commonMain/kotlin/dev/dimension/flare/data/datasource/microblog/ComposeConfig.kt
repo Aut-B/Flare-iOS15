@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public data class ComposeConfig public constructor(
@@ -485,6 +486,7 @@ public data class ComposeConfig public constructor(
 }
 
 /** Null is unrestricted; an empty intersection permits no media. */
+@HiddenFromObjC
 public fun intersectMimeTypeConstraints(
     first: Set<String>?,
     second: Set<String>?,

@@ -28,12 +28,14 @@ import okio.FileSystem
 import okio.Path
 import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class PluginStorageSnapshotV1(
     val values: Map<String, JsonElement>,
     val revision: String,
 )
 
+@HiddenFromObjC
 @Serializable
 public data class PluginStorageChangesV1(
     val set: Map<String, JsonElement> = emptyMap(),

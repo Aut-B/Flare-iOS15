@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class Highlight (
+internal class Highlight (
 
     @SerialName(value = "textHighlights")
     val textHighlights: kotlin.collections.List<TextHighlight>

@@ -23,8 +23,6 @@ import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.ChevronDown
 import dev.dimension.flare.common.PagingState
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.status_detail_filter_empty
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.ErrorContent
 import dev.dimension.flare.ui.component.FAIcon
@@ -35,7 +33,8 @@ import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuItem
 import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.presenter.status.StatusContextPresenter
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 public fun LazyStaggeredGridScope.statusDetail(
     state: StatusContextPresenter.State,
@@ -127,7 +126,7 @@ public fun LazyStaggeredGridScope.statusDetailBodyItems(
 
         state.selectedFilterId != state.defaultFilterId -> {
             item(span = StaggeredGridItemSpan.FullLine) {
-                ListEmptyView(Modifier.fillMaxWidth(), text = stringResource(Res.string.status_detail_filter_empty))
+                ListEmptyView(Modifier.fillMaxWidth(), text = composeString(ComposeUiString.status_detail_filter_empty))
             }
         }
 

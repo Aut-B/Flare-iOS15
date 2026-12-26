@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param sortIndex
  */
 @Serializable
-internal data class TimelineAddEntry(
+internal class TimelineAddEntry(
     @Serializable(with = SafeContentUnionSerializer::class)
     @SerialName(value = "content")
     val content: ContentUnion? = null,

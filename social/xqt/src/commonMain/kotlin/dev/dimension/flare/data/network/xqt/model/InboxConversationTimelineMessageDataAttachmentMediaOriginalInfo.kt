@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param height
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentMediaOriginalInfo(
+internal class InboxConversationTimelineMessageDataAttachmentMediaOriginalInfo(
     @SerialName(value = "url")
     val url: kotlin.String? = null,
     @SerialName(value = "width")

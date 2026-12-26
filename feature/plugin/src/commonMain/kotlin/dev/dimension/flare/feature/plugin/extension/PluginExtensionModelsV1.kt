@@ -7,6 +7,7 @@ import dev.dimension.flare.ui.render.UiDateTime
 import dev.dimension.flare.ui.render.toUi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Instant
 
 @Serializable
@@ -49,6 +50,7 @@ public data class PluginExtensionResultV1(
     }
 }
 
+@HiddenFromObjC
 @Serializable
 public data class PluginExtensionRequestV1(
     val actionId: String,

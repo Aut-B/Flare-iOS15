@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param resize
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentMediaSize(
+internal class InboxConversationTimelineMessageDataAttachmentMediaSize(
     @SerialName(value = "w")
     val w: kotlin.Int? = null,
     @SerialName(value = "h")

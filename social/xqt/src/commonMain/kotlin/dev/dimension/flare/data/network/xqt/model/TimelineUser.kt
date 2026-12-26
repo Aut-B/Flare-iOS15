@@ -29,7 +29,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("TimelineUser")
-internal data class TimelineUser(
+internal class TimelineUser(
 //    @Contextual @SerialName(value = "__typename")
 //    val typename: TypeName,
 //    @Contextual @SerialName(value = "itemType")

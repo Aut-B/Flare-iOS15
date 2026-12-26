@@ -1,9 +1,10 @@
 package dev.dimension.flare.data.datasource.bluesky
 
-import app.bsky.actor.PreferencesUnion
 import app.bsky.actor.PutPreferencesRequest
 import app.bsky.actor.SavedFeed
 import app.bsky.actor.SavedFeedType
+import app.bsky.actor.SavedFeedsPref
+import app.bsky.actor.SavedFeedsPrefV2
 import app.bsky.feed.GetFeedGeneratorQueryParams
 import app.bsky.feed.GetFeedGeneratorsQueryParams
 import com.atproto.repo.CreateRecordRequest
@@ -21,11 +22,21 @@ import dev.dimension.flare.ui.model.mapper.render
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.serialization.SerializationStrategy
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import sh.christian.ozone.BlueskyJson
 import sh.christian.ozone.api.AtUri
 import sh.christian.ozone.api.Cid
 import sh.christian.ozone.api.Did
 import sh.christian.ozone.api.Nsid
 import sh.christian.ozone.api.RKey
+import sh.christian.ozone.api.model.JsonContent
+import sh.christian.ozone.api.model.JsonContent.Companion.encodeAsJsonContent
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -64,9 +75,8 @@ internal class BlueskyFeedLoader(
 
         val items =
             preferences
-                .filterIsInstance<PreferencesUnion.SavedFeedsPrefV2>()
-                .firstOrNull()
-                ?.value
+                .firstOrNull { it.preferenceType() == SAVED_FEEDS_PREF_V2_TYPE }
+                ?.decodeSavedFeedsPrefV2()
                 ?.items
                 ?.filter {
                     it.type == SavedFeedType.Feed
@@ -121,34 +131,34 @@ internal class BlueskyFeedLoader(
                 .getFeedGenerator(GetFeedGeneratorQueryParams(feed = AtUri(listId)))
                 .requireResponse()
         val newPreferences = currentPreferences.preferences.toMutableList()
-        val prefIndex = newPreferences.indexOfFirst { it is PreferencesUnion.SavedFeedsPref }
+        val prefIndex = newPreferences.indexOfFirst { it.preferenceType() == SAVED_FEEDS_PREF_TYPE }
         if (prefIndex != -1) {
-            val pref = newPreferences[prefIndex] as PreferencesUnion.SavedFeedsPref
+            val pref = newPreferences[prefIndex].decodeSavedFeedsPref()
             val newPref =
-                pref.value.copy(
+                pref.copy(
                     saved =
-                        pref.value.saved
+                        pref.saved
                             .filterNot { it == feedInfo.view.uri }
                             .toImmutableList(),
                     pinned =
-                        pref.value.pinned
+                        pref.pinned
                             .filterNot { it == feedInfo.view.uri }
                             .toImmutableList(),
                 )
-            newPreferences[prefIndex] = PreferencesUnion.SavedFeedsPref(newPref)
+            newPreferences[prefIndex] = newPref.toPreferenceJsonContent(SAVED_FEEDS_PREF_TYPE, SavedFeedsPref.serializer())
         }
         val prefV2Index =
-            newPreferences.indexOfFirst { it is PreferencesUnion.SavedFeedsPrefV2 }
+            newPreferences.indexOfFirst { it.preferenceType() == SAVED_FEEDS_PREF_V2_TYPE }
         if (prefV2Index != -1) {
-            val pref = newPreferences[prefV2Index] as PreferencesUnion.SavedFeedsPrefV2
+            val pref = newPreferences[prefV2Index].decodeSavedFeedsPrefV2()
             val newPref =
-                pref.value.copy(
+                pref.copy(
                     items =
-                        pref.value.items
+                        pref.items
                             .filterNot { it.value == feedInfo.view.uri.atUri }
                             .toImmutableList(),
                 )
-            newPreferences[prefV2Index] = PreferencesUnion.SavedFeedsPrefV2(newPref)
+            newPreferences[prefV2Index] = newPref.toPreferenceJsonContent(SAVED_FEEDS_PREF_V2_TYPE, SavedFeedsPrefV2.serializer())
         }
         service.putPreferences(
             request =
@@ -166,25 +176,25 @@ internal class BlueskyFeedLoader(
                 .getFeedGenerator(GetFeedGeneratorQueryParams(feed = AtUri(feedUri)))
                 .requireResponse()
         val newPreferences = currentPreferences.preferences.toMutableList()
-        val prefIndex = newPreferences.indexOfFirst { it is PreferencesUnion.SavedFeedsPref }
+        val prefIndex = newPreferences.indexOfFirst { it.preferenceType() == SAVED_FEEDS_PREF_TYPE }
         if (prefIndex != -1) {
-            val pref = newPreferences[prefIndex] as PreferencesUnion.SavedFeedsPref
+            val pref = newPreferences[prefIndex].decodeSavedFeedsPref()
             val newPref =
-                pref.value.copy(
-                    saved = (pref.value.saved + feedInfo.view.uri).toImmutableList(),
-                    pinned = (pref.value.pinned + feedInfo.view.uri).toImmutableList(),
+                pref.copy(
+                    saved = (pref.saved + feedInfo.view.uri).toImmutableList(),
+                    pinned = (pref.pinned + feedInfo.view.uri).toImmutableList(),
                 )
-            newPreferences[prefIndex] = PreferencesUnion.SavedFeedsPref(newPref)
+            newPreferences[prefIndex] = newPref.toPreferenceJsonContent(SAVED_FEEDS_PREF_TYPE, SavedFeedsPref.serializer())
         }
         val prefV2Index =
-            newPreferences.indexOfFirst { it is PreferencesUnion.SavedFeedsPrefV2 }
+            newPreferences.indexOfFirst { it.preferenceType() == SAVED_FEEDS_PREF_V2_TYPE }
         if (prefV2Index != -1) {
-            val pref = newPreferences[prefV2Index] as PreferencesUnion.SavedFeedsPrefV2
+            val pref = newPreferences[prefV2Index].decodeSavedFeedsPrefV2()
             val newPref =
-                pref.value.copy(
+                pref.copy(
                     items =
                         (
-                            pref.value.items +
+                            pref.items +
                                 SavedFeed(
                                     type = SavedFeedType.Feed,
                                     value = feedInfo.view.uri.atUri,
@@ -193,7 +203,7 @@ internal class BlueskyFeedLoader(
                                 )
                         ).toImmutableList(),
                 )
-            newPreferences[prefV2Index] = PreferencesUnion.SavedFeedsPrefV2(newPref)
+            newPreferences[prefV2Index] = newPref.toPreferenceJsonContent(SAVED_FEEDS_PREF_V2_TYPE, SavedFeedsPrefV2.serializer())
         }
 
         service.putPreferences(
@@ -270,4 +280,36 @@ internal class BlueskyFeedLoader(
                 rkey = RKey(likedUri.substringAfterLast('/')),
             ),
         )
+
+    private companion object {
+        const val SAVED_FEEDS_PREF_TYPE = "app.bsky.actor.defs#savedFeedsPref"
+        const val SAVED_FEEDS_PREF_V2_TYPE = "app.bsky.actor.defs#savedFeedsPrefV2"
+    }
+}
+
+internal fun JsonContent.preferenceType(): String? =
+    (runCatching { decodeAs<JsonElement>() }.getOrNull() as? JsonObject)
+        ?.get("\$type")
+        ?.jsonPrimitive
+        ?.contentOrNull
+
+internal fun JsonContent.decodeSavedFeedsPref(): SavedFeedsPref =
+    BlueskyJson.decodeFromJsonElement(SavedFeedsPref.serializer(), decodeAs<JsonElement>())
+
+internal fun JsonContent.decodeSavedFeedsPrefV2(): SavedFeedsPrefV2 =
+    BlueskyJson.decodeFromJsonElement(SavedFeedsPrefV2.serializer(), decodeAs<JsonElement>())
+
+internal fun <T> T.toPreferenceJsonContent(
+    type: String,
+    serializer: SerializationStrategy<T>,
+): JsonContent {
+    val encoded = BlueskyJson.encodeToJsonElement(serializer, this).jsonObject
+    return BlueskyJson.encodeAsJsonContent(
+        JsonObject(
+            buildMap {
+                put("\$type", JsonPrimitive(type))
+                putAll(encoded)
+            },
+        ),
+    )
 }

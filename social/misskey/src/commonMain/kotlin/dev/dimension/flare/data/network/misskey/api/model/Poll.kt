@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
 @Serializable
-internal data class Poll(
+internal class Poll(
     @SerialName("choices")
     val choices: List<Choice>,
     @SerialName("expiresAt")
@@ -14,7 +14,7 @@ internal data class Poll(
     val multiple: Boolean,
 ) {
     @Serializable
-    data class Choice(
+    class Choice(
         @SerialName("text")
         val text: String,
         @SerialName("votes")

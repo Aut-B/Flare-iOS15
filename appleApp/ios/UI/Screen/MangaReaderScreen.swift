@@ -772,6 +772,7 @@ struct MangaReaderContentView: View {
                     state.goToPage(pageIndex: Int32(page))
                 }
             )
+            .id(state.activeChapterId)
 
             Button {
                 if let rightTarget {

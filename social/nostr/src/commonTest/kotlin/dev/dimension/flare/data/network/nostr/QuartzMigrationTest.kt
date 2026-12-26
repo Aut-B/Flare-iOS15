@@ -2,13 +2,7 @@ package dev.dimension.flare.data.network.nostr
 
 import com.vitorpamplona.quartz.nip01Core.core.hexToByteArray
 import com.vitorpamplona.quartz.nip01Core.crypto.KeyPair
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
-import com.vitorpamplona.quartz.nip01Core.signers.NostrSignerInternal
 import com.vitorpamplona.quartz.nip19Bech32.toNsec
-import com.vitorpamplona.quartz.nip46RemoteSigner.BunkerResponse
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectEvent
-import com.vitorpamplona.quartz.nip46RemoteSigner.NostrConnectURI
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.platform.NostrCredential
 import dev.dimension.flare.data.platform.NostrSignerCredential
@@ -31,7 +25,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class QuartzMigrationTest {
@@ -39,10 +32,9 @@ class QuartzMigrationTest {
     private val pubkey = "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798"
     private val noAmber = UnsupportedAmberSignerBridge("Unavailable")
 
-    private fun localSigner(key: String = secret) = NostrSignerInternal(KeyPair(key.hexToByteArray()))
+    private fun localSigner(key: String = secret) = TestNostrSigner(KeyPair(key.hexToByteArray()))
 
-    private fun template(content: String = "迁移\n\"quoted\"") =
-        EventTemplate<QuartzEvent>(1700000000, 1, arrayOf(arrayOf("t", "nostr")), content)
+    private fun template(content: String = "迁移\n\"quoted\"") = NostrEventTemplate(1700000000, 1, arrayOf(arrayOf("t", "nostr")), content)
 
     @Test
     fun persistedRelaySchemesRemainCaseInsensitiveWithoutChangingPaths() {
@@ -101,8 +93,8 @@ class QuartzMigrationTest {
                         val json = JSON.parseToJsonElement(unsignedEventJson).jsonObject
                         assertEquals(pubkey, json["pubkey"]?.jsonPrimitive?.content)
                         assertEquals("amber.package", credential.packageName)
-                        val event = EventTemplate.fromJson(unsignedEventJson)
-                        return localSigner().sign(if (modifyContent) template("changed by signer") else event).toJson()
+                        val event = parseUnsignedTemplateJson(unsignedEventJson)
+                        return localSigner().sign(if (modifyContent) template("changed by signer") else event).toWireJson()
                     }
                 }
             nostrEventSigner(NostrSignerCredential.Amber(pubkey, "amber.package"), pubkey, bridge).use { signer ->
@@ -117,7 +109,7 @@ class QuartzMigrationTest {
         runTest {
             QuartzTestRelays(this).use { network ->
                 val valid = localSigner().sign(template())
-                val invalid = QuartzEvent.fromJson(valid.toJson().replace("nostr", "forged"))
+                val invalid = parseNostrEventJson(valid.toWireJson().replace("nostr", "forged"))
                 val unrelated = localSigner("2".repeat(64)).sign(template("unrequested author"))
                 network.storedEvents += listOf(invalid, valid, unrelated, valid)
                 val events = network.client.fetchNostrEvents(network.relays, listOf(Filter(authors = listOf(pubkey), kinds = listOf(1))))
@@ -204,13 +196,13 @@ class QuartzMigrationTest {
                             "sign_event" -> {
                                 localSigner()
                                     .sign(
-                                        EventTemplate.fromJson(
+                                        parseUnsignedTemplateJson(
                                             request
                                                 .getValue("params")
                                                 .jsonArray[0]
                                                 .jsonPrimitive.content,
                                         ),
-                                    ).toJson()
+                                    ).toWireJson()
                             }
 
                             else -> {
@@ -218,8 +210,9 @@ class QuartzMigrationTest {
                             }
                         }
                     network.deliver(
-                        NostrConnectEvent.create(
-                            BunkerResponse(request.getValue("id").jsonPrimitive.content, result, null),
+                        bunkerResponseEvent(
+                            request.getValue("id").jsonPrimitive.content,
+                            result,
                             event.pubKey,
                             bunker,
                         ),
@@ -227,7 +220,7 @@ class QuartzMigrationTest {
                 }
                 val credential =
                     NostrSignerCredential.Bunker(
-                        NostrConnectURI.buildBunker(bunker.pubKey, network.relays.take(1), "old-pairing-secret"),
+                        buildBunkerUri(bunker.pubKey, network.relays.take(1), "old-pairing-secret"),
                         userPubkeyHex = pubkey,
                         secret = "3".repeat(64).hexToByteArray().toNsec(),
                     )
@@ -250,36 +243,37 @@ class QuartzMigrationTest {
             QuartzTestRelays(this).use { network ->
                 val bunker = localSigner("2".repeat(64))
                 val login = NostrQrLogin(network.relays.take(1).map { it.url }, network.client)
-                val offer = assertNotNull(NostrConnectURI.parseNostrConnect(login.connectUri))
+                val offer = assertNotNull(parseNostrConnectUri(login.connectUri))
                 network.onPublished = { event ->
                     assertEquals(offer.clientPubKey, event.pubKey)
                     val request = JSON.parseToJsonElement(bunker.decrypt(event.content, event.pubKey)).jsonObject
                     network.deliver(
-                        NostrConnectEvent.create(
-                            BunkerResponse(request.getValue("id").jsonPrimitive.content, pubkey, null),
+                        bunkerResponseEvent(
+                            request.getValue("id").jsonPrimitive.content,
+                            pubkey,
                             event.pubKey,
                             bunker,
                         ),
                     )
                 }
                 val pending = async(Dispatchers.Default) { login.awaitAccount() }
-                // Wait until Quartz has opened the offer subscription before delivering signer replies.
+                // Wait until the offer subscription is open before delivering signer replies.
                 val delivery =
                     launch {
                         network.requests.receive()
                         network.deliver(
-                            NostrConnectEvent.create(BunkerResponse("connect", "wrong-secret", null), offer.clientPubKey, bunker),
+                            bunkerResponseEvent("connect", "wrong-secret", offer.clientPubKey, bunker),
                         )
                         kotlinx.coroutines.delay(100)
                         assertFalse(pending.isCompleted)
-                        network.deliver(NostrConnectEvent.create(BunkerResponse("connect", offer.secret, null), offer.clientPubKey, bunker))
+                        network.deliver(bunkerResponseEvent("connect", offer.secret, offer.clientPubKey, bunker))
                     }
                 try {
                     val account = pending.await()
                     val saved = assertIs<NostrSignerCredential.Bunker>(account.signerCredential)
                     assertEquals(pubkey, account.pubkeyHex)
                     assertEquals(offer.clientPubKey, NostrService.importAccount(assertNotNull(saved.secret)).pubkeyHex)
-                    assertEquals(bunker.pubKey, assertNotNull(NostrConnectURI.parseBunker(saved.uri)).remoteSignerPubKey)
+                    assertEquals(bunker.pubKey, assertNotNull(parseBunkerUri(saved.uri)).remoteSignerPubKey)
                 } finally {
                     delivery.cancelAndJoin()
                     pending.cancelAndJoin()

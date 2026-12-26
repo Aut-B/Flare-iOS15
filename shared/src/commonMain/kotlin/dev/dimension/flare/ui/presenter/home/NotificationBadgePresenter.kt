@@ -15,8 +15,10 @@ import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.delay
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Duration.Companion.minutes
 
+@HiddenFromObjC
 public class NotificationBadgePresenter(
     private val accountType: AccountType,
     private val autoRefresh: Boolean = true,
@@ -51,6 +53,7 @@ public class NotificationBadgePresenter(
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public interface NotificationBadgeState {
     public val count: UiState<Int>

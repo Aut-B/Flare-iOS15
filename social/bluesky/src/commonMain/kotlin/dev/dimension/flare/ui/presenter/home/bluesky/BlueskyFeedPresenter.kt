@@ -29,7 +29,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class BlueskyFeedPresenter(
     private val accountType: AccountType,
     private val uri: String,
@@ -123,6 +125,7 @@ public class BlueskyFeedPresenter(
     }
 }
 
+@HiddenFromObjC
 @Immutable
 public interface BlueskyFeedState {
     public val info: UiState<UiList.Feed>

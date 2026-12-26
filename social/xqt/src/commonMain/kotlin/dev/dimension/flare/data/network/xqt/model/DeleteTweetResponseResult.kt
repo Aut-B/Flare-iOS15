@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param tweetResults
  */
 @Serializable
-internal data class DeleteTweetResponseResult(
+internal class DeleteTweetResponseResult(
     @Contextual @SerialName(value = "tweet_results")
     val tweetResults: kotlin.Any,
 )

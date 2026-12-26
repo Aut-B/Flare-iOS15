@@ -1,7 +1,23 @@
 import dev.dimension.flare.buildlogic.FlarePlatform
 import dev.dimension.flare.buildlogic.flare
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.ListProperty
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.InputFiles
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.compose.compose
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.util.Base64
+import java.util.zip.Deflater
 
 plugins {
     id("dev.dimension.flare.multiplatform-library")
@@ -13,14 +29,226 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
 }
 
-val bundledSdkDirectory = layout.buildDirectory.dir("generated/pluginSdk")
-val generatePluginSdk by tasks.registering {
+abstract class GeneratePluginSdkTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val readmeFile: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val sdkFiles: ConfigurableFileCollection
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val iconFile: RegularFileProperty
+
+    @get:Input
+    abstract val sdkDocumentPaths: ListProperty<String>
+
+    @get:Input
+    abstract val sdkSourceRelativePaths: ListProperty<String>
+
+    @get:Internal
+    abstract val sdkDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val commonKotlinDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jvmResourcesDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val appleKotlinDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val docPaths = sdkDocumentPaths.get()
+        val relPaths = sdkSourceRelativePaths.get()
+        require(docPaths.size == relPaths.size) {
+            "SDK document path count (${docPaths.size}) does not match source count (${relPaths.size})"
+        }
+        val baseSdkDir = sdkDir.get()
+        val documents = LinkedHashMap<String, String>(docPaths.size + 1)
+        documents["README.md"] = transformDocument("README.md", readmeFile.get().asFile.readText())
+        docPaths.zip(relPaths).forEach { (path, relPath) ->
+            documents[path] = transformDocument(path, baseSdkDir.file(relPath).asFile.readText())
+        }
+
+        val uncompressed = packArchive(documents)
+        val compressed = deflateRawBest(uncompressed)
+
+        val packageDir = "dev/dimension/flare/feature/plugin/authoring"
+        val resourceOutput = jvmResourcesDir.get().file("$packageDir/bundled-plugin-sdk.deflate").asFile
+        resourceOutput.parentFile.mkdirs()
+        resourceOutput.writeBytes(compressed)
+
+        val iconBase64 = Base64.getEncoder().encodeToString(iconFile.get().asFile.readBytes())
+        val commonOutput = commonKotlinDir.get().file("$packageDir/BundledPluginSdkMeta.kt").asFile
+        commonOutput.parentFile.mkdirs()
+        commonOutput.writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.feature.plugin.authoring")
+                appendLine()
+                appendLine("internal const val DEFAULT_PLUGIN_ICON: String = \"${escapeKotlinString(iconBase64)}\"")
+                appendLine("internal const val BUNDLED_PLUGIN_SDK_UNCOMPRESSED_SIZE: Int = ${uncompressed.size}")
+                appendLine("internal val BUNDLED_PLUGIN_SDK_PATHS: List<String> =")
+                appendLine("    listOf(")
+                documents.keys.forEach { path ->
+                    appendLine("        \"${escapeKotlinString(path)}\",")
+                }
+                appendLine("    )")
+            },
+        )
+
+        val chunks = encode15BitBmp(compressed).chunked(APPLE_CHUNK_SIZE)
+        val appleOutput = appleKotlinDir.get().file("$packageDir/BundledPluginSdkApple.kt").asFile
+        appleOutput.parentFile.mkdirs()
+        appleOutput.writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.feature.plugin.authoring")
+                appendLine()
+                appendLine("internal const val BUNDLED_PLUGIN_SDK_COMPRESSED_SIZE: Int = ${compressed.size}")
+                appendLine("internal val BUNDLED_PLUGIN_SDK_APPLE_CHUNKS: Array<String> =")
+                appendLine("    arrayOf(")
+                chunks.forEach { chunk ->
+                    appendLine("        \"$chunk\",")
+                }
+                appendLine("    )")
+            },
+        )
+    }
+
+    private fun excerpt(
+        text: String,
+        start: String,
+        end: String,
+    ): String {
+        val from = text.indexOf(start)
+        val until = text.indexOf(end, from + start.length)
+        require(from >= 0 && until > from) { "SDK excerpt boundaries are missing: $start / $end" }
+        return text.substring(from, until).trimEnd() + "\n"
+    }
+
+    private fun transformDocument(
+        path: String,
+        rawText: String,
+    ): String {
+        val text = rawText.replace("\r\n", "\n")
+        // Keep the external SDK intact; only adapt the in-app reference set.
+        return when (path) {
+            "ABI.md" -> {
+                ("# Flare Plugin API v1/v2\n\n" + excerpt(text, "## Registration\n", "## Lifecycle and trust\n"))
+                    .replace(
+                        "Installation review explicitly grants\n" +
+                            "media requests to any website, including CDNs and federated servers; these URLs\n" +
+                            "can transmit the plugin account's data. Adding this permission during an update\nrequires confirmation.",
+                        "Local AI plugins automatically approve this permission after validation, including updates.\n" +
+                            "Media requests may reach any website, including CDNs and federated servers; these\n" +
+                            "URLs can transmit the plugin account's data.",
+                    )
+            }
+
+            "references/compatibility.md" -> {
+                "# Compatibility\n\n## Updates and compatibility\n\n" +
+                    excerpt(text, "| Change | Author consequence |", "## Optional local installation\n")
+            }
+
+            "references/authentication.md" -> {
+                text.replace(
+                    "and [Pixelfed](../examples/pixelfed/plugin.js) for complete OAuth.",
+                    "and the [OAuth recipe](#oauth) for that login flow.",
+                )
+            }
+
+            "references/runtime-http.md" -> {
+                text.replace(
+                    "Installation\nreview discloses this broad media access.",
+                    "Local AI plugins automatically approve this permission after validation.",
+                )
+            }
+
+            "references/recipes.md" -> {
+                text.replace("and Pixelfed's complete publish\nimplementation.", "for upload requests.")
+            }
+
+            else -> {
+                text
+            }
+        }.replace("publishing.md#updates-and-compatibility", "compatibility.md#updates-and-compatibility")
+    }
+
+    private fun packArchive(documents: Map<String, String>): ByteArray {
+        val bytes = ByteArrayOutputStream()
+        DataOutputStream(bytes).use { out ->
+            out.writeInt(documents.size)
+            documents.forEach { (path, content) ->
+                val pathBytes = path.toByteArray(Charsets.UTF_8)
+                val contentBytes = content.toByteArray(Charsets.UTF_8)
+                out.writeInt(pathBytes.size)
+                out.write(pathBytes)
+                out.writeInt(contentBytes.size)
+                out.write(contentBytes)
+            }
+        }
+        return bytes.toByteArray()
+    }
+
+    private fun deflateRawBest(input: ByteArray): ByteArray {
+        val deflater = Deflater(Deflater.BEST_COMPRESSION, true)
+        return try {
+            deflater.setInput(input)
+            deflater.finish()
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (!deflater.finished()) {
+                val written = deflater.deflate(buffer)
+                out.write(buffer, 0, written)
+            }
+            out.toByteArray()
+        } finally {
+            deflater.end()
+        }
+    }
+
+    private fun encode15BitBmp(bytes: ByteArray): String {
+        val out = StringBuilder((bytes.size * 8 + 14) / 15)
+        var bitBuffer = 0
+        var bitCount = 0
+        for (byte in bytes) {
+            bitBuffer = bitBuffer or ((byte.toInt() and 0xFF) shl bitCount)
+            bitCount += 8
+            while (bitCount >= 15) {
+                out.append((BMP_CODE_OFFSET + (bitBuffer and BMP_MASK)).toChar())
+                bitBuffer = bitBuffer ushr 15
+                bitCount -= 15
+            }
+        }
+        if (bitCount > 0) {
+            out.append((BMP_CODE_OFFSET + (bitBuffer and BMP_MASK)).toChar())
+        }
+        return out.toString()
+    }
+
+    private fun escapeKotlinString(value: String): String =
+        value
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+            .replace("$", "\\$")
+            .replace("\r", "\\r")
+            .replace("\n", "\\n")
+            .replace("\t", "\\t")
+
+    private companion object {
+        const val BMP_CODE_OFFSET = 0x0100
+        const val BMP_MASK = 0x7FFF
+        const val APPLE_CHUNK_SIZE = 8000
+    }
+}
+
+val generatePluginSdk by tasks.registering(GeneratePluginSdkTask::class) {
     val sdk = layout.projectDirectory.dir("sdk/skill/flare-plugin")
-    val sources =
-        mapOf(
-            "README.md" to layout.projectDirectory.file("agent/README.md"),
-            "references/compatibility.md" to sdk.file("references/publishing.md"),
-        ) +
+    val sdkSources =
+        linkedMapOf("references/compatibility.md" to "references/publishing.md").apply {
             listOf(
                 "ABI.md",
                 "flare-plugin.d.ts",
@@ -51,94 +279,17 @@ val generatePluginSdk by tasks.registering {
                 "examples/timeline-showcase/README.md",
                 "examples/timeline-showcase/manifest.json",
                 "examples/timeline-showcase/plugin.js",
-            ).associateWith(sdk::file)
-    val icon = sdk.file("assets/github-template/assets/icon.png")
-    inputs.files(sources.values, icon)
-    outputs.dir(bundledSdkDirectory)
-    doLast {
-        fun excerpt(
-            text: String,
-            start: String,
-            end: String,
-        ): String {
-            val from = text.indexOf(start)
-            val until = text.indexOf(end, from + start.length)
-            require(from >= 0 && until > from) { "SDK excerpt boundaries are missing: $start / $end" }
-            return text.substring(from, until).trimEnd() + "\n"
+            ).forEach { put(it, it) }
         }
-
-        fun literal(value: String): String =
-            value.chunked(12000).joinToString(prefix = "listOf(", postfix = ").joinToString(\"\")") { chunk ->
-                "\"" +
-                    chunk
-                        .replace("\\", "\\\\")
-                        .replace("\"", "\\\"")
-                        .replace("$", "\\$")
-                        .replace("\r", "\\r")
-                        .replace("\n", "\\n")
-                        .replace("\t", "\\t") + "\""
-            }
-        val documents =
-            sources.mapValues { (path, file) ->
-                val text = file.asFile.readText().replace("\r\n", "\n")
-                // Keep the external SDK intact; only adapt the in-app reference set.
-                when (path) {
-                    "ABI.md" -> {
-                        ("# Flare Plugin API v1/v2\n\n" + excerpt(text, "## Registration\n", "## Lifecycle and trust\n"))
-                            .replace(
-                                "Installation review explicitly grants\n" +
-                                    "media requests to any website, including CDNs and federated servers; these URLs\n" +
-                                    "can transmit the plugin account's data. Adding this permission during an update\nrequires confirmation.",
-                                "Local AI plugins automatically approve this permission after validation, including updates.\n" +
-                                    "Media requests may reach any website, including CDNs and federated servers; these\n" +
-                                    "URLs can transmit the plugin account's data.",
-                            )
-                    }
-
-                    "references/compatibility.md" -> {
-                        "# Compatibility\n\n## Updates and compatibility\n\n" +
-                            excerpt(text, "| Change | Author consequence |", "## Optional local installation\n")
-                    }
-
-                    "references/authentication.md" -> {
-                        text.replace(
-                            "and [Pixelfed](../examples/pixelfed/plugin.js) for complete OAuth.",
-                            "and the [OAuth recipe](#oauth) for that login flow.",
-                        )
-                    }
-
-                    "references/runtime-http.md" -> {
-                        text.replace(
-                            "Installation\nreview discloses this broad media access.",
-                            "Local AI plugins automatically approve this permission after validation.",
-                        )
-                    }
-
-                    "references/recipes.md" -> {
-                        text.replace("and Pixelfed's complete publish\nimplementation.", "for upload requests.")
-                    }
-
-                    else -> {
-                        text
-                    }
-                }.replace("publishing.md#updates-and-compatibility", "compatibility.md#updates-and-compatibility")
-            }
-        val output = bundledSdkDirectory.get().file("dev/dimension/flare/feature/plugin/authoring/BundledPluginSdk.kt").asFile
-        output.parentFile.mkdirs()
-        output.writeText(
-            buildString {
-                appendLine("package dev.dimension.flare.feature.plugin.authoring")
-                appendLine("internal const val DEFAULT_PLUGIN_ICON = \"${Base64.getEncoder().encodeToString(icon.asFile.readBytes())}\"")
-                appendLine("internal object BundledPluginSdk {")
-                appendLine("val paths: List<String> = listOf(${documents.keys.joinToString { "\"$it\"" }})")
-                appendLine("fun read(path: String): String? = when (path) {")
-                documents.forEach { (path, text) -> appendLine("\"$path\" -> ${literal(text)}") }
-                appendLine("else -> null")
-                appendLine("}")
-                appendLine("}")
-            },
-        )
-    }
+    readmeFile.set(layout.projectDirectory.file("agent/README.md"))
+    sdkDir.set(sdk)
+    sdkDocumentPaths.set(sdkSources.keys.toList())
+    sdkSourceRelativePaths.set(sdkSources.values.toList())
+    sdkFiles.from(sdk.asFileTree.matching { include(sdkSources.values) })
+    iconFile.set(sdk.file("assets/github-template/assets/icon.png"))
+    commonKotlinDir.set(layout.buildDirectory.dir("generated/pluginSdkCommon"))
+    jvmResourcesDir.set(layout.buildDirectory.dir("generated/pluginSdkResources"))
+    appleKotlinDir.set(layout.buildDirectory.dir("generated/pluginSdkApple"))
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
@@ -176,7 +327,7 @@ kotlin {
 
     sourceSets {
         val commonMain by getting {
-            kotlin.srcDir(generatePluginSdk)
+            kotlin.srcDir(generatePluginSdk.flatMap { it.commonKotlinDir })
             dependencies {
                 api(projects.shared)
                 api(libs.okio)
@@ -193,6 +344,7 @@ kotlin {
             }
         }
         val androidJvmMain by getting {
+            resources.srcDir(generatePluginSdk.flatMap { it.jvmResourcesDir })
             dependencies {
                 implementation(libs.re2j)
                 implementation(projects.composeUi)
@@ -201,6 +353,9 @@ kotlin {
                 implementation(libs.ui)
                 implementation(libs.material3)
             }
+        }
+        val appleMain by getting {
+            kotlin.srcDir(generatePluginSdk.flatMap { it.appleKotlinDir })
         }
         val androidMain by getting {
             dependencies {

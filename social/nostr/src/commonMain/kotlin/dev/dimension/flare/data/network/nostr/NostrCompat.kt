@@ -1,14 +1,14 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip19Bech32.Nip19Parser
+import com.vitorpamplona.quartz.nip19Bech32.bech32.Bech32
 import com.vitorpamplona.quartz.nip19Bech32.entities.Entity
+import com.vitorpamplona.quartz.nip19Bech32.entities.NEvent
+import com.vitorpamplona.quartz.nip19Bech32.entities.NNote
 import com.vitorpamplona.quartz.nip19Bech32.entities.NProfile
 import com.vitorpamplona.quartz.nip19Bech32.entities.NPub
 import dev.dimension.flare.common.JSON
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
-import com.vitorpamplona.quartz.nip01Core.relay.filters.Filter as QuartzFilter
 
 internal data class Filter(
     val ids: List<String> = emptyList(),
@@ -19,19 +19,7 @@ internal data class Filter(
     val until: Long? = null,
     val limit: Int? = null,
     val search: String? = null,
-) {
-    fun toQuartz(): QuartzFilter =
-        QuartzFilter(
-            ids = ids.takeIf { it.isNotEmpty() },
-            authors = authors.takeIf { it.isNotEmpty() },
-            kinds = kinds.takeIf { it.isNotEmpty() },
-            tags = tags.filterValues { it.isNotEmpty() }.takeIf { it.isNotEmpty() },
-            since = since,
-            until = until,
-            limit = limit,
-            search = search?.takeIf { it.isNotBlank() },
-        )
-}
+)
 
 internal sealed class Event(
     val id: String,
@@ -47,7 +35,7 @@ internal sealed class Event(
     open fun dTag(): String = tags.firstOrNull { it.size > 1 && it[0] == "d" }?.get(1).orEmpty()
 
     companion object {
-        fun fromJson(raw: String): Event = QuartzEvent.fromJson(raw).toCompatEvent()
+        fun fromJson(raw: String): Event = parseNostrEventJson(raw).toCompatEvent()
     }
 }
 
@@ -380,7 +368,7 @@ internal class LongFormContentEvent(
     }
 }
 
-internal fun QuartzEvent.toCompatEvent(): Event {
+internal fun SignedNostrEvent.toCompatEvent(): Event {
     val snapshot = snapshot()
     return when (snapshot.kind) {
         MetadataEvent.KIND -> {
@@ -554,7 +542,7 @@ private data class EventSnapshot(
     val rawJson: String,
 )
 
-private fun QuartzEvent.snapshot(): EventSnapshot =
+private fun SignedNostrEvent.snapshot(): EventSnapshot =
     EventSnapshot(
         id = id,
         pubKey = pubKey,
@@ -562,7 +550,7 @@ private fun QuartzEvent.snapshot(): EventSnapshot =
         kind = kind,
         content = content,
         tags = tags,
-        rawJson = toJson(),
+        rawJson = toWireJson(),
     )
 
 internal class GenericEvent(
@@ -900,11 +888,26 @@ internal fun parsePublicKeyHex(raw: String): String? {
 internal inline fun <T> withNip19(
     value: String,
     block: (Entity) -> T,
-): T? =
-    Nip19Parser
-        .uriToRoute(value)
-        ?.takeIf { it.nip19raw.equals(value, ignoreCase = true) && it.additionalChars.isNullOrEmpty() }
-        ?.entity
-        ?.let(block)
+): T? {
+    val entity = parseSupportedNip19Entity(value) ?: return null
+    return block(entity)
+}
+
+// Decode only the four NIP-19 entity types Flare supports so Nip19Parser -> NEmbed does not anchor EventFactory.
+private fun parseSupportedNip19Entity(value: String): Entity? {
+    if (value.isEmpty()) return null
+    val decoded = runCatching { Bech32.decodeBytes(value) }.getOrNull() ?: return null
+    val hrp = decoded.first.lowercase()
+    val bytes = decoded.second
+    return runCatching {
+        when (hrp) {
+            "npub" -> NPub.parse(bytes)
+            "nprofile" -> NProfile.parse(bytes)
+            "note" -> NNote.parse(bytes)
+            "nevent" -> NEvent.parse(bytes)
+            else -> null
+        }
+    }.getOrNull()
+}
 
 private fun isHexKey(value: String): Boolean = value.length == 64 && value.all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }

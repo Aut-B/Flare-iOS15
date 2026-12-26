@@ -19,15 +19,6 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CircleExclamation
 import compose.icons.fontawesomeicons.solid.FileCircleExclamation
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.login_expired
-import dev.dimension.flare.compose.ui.login_expired_message
-import dev.dimension.flare.compose.ui.permission_denied_message
-import dev.dimension.flare.compose.ui.permission_denied_title
-import dev.dimension.flare.compose.ui.session_challenge_complete_verification
-import dev.dimension.flare.compose.ui.session_challenge_required_message
-import dev.dimension.flare.compose.ui.status_loadmore_error
-import dev.dimension.flare.compose.ui.status_loadmore_error_retry
 import dev.dimension.flare.data.repository.LoginExpiredException
 import dev.dimension.flare.data.repository.RequireReLoginException
 import dev.dimension.flare.data.repository.SessionChallengeException
@@ -36,7 +27,8 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 public val LocalSessionChallengeLauncher: ProvidableCompositionLocal<((SessionChallengeException, () -> Unit) -> Unit)?> =
     staticCompositionLocalOf { null }
@@ -97,7 +89,7 @@ private fun SessionChallengeError(
         PlatformText(
             text =
                 error.displayMessage.takeIf { it.isNotBlank() }
-                    ?: stringResource(resource = Res.string.session_challenge_required_message),
+                    ?: composeString(ComposeUiString.session_challenge_required_message),
             textAlign = TextAlign.Center,
         )
         if (challengeLauncher != null) {
@@ -105,17 +97,17 @@ private fun SessionChallengeError(
                 onClick = { challengeLauncher(error, onRetry) },
                 modifier = Modifier.testTag("session_challenge_verify"),
             ) {
-                PlatformText(text = stringResource(resource = Res.string.session_challenge_complete_verification))
+                PlatformText(text = composeString(ComposeUiString.session_challenge_complete_verification))
             }
             PlatformTextButton(
                 onClick = onRetry,
                 modifier = Modifier.testTag("session_challenge_retry"),
             ) {
-                PlatformText(text = stringResource(resource = Res.string.status_loadmore_error_retry))
+                PlatformText(text = composeString(ComposeUiString.status_loadmore_error_retry))
             }
         } else {
             PlatformFilledTonalButton(onClick = onRetry) {
-                PlatformText(text = stringResource(resource = Res.string.status_loadmore_error_retry))
+                PlatformText(text = composeString(ComposeUiString.status_loadmore_error_retry))
             }
         }
     }
@@ -142,7 +134,7 @@ private fun CommonError(
             contentDescription = null,
             modifier = Modifier.size(48.dp),
         )
-        PlatformText(text = stringResource(Res.string.status_loadmore_error))
+        PlatformText(text = composeString(ComposeUiString.status_loadmore_error))
         error.message?.let { PlatformText(text = it) }
     }
 }
@@ -174,10 +166,10 @@ private fun RequireReLoginError(
             modifier = Modifier.size(48.dp),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.permission_denied_title),
+            text = composeString(ComposeUiString.permission_denied_title),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.permission_denied_message),
+            text = composeString(ComposeUiString.permission_denied_message),
         )
     }
 }
@@ -209,10 +201,10 @@ private fun LoginExpiredError(
             modifier = Modifier.size(48.dp),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.login_expired),
+            text = composeString(ComposeUiString.login_expired),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.login_expired_message),
+            text = composeString(ComposeUiString.login_expired_message),
         )
         PlatformText(
             text = error.accountKey.toString(),

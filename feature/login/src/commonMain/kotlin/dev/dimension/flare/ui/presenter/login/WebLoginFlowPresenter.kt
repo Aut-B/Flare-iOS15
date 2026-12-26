@@ -14,7 +14,9 @@ import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.presenter.PresenterBase
 import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("loginFlow")
 public class WebLoginFlowPresenter(
     private val platformId: String,
@@ -113,6 +115,7 @@ public class WebLoginFlowPresenter(
     }
 }
 
+@HiddenFromObjC
 public data class WebLoginField(
     val id: String,
     val type: LoginFieldType,
@@ -123,6 +126,7 @@ public data class WebLoginField(
     val error: String?,
 )
 
+@HiddenFromObjC
 public data class WebLoginAction(
     val id: String,
     val label: String,

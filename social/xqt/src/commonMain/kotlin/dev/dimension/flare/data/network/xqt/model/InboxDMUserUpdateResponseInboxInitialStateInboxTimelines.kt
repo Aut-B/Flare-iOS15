@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param untrustedLowQuality
  */
 @Serializable
-internal data class InboxDMUserUpdateResponseInboxInitialStateInboxTimelines(
+internal class InboxDMUserUpdateResponseInboxInitialStateInboxTimelines(
     @SerialName(value = "trusted")
     val trusted: DMInboxTimelines? = null,
     @SerialName(value = "untrusted")

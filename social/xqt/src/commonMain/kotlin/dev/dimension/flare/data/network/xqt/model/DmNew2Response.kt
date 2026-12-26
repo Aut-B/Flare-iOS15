@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param users
  */
 @Serializable
-internal data class DmNew2Response(
+internal class DmNew2Response(
     @SerialName(value = "entries")
     val propertyEntries: kotlin.collections.List<InboxTimelineEntry>? = null,
     @SerialName(value = "users")

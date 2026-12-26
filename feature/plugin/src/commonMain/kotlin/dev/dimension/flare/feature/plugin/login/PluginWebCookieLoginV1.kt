@@ -25,18 +25,22 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public data class PluginWebCookieRequestV1(
     val startUrl: String,
     val probes: List<PluginCookieProbeV1>,
 )
 
+@HiddenFromObjC
 public data class PluginCookieProbeV1(
     val url: String,
     val cookies: List<CookieRequirementManifestV1>,
 )
 
+@HiddenFromObjC
 public sealed interface PluginCookieCheckResultV1 {
     public data object Busy : PluginCookieCheckResultV1
 
@@ -51,11 +55,13 @@ public sealed interface PluginCookieCheckResultV1 {
     ) : PluginCookieCheckResultV1
 }
 
+@HiddenFromObjC
 public data class PluginCookieNameV1(
     val sourceUrl: String,
     val name: String,
 )
 
+@HiddenFromObjC
 public object PluginWebCookieNavigationPolicyV1 {
     public fun isAllowed(url: String): Boolean = visibleOrigin(url) != null
 
@@ -69,6 +75,7 @@ public object PluginWebCookieNavigationPolicyV1 {
         }.getOrNull()
 }
 
+@HiddenFromObjC
 public class PluginWebCookieLoginCoordinatorV1(
     private val runtimePool: PluginRuntimePool,
     private val entropy: PluginLoginEntropyV1 = PlatformPluginLoginEntropyV1,
@@ -141,6 +148,7 @@ public class PluginWebCookieLoginCoordinatorV1(
     }
 }
 
+@HiddenFromObjC
 public class PluginWebCookieSessionV1 internal constructor(
     private val runtimePool: PluginRuntimePool,
     private val plugin: RunningPluginV1,

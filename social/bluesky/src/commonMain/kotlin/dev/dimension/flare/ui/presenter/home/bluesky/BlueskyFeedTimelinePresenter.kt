@@ -9,7 +9,9 @@ import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.home.TimelinePresenter
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class BlueskyFeedTimelinePresenter(
     private val accountType: AccountType,
     private val uri: String,

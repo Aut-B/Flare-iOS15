@@ -19,8 +19,10 @@ import io.ktor.http.parseUrl
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public sealed interface PluginOAuthStartV1 {
     public data class ExternalBrowser(
         val flowId: String,
@@ -32,23 +34,27 @@ public sealed interface PluginOAuthStartV1 {
     ) : PluginOAuthStartV1
 }
 
+@HiddenFromObjC
 public data class PluginOAuthCallbackV1(
     val flowId: String,
     val parameters: Map<String, String>,
 )
 
+@HiddenFromObjC
 public interface PluginLoginEntropyV1 {
     public fun newFlowId(): String
 
     public fun newState(): String
 }
 
+@HiddenFromObjC
 public object PlatformPluginLoginEntropyV1 : PluginLoginEntropyV1 {
     override fun newFlowId(): String = platformUuid()
 
     override fun newState(): String = platformSecureRandom(OAUTH_STATE_BYTES).toByteString().hex()
 }
 
+@HiddenFromObjC
 public class PluginOAuthLoginCoordinatorV1(
     private val runtimePool: PluginRuntimePool,
     private val pendingStore: PluginOAuthPendingStoreV1,
@@ -219,6 +225,7 @@ internal data class PluginOAuthResumeResultV1(
     val success: LoginSuccessV1,
 )
 
+@HiddenFromObjC
 public fun parsePluginOAuthCallback(value: String): PluginOAuthCallbackV1 {
     require(value.length <= MAX_CALLBACK_URL_LENGTH) { "OAuth callback URL is too long" }
     val url = parseUrl(value) ?: throw PluginLoginException("oauth.callback", "Invalid OAuth callback URL")

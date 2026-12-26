@@ -1,12 +1,10 @@
 package dev.dimension.flare.feature.agent.common
 
 import ai.koog.agents.chatMemory.feature.ChatHistoryProvider
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.message.Message
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.feature.agent.runtime.AiConfigKoogBridge
 import io.ktor.client.HttpClient
@@ -218,7 +216,8 @@ class AgentIntermediateMessagesTest {
         }
     }
 
-    private class WaitingTool : SimpleTool<WaitingTool.Args>(typeToken<Args>(), "wait", "Wait for a result") {
+    private class WaitingTool :
+        FlareSimpleTool<WaitingTool.Args>(argsSerializer = Args.serializer(), name = "wait", description = "Wait for a result") {
         var calls = 0
         val started = CompletableDeferred<Unit>()
         val finish = CompletableDeferred<Unit>()

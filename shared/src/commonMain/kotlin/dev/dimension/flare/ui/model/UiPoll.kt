@@ -8,6 +8,7 @@ import dev.dimension.flare.ui.render.UiDateTime
 import dev.dimension.flare.ui.render.toUi
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 import kotlin.time.Instant
 
@@ -187,6 +188,7 @@ public data class UiPoll public constructor(
     }
 }
 
+@HiddenFromObjC
 public fun pollOptionPercentage(
     votesCount: Long,
     totalVotes: Long,

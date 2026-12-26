@@ -10,7 +10,9 @@ import dev.dimension.flare.data.repository.SilentCookieRenewRequest
 import dev.dimension.flare.data.repository.SilentCookieRenewResult
 import dev.dimension.flare.data.repository.SilentWebCookieRenewer
 import dev.dimension.flare.di.koinGet
+import dev.dimension.flare.model.PlatformRegistry
 import dev.dimension.flare.ui.humanizer.SwiftFormatter
+import dev.dimension.flare.ui.presenter.login.LoginPlatformRegistry
 import dev.dimension.flare.ui.render.SwiftPlatformTextRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -81,6 +83,10 @@ public object AppleSharedHelper {
             koinGet<CacheDatabaseMaintenance>().shrinkMemory()
         }
     }
+
+    public fun registeredPlatformIds(): Set<String> = koinGet<PlatformRegistry>().all.mapTo(linkedSetOf()) { it.platformId }
+
+    public fun registeredLoginMethodCount(platformId: String): Int = koinGet<LoginPlatformRegistry>().methods(platformId).size
 }
 
 @HiddenFromObjC

@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserResultPrivacy (
+internal class UserResultPrivacy (
 
     @SerialName(value = "protected")
     val `protected`: kotlin.Boolean

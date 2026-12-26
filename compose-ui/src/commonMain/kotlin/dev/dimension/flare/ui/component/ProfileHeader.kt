@@ -43,22 +43,6 @@ import compose.icons.fontawesomeicons.solid.Globe
 import compose.icons.fontawesomeicons.solid.LocationDot
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.Robot
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.account_edit_profile
-import dev.dimension.flare.compose.ui.account_settings_title
-import dev.dimension.flare.compose.ui.profile_field_location
-import dev.dimension.flare.compose.ui.profile_field_verified_link
-import dev.dimension.flare.compose.ui.profile_field_website
-import dev.dimension.flare.compose.ui.profile_header_button_blocked
-import dev.dimension.flare.compose.ui.profile_header_button_follow
-import dev.dimension.flare.compose.ui.profile_header_button_following
-import dev.dimension.flare.compose.ui.profile_header_button_is_fans
-import dev.dimension.flare.compose.ui.profile_header_button_request_follow
-import dev.dimension.flare.compose.ui.profile_header_button_requested
-import dev.dimension.flare.compose.ui.profile_mark_bot
-import dev.dimension.flare.compose.ui.profile_mark_cat
-import dev.dimension.flare.compose.ui.profile_mark_locked
-import dev.dimension.flare.compose.ui.profile_mark_verified
 import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.platform.PlatformErrorButton
@@ -77,11 +61,12 @@ import dev.dimension.flare.ui.presenter.profile.FollowButtonState
 import dev.dimension.flare.ui.presenter.profile.ProfileState
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.profileName
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun ProfileHeader(
@@ -220,7 +205,7 @@ private fun ProfileHeaderSuccess(
 //                                    shape = ButtonDefaults.filledTonalShape,
                                     ),
                             ) {
-                                PlatformText(text = stringResource(Res.string.profile_header_button_follow))
+                                PlatformText(text = composeString(ComposeUiString.profile_header_button_follow))
                             }
                         }
 
@@ -249,7 +234,7 @@ private fun ProfileHeaderSuccess(
                                                     )
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_blocked))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_blocked))
                                             }
                                         }
 
@@ -259,7 +244,7 @@ private fun ProfileHeaderSuccess(
                                                     onUnfollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_following))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_following))
                                             }
                                         }
 
@@ -269,7 +254,7 @@ private fun ProfileHeaderSuccess(
                                                     onUnfollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_requested))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_requested))
                                             }
                                         }
 
@@ -279,7 +264,7 @@ private fun ProfileHeaderSuccess(
                                                     onFollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_request_follow))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_request_follow))
                                             }
                                         }
 
@@ -289,14 +274,14 @@ private fun ProfileHeaderSuccess(
                                                     onFollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_follow))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_follow))
                                             }
                                         }
                                     }
                                 }
                                 if (relationState.takeSuccess()?.isFans == true) {
                                     PlatformText(
-                                        text = stringResource(Res.string.profile_header_button_is_fans),
+                                        text = composeString(ComposeUiString.profile_header_button_is_fans),
                                         textAlign = TextAlign.Center,
                                         style = PlatformTheme.typography.caption,
                                     )
@@ -310,11 +295,11 @@ private fun ProfileHeaderSuccess(
                     ) {
                         val labelRes =
                             if (accountSettingsAvailability.canEditProfile) {
-                                Res.string.account_edit_profile
+                                ComposeUiString.account_edit_profile
                             } else {
-                                Res.string.account_settings_title
+                                ComposeUiString.account_settings_title
                             }
-                        PlatformText(text = stringResource(labelRes))
+                        PlatformText(text = composeString(labelRes))
                     }
                 }
             }
@@ -415,7 +400,7 @@ internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
             UiProfile.Mark.Verified -> {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.CircleCheck,
-                    contentDescription = stringResource(Res.string.profile_mark_verified),
+                    contentDescription = composeString(ComposeUiString.profile_mark_verified),
                     modifier =
                         Modifier
                             .size(12.dp),
@@ -426,7 +411,7 @@ internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
             UiProfile.Mark.Cat -> {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Cat,
-                    contentDescription = stringResource(Res.string.profile_mark_cat),
+                    contentDescription = composeString(ComposeUiString.profile_mark_cat),
                     tint = PlatformTheme.colorScheme.caption,
                     modifier =
                         Modifier
@@ -437,7 +422,7 @@ internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
             UiProfile.Mark.Bot -> {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Robot,
-                    contentDescription = stringResource(Res.string.profile_mark_bot),
+                    contentDescription = composeString(ComposeUiString.profile_mark_bot),
                     tint = PlatformTheme.colorScheme.caption,
                     modifier =
                         Modifier
@@ -448,7 +433,7 @@ internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
             UiProfile.Mark.Locked -> {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Lock,
-                    contentDescription = stringResource(Res.string.profile_mark_locked),
+                    contentDescription = composeString(ComposeUiString.profile_mark_locked),
                     tint = PlatformTheme.colorScheme.caption,
                     modifier =
                         Modifier
@@ -483,18 +468,18 @@ internal fun ProfileBottomContent(bottomContent: UiProfile.BottomContent?) {
                     val (icon, iconDescriptionResource) =
                         when (key) {
                             UiProfile.BottomContent.Iconify.Icon.Location -> {
-                                FontAwesomeIcons.Solid.LocationDot to Res.string.profile_field_location
+                                FontAwesomeIcons.Solid.LocationDot to ComposeUiString.profile_field_location
                             }
 
                             UiProfile.BottomContent.Iconify.Icon.Url -> {
-                                FontAwesomeIcons.Solid.Globe to Res.string.profile_field_website
+                                FontAwesomeIcons.Solid.Globe to ComposeUiString.profile_field_website
                             }
 
                             UiProfile.BottomContent.Iconify.Icon.Verify -> {
-                                FontAwesomeIcons.Solid.CircleCheck to Res.string.profile_field_verified_link
+                                FontAwesomeIcons.Solid.CircleCheck to ComposeUiString.profile_field_verified_link
                             }
                         }
-                    FAIcon(icon, contentDescription = stringResource(iconDescriptionResource))
+                    FAIcon(icon, contentDescription = composeString(iconDescriptionResource))
                     RichText(text = value)
                 }
             }

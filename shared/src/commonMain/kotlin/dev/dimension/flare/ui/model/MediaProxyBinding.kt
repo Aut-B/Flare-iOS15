@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public fun UiMedia.withProxy(proxy: ProxyRef): UiMedia =
     when (this) {
         is UiMedia.Image -> copy(proxy = proxy)

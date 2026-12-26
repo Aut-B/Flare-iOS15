@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param url
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentMediaVideoVariant(
+internal class InboxConversationTimelineMessageDataAttachmentMediaVideoVariant(
     @SerialName(value = "bitrate")
     val bitrate: kotlin.Int? = null,
     @SerialName(value = "content_type")

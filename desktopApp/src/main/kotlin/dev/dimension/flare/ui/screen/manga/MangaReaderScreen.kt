@@ -38,6 +38,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -276,6 +277,7 @@ internal fun MangaReaderContent(
             lockedPromptChapter != null ||
             activeTranslationErrorMedia != null
     val isHudHovered = isTopHudHovered || isBottomHudHovered
+    var isScrubbing by remember { mutableStateOf(false) }
     val canvasFocusRequester = remember { FocusRequester() }
 
     LaunchedEffect(anyFlyoutOpen, hudVisible) {
@@ -284,8 +286,8 @@ internal fun MangaReaderContent(
         }
     }
 
-    LaunchedEffect(hudVisible, pointerActivityNonce, anyFlyoutOpen, isHudHovered, manuallyHiddenUntilMove) {
-        if (hudVisible && !anyFlyoutOpen && !isHudHovered && !manuallyHiddenUntilMove) {
+    LaunchedEffect(hudVisible, pointerActivityNonce, anyFlyoutOpen, isHudHovered, isScrubbing, manuallyHiddenUntilMove) {
+        if (hudVisible && !anyFlyoutOpen && !isHudHovered && !isScrubbing && !manuallyHiddenUntilMove) {
             delay(HUD_AUTO_HIDE_DELAY_MS)
             hudVisible = false
         }
@@ -698,13 +700,17 @@ internal fun MangaReaderContent(
                         )
                     }
 
-                    DesktopMangaPageSlider(
-                        pageCount = state.pages.size,
-                        currentPageIndex = state.currentPageIndex,
-                        isRtl = isRtl,
-                        onPageSelected = state::goToPage,
-                        modifier = Modifier.weight(1f),
-                    )
+                    key(state.activeChapterId) {
+                        DesktopMangaPageSlider(
+                            activeChapterId = state.activeChapterId,
+                            pageCount = state.pages.size,
+                            currentPageIndex = state.currentPageIndex,
+                            isRtl = isRtl,
+                            onPageSelected = state::goToPage,
+                            onDraggingChanged = { isScrubbing = it },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
 
                     SubtleButton(
                         onClick = { rightChapterTarget?.let(state::openAdjacentChapter) },
@@ -1070,16 +1076,37 @@ private fun DesktopMangaReaderChapterRow(
 
 @Composable
 private fun DesktopMangaPageSlider(
+    activeChapterId: String,
     pageCount: Int,
     currentPageIndex: Int,
     isRtl: Boolean,
     onPageSelected: (Int) -> Unit,
+    onDraggingChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val maxPage = (pageCount - 1).coerceAtLeast(0)
     val clampedPage = currentPageIndex.coerceIn(0, maxPage)
+    var isDragging by remember(activeChapterId, pageCount) { mutableStateOf(false) }
+    var dragPage by remember(activeChapterId, pageCount) { mutableIntStateOf(clampedPage) }
+    val latestCurrentPageIndex by rememberUpdatedState(currentPageIndex)
+    val latestOnPageSelected by rememberUpdatedState(onPageSelected)
+    val latestOnDraggingChanged by rememberUpdatedState(onDraggingChanged)
+    LaunchedEffect(activeChapterId, clampedPage, isDragging) {
+        if (!isDragging) {
+            dragPage = clampedPage
+        }
+    }
+    LaunchedEffect(activeChapterId, pageCount, isDragging) {
+        latestOnDraggingChanged(isDragging && maxPage > 0)
+    }
+    DisposableEffect(activeChapterId, pageCount) {
+        onDispose {
+            latestOnDraggingChanged(false)
+        }
+    }
+    val displayedPage = (if (isDragging) dragPage else clampedPage).coerceIn(0, maxPage)
     val positionLabel = stringResource(Res.string.manga_reader_page_position)
-    val pageDescription = stringResource(Res.string.manga_reader_page_of, clampedPage + 1, pageCount)
+    val pageDescription = stringResource(Res.string.manga_reader_page_of, displayedPage + 1, pageCount)
 
     CompositionLocalProvider(
         LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
@@ -1090,16 +1117,21 @@ private fun DesktopMangaPageSlider(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(
-                text = (clampedPage + 1).toString(),
+                text = (displayedPage + 1).toString(),
                 style = FluentTheme.typography.caption,
             )
             if (maxPage > 0) {
                 Slider(
-                    value = clampedPage.toFloat(),
+                    value = displayedPage.toFloat(),
                     onValueChange = { rawValue ->
-                        val nextPage = rawValue.roundToInt().coerceIn(0, maxPage)
-                        if (nextPage != currentPageIndex) {
-                            onPageSelected(nextPage)
+                        dragPage = rawValue.roundToInt().coerceIn(0, maxPage)
+                        isDragging = true
+                    },
+                    onValueChangeFinished = {
+                        val targetPage = dragPage.coerceIn(0, maxPage)
+                        isDragging = false
+                        if (targetPage != latestCurrentPageIndex) {
+                            latestOnPageSelected(targetPage)
                         }
                     },
                     valueRange = 0f..maxPage.toFloat(),

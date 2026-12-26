@@ -37,11 +37,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.hide_sensitive_media
-import dev.dimension.flare.compose.ui.media_play_video
-import dev.dimension.flare.compose.ui.media_view_alt_text
-import dev.dimension.flare.compose.ui.show_sensitive_media
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -50,11 +45,12 @@ import dev.dimension.flare.ui.component.status.StatusMediaComponent
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import io.github.composefluent.FluentTheme
 import io.github.composefluent.darkColors
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import org.jetbrains.compose.resources.stringResource
 import org.junit.Rule
 import org.junit.Test
 import java.awt.image.BufferedImage
@@ -126,8 +122,8 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", null, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media), sensitive = true)
             FluentTheme {
-                showLabel = stringResource(Res.string.show_sensitive_media)
-                hideLabel = stringResource(Res.string.hide_sensitive_media)
+                showLabel = composeString(ComposeUiString.show_sensitive_media)
+                hideLabel = composeString(ComposeUiString.hide_sensitive_media)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides
                         TimelineAppearance(
@@ -195,7 +191,7 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", description, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media))
             FluentTheme {
-                altDescription = stringResource(Res.string.media_view_alt_text)
+                altDescription = composeString(ComposeUiString.media_view_alt_text)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides TimelineAppearance(limitSingleMediaHeight = true, videoAutoplay = VideoAutoplay.NEVER),
                     LocalWindowInfo provides window,
@@ -267,7 +263,7 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", null, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media))
             FluentTheme {
-                playDescription = stringResource(Res.string.media_play_video)
+                playDescription = composeString(ComposeUiString.media_play_video)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides TimelineAppearance(limitSingleMediaHeight = true, videoAutoplay = VideoAutoplay.NEVER),
                     LocalWindowInfo provides window,

@@ -11,7 +11,7 @@ import kotlinx.serialization.Serializable
  * `avatarId`, `bannerId`, or `fields` deserialize safely.
  */
 @Serializable
-internal data class MisskeyMeProfile(
+internal class MisskeyMeProfile(
     @SerialName(value = "id") val id: String,
     @SerialName(value = "name") val name: String? = null,
     @SerialName(value = "username") val username: String? = null,

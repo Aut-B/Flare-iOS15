@@ -93,15 +93,6 @@ import compose.icons.fontawesomeicons.solid.ArrowRotateRight
 import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.ChevronDown
 import compose.icons.fontawesomeicons.solid.Copy
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.plugin_widget_copy
-import dev.dimension.flare.compose.ui.plugin_widget_page_indicator
-import dev.dimension.flare.compose.ui.plugin_widget_refresh
-import dev.dimension.flare.compose.ui.plugin_widget_trend_falling
-import dev.dimension.flare.compose.ui.plugin_widget_trend_flat
-import dev.dimension.flare.compose.ui.plugin_widget_trend_fluctuating
-import dev.dimension.flare.compose.ui.plugin_widget_trend_range
-import dev.dimension.flare.compose.ui.plugin_widget_trend_rising
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDividerDefaults
@@ -126,13 +117,14 @@ import dev.dimension.flare.ui.model.UiWidgetTone
 import dev.dimension.flare.ui.model.normalizeSafePluginHttpsUrlOrNull
 import dev.dimension.flare.ui.model.renderSummaryHash
 import dev.dimension.flare.ui.model.toUiImage
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.isLightTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okio.Path.Companion.toPath
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 private const val COPY_FEEDBACK_DURATION_MILLIS = 1_500L
@@ -309,7 +301,7 @@ private fun PluginWidgetMultiCardPager(cards: ImmutableList<UiPluginWidgetCard>)
                     ) {
                         repeat(activeCards.size) { index ->
                             val selected = pagerState.currentPage == index
-                            val label = stringResource(Res.string.plugin_widget_page_indicator, index + 1, activeCards.size)
+                            val label = composeString(ComposeUiString.plugin_widget_page_indicator, index + 1, activeCards.size)
                             Box(
                                 modifier =
                                     Modifier
@@ -556,7 +548,7 @@ private fun PluginWidgetCardHeader(card: UiPluginWidgetCard) {
             }
         }
         if (card.refreshable || card.isRefreshing) {
-            val refreshLabel = stringResource(Res.string.plugin_widget_refresh)
+            val refreshLabel = composeString(ComposeUiString.plugin_widget_refresh)
             if (card.isRefreshing) {
                 Box(
                     modifier =
@@ -802,7 +794,7 @@ private fun WidgetTextNode(
         }
 
     if (node.style == UiWidgetTextStyle.Code) {
-        val copyLabel = if (node.copyable) stringResource(Res.string.plugin_widget_copy) else null
+        val copyLabel = if (node.copyable) composeString(ComposeUiString.plugin_widget_copy) else null
         val codeModifier =
             if (node.copyable) {
                 Modifier
@@ -884,7 +876,7 @@ private fun WidgetTextNode(
         }
 
     if (node.copyable) {
-        val copyLabel = stringResource(Res.string.plugin_widget_copy)
+        val copyLabel = composeString(ComposeUiString.plugin_widget_copy)
         Row(
             modifier =
                 modifier
@@ -1246,19 +1238,19 @@ private fun Modifier.sparklineSemantics(node: UiWidgetNode.Sparkline): Modifier 
     if (LocalWidgetSizingPass.current) return this
     val summary = node.summary ?: return this
     val trend =
-        stringResource(
+        composeString(
             when (summary.trend) {
-                UiWidgetSparklineTrend.Rising -> Res.string.plugin_widget_trend_rising
-                UiWidgetSparklineTrend.Falling -> Res.string.plugin_widget_trend_falling
-                UiWidgetSparklineTrend.Flat -> Res.string.plugin_widget_trend_flat
-                UiWidgetSparklineTrend.Fluctuating -> Res.string.plugin_widget_trend_fluctuating
+                UiWidgetSparklineTrend.Rising -> ComposeUiString.plugin_widget_trend_rising
+                UiWidgetSparklineTrend.Falling -> ComposeUiString.plugin_widget_trend_falling
+                UiWidgetSparklineTrend.Flat -> ComposeUiString.plugin_widget_trend_flat
+                UiWidgetSparklineTrend.Fluctuating -> ComposeUiString.plugin_widget_trend_fluctuating
             },
         )
     val languageTag = LocalLocale.current.toLanguageTag()
     val formatNumber = remember(languageTag) { widgetChartNumberFormatter(languageTag) }
     val range =
-        stringResource(
-            Res.string.plugin_widget_trend_range,
+        composeString(
+            ComposeUiString.plugin_widget_trend_range,
             node.minLabel?.takeIf { it.isNotBlank() } ?: formatNumber(summary.minimum),
             node.maxLabel?.takeIf { it.isNotBlank() } ?: formatNumber(summary.maximum),
         )
@@ -1457,7 +1449,7 @@ private fun WidgetKeyValueRow(
                 modifier = Modifier.weight(1f, fill = false),
             )
             if (isCopy) {
-                val copyLabel = stringResource(Res.string.plugin_widget_copy)
+                val copyLabel = composeString(ComposeUiString.plugin_widget_copy)
                 Box(
                     modifier =
                         Modifier

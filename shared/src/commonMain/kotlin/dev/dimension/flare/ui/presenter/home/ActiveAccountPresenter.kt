@@ -15,7 +15,9 @@ import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class ActiveAccountPresenter : PresenterBase<UserState>() {
     private val accountRepository: AccountRepository by koinInject()
 

@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UrtEndpointRequestParams (
+internal class UrtEndpointRequestParams (
 
     @SerialName(value = "key")
     val key: kotlin.String,

@@ -23,6 +23,6 @@ import kotlinx.serialization.Serializable
  * *
  * @param emojis */
 @Serializable
-internal data class Emojis200Response(
+internal class Emojis200Response(
     @SerialName(value = "emojis") val emojis: kotlin.collections.List<@Contextual EmojiSimple>,
 )

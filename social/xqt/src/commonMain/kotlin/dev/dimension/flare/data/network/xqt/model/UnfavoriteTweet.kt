@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param unfavoriteTweet
  */
 @Serializable
-internal data class UnfavoriteTweet(
+internal class UnfavoriteTweet(
     @SerialName(value = "unfavorite_tweet")
     val unfavoriteTweet: kotlin.String,
 )

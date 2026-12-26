@@ -2,9 +2,6 @@ package dev.dimension.flare.data.network.nostr
 
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.crypto.KeyPair
-import com.vitorpamplona.quartz.nip01Core.hints.EventHintBundle
-import com.vitorpamplona.quartz.nip01Core.relay.client.INostrClient
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
 import com.vitorpamplona.quartz.nip19Bech32.entities.NEvent
 import com.vitorpamplona.quartz.nip19Bech32.entities.NNote
 import com.vitorpamplona.quartz.nip19Bech32.toNsec
@@ -73,9 +70,6 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
-import com.vitorpamplona.quartz.nip18Reposts.GenericRepostEvent as QuartzGenericRepostEvent
-import com.vitorpamplona.quartz.nip25Reactions.ReactionEvent as QuartzReactionEvent
 
 internal val defaultNostrRelays: List<String> =
     listOf(
@@ -120,7 +114,7 @@ internal class NostrService(
     credential: NostrCredential,
     private val amberSignerBridge: AmberSignerBridge,
     initialRelays: List<String> = emptyList(),
-    private val suppliedClient: INostrClient? = null,
+    private val suppliedClient: FlareNostrClient? = null,
     private val relayInfoClient: HttpClient = ktorClient(ProxyRef.System) { expectSuccess = true },
     private val publicEventCache: NostrPublicEventCache = NostrPublicEventCache(),
     private val suppliedBlossomClient: HttpClient? = null,
@@ -1050,14 +1044,40 @@ internal class NostrService(
             if (target.kind == TextNoteEvent.KIND) {
                 eventTemplate(RepostEvent.KIND, target.toJson(), listOf(arrayOf("e", target.id), pTag(target.pubKey)))
             } else {
-                QuartzGenericRepostEvent.build(EventHintBundle(QuartzEvent.fromJson(target.toJson())))
+                eventTemplate(
+                    kind = GenericRepostEvent.KIND,
+                    content = target.toJson(),
+                    tags =
+                        buildList {
+                            if (target.kind in 30_000..39_999) {
+                                add(arrayOf("a", Address.assemble(target.kind, target.pubKey, target.dTag())))
+                            }
+                            add(arrayOf("e", target.id))
+                            add(pTag(target.pubKey))
+                            add(arrayOf("k", target.kind.toString()))
+                        },
+                )
             },
         )
     }
 
     internal suspend fun react(statusKey: MicroBlogKey): String {
         val target = loadEvent(statusKey) ?: error("Reaction target not found: $statusKey")
-        return sendEventBuilder(QuartzReactionEvent.like(EventHintBundle(QuartzEvent.fromJson(target.toJson()))))
+        return sendEventBuilder(
+            eventTemplate(
+                kind = ReactionEvent.KIND,
+                content = ReactionEvent.LIKE,
+                tags =
+                    buildList {
+                        add(arrayOf("e", target.id, "", target.pubKey))
+                        if (target.kind in 30_000..39_999) {
+                            add(arrayOf("a", Address.assemble(target.kind, target.pubKey, target.dTag())))
+                        }
+                        add(pTag(target.pubKey))
+                        add(arrayOf("k", target.kind.toString()))
+                    },
+            ),
+        )
     }
 
     internal suspend fun report(statusKey: MicroBlogKey) {
@@ -1267,15 +1287,15 @@ internal class NostrService(
         return limits
     }
 
-    private suspend fun sendEventBuilder(builder: EventTemplate<out QuartzEvent>): String = sendEventTemplate(builder).id
+    private suspend fun sendEventBuilder(builder: NostrEventTemplate): String = sendEventTemplate(builder).id
 
-    private suspend fun sendEventTemplate(builder: EventTemplate<out QuartzEvent>): QuartzEvent {
+    private suspend fun sendEventTemplate(builder: NostrEventTemplate): SignedNostrEvent {
         requireWritable()
         val relays = currentRelays.value
         val required = minOf(3, relays.size)
         require(required > 0) { "No valid relay URLs available for publishing" }
         val event = signerHandle.sign(builder)
-        val eventJson = event.toJson()
+        val eventJson = event.toWireJson()
         val checks =
             coroutineScope {
                 relays.map { relay -> async { relay to fetchTextLimits(relay.url).error(event.content, eventJson) } }.awaitAll()
@@ -1362,8 +1382,8 @@ internal class NostrService(
         kind: Int,
         content: String = "",
         tags: List<Array<String>> = emptyList(),
-    ): EventTemplate<QuartzEvent> =
-        EventTemplate(
+    ): NostrEventTemplate =
+        NostrEventTemplate(
             createdAt = Clock.System.now().epochSeconds,
             kind = kind,
             tags = tags.toTypedArray(),
@@ -1373,7 +1393,7 @@ internal class NostrService(
     private fun textNoteBuilder(
         content: String,
         tags: List<Array<String>> = emptyList(),
-    ): EventTemplate<QuartzEvent> = eventTemplate(TextNoteEvent.KIND, content, tags)
+    ): NostrEventTemplate = eventTemplate(TextNoteEvent.KIND, content, tags)
 
     internal suspend fun buildBlossomUploadAuthEvent(sha256: String): String {
         requireWritable()
@@ -1388,7 +1408,7 @@ internal class NostrService(
                             arrayOf("expiration", (Clock.System.now() + 5.minutes).epochSeconds.toString()),
                         ),
                 ),
-            ).toJson()
+            ).toWireJson()
     }
 
     private fun buildReplyTags(target: Event): List<Array<String>> =

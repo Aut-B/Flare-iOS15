@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class SmarttagTag (
+internal class SmarttagTag (
 
     @Contextual @SerialName(value = "info")
     val info: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>

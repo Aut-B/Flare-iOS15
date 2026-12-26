@@ -1,5 +1,8 @@
 package dev.dimension.flare.common
 
+import kotlin.native.HiddenFromObjC
+
+@HiddenFromObjC
 public data class MediaDownloadBatchResult(
     public val succeededFileNames: List<String>,
     public val failedFileNames: List<String>,

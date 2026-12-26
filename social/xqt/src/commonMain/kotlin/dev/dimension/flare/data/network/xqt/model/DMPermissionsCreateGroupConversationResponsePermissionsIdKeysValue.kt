@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param canDm
  */
 @Serializable
-internal data class DMPermissionsCreateGroupConversationResponsePermissionsIdKeysValue(
+internal class DMPermissionsCreateGroupConversationResponsePermissionsIdKeysValue(
     @SerialName(value = "can_dm")
     val canDm: kotlin.Boolean? = null,
 )

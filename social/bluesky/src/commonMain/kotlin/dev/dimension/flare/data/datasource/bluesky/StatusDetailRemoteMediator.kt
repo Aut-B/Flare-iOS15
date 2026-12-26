@@ -81,7 +81,7 @@ internal class StatusDetailRemoteMediator(
                         context.thread.renderThread(
                             accountKey,
                             resolveBlueskyVideoDownloadUrls(
-                                context.thread.mapNotNull { (it.value as? GetPostThreadV2ThreadItemValueUnion.Post)?.value?.post },
+                                context.thread.mapNotNull { (it.value as? GetPostThreadV2ThreadItemValueUnion.ThreadItemPost)?.value?.post },
                                 accountKey,
                             ),
                         )
@@ -123,7 +123,7 @@ internal fun List<GetPostThreadV2ThreadItem>.renderThread(
 ): List<UiTimelineV2> =
     mapNotNull { item ->
         when (val value = item.value) {
-            is GetPostThreadV2ThreadItemValueUnion.Post -> {
+            is GetPostThreadV2ThreadItemValueUnion.ThreadItemPost -> {
                 listOf(
                     FeedViewPost(value.value.post),
                 ).render(accountKey, downloadUrls).firstOrNull()

@@ -37,6 +37,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.koin.core.annotation.Single
+import kotlin.native.HiddenFromObjC
 import kotlin.uuid.Uuid
 
 @Single
@@ -411,6 +412,7 @@ internal data class FlareAgentRequest(
         )
 }
 
+@HiddenFromObjC
 public class FlareAgentUnavailableException(
     public val availability: AgentAvailability,
 ) : IllegalStateException("Flare agent is unavailable: $availability")

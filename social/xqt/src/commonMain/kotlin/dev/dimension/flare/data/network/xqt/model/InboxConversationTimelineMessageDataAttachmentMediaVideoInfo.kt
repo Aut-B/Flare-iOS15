@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param variants
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentMediaVideoInfo(
+internal class InboxConversationTimelineMessageDataAttachmentMediaVideoInfo(
     @SerialName(value = "aspect_ratio")
     val aspectRatio: kotlin.collections.List<kotlin.Int>? = null,
     @SerialName(value = "duration_millis")

@@ -18,15 +18,12 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CirclePause
 import compose.icons.fontawesomeicons.solid.CirclePlay
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.media_audio_playback_position
-import dev.dimension.flare.compose.ui.media_pause_audio
-import dev.dimension.flare.compose.ui.media_play_audio
 import dev.dimension.flare.ui.component.platform.PlatformCircularProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformIconButton
 import dev.dimension.flare.ui.component.platform.PlatformSlider
 import dev.dimension.flare.ui.model.UiMedia
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import kotlin.math.roundToLong
 
 @Immutable
@@ -85,9 +82,9 @@ internal fun AudioPlayer(
 //        }
 //    }
     val state = rememberPlayerState(media)
-    val playLabel = stringResource(Res.string.media_play_audio)
-    val pauseLabel = stringResource(Res.string.media_pause_audio)
-    val playbackPositionLabel = stringResource(Res.string.media_audio_playback_position)
+    val playLabel = composeString(ComposeUiString.media_play_audio)
+    val pauseLabel = composeString(ComposeUiString.media_pause_audio)
+    val playbackPositionLabel = composeString(ComposeUiString.media_audio_playback_position)
     Row(
         modifier =
             modifier.semantics {

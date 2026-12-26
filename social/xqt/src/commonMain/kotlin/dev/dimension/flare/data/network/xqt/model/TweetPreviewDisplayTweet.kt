@@ -49,7 +49,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetPreviewDisplayTweet (
+internal class TweetPreviewDisplayTweet (
 
     @SerialName(value = "bookmark_count")
     val bookmarkCount: kotlin.Int,

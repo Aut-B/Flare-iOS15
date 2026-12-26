@@ -12,15 +12,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.profile_header_fans_count
-import dev.dimension.flare.compose.ui.profile_header_following_count
-import dev.dimension.flare.compose.ui.profile_misskey_header_status_count
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.collections.immutable.persistentMapOf
-import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -33,9 +30,9 @@ internal fun MatricesDisplay(
     val data =
         remember(data) {
             persistentMapOf(
-                Res.string.profile_misskey_header_status_count to data.statusesCountHumanized,
-                Res.string.profile_header_following_count to data.followsCountHumanized,
-                Res.string.profile_header_fans_count to data.fansCountHumanized,
+                ComposeUiString.profile_misskey_header_status_count to data.statusesCountHumanized,
+                ComposeUiString.profile_header_following_count to data.followsCountHumanized,
+                ComposeUiString.profile_header_fans_count to data.fansCountHumanized,
             )
         }
     if (expanded) {
@@ -58,7 +55,7 @@ internal fun MatricesDisplay(
                         style = PlatformTheme.typography.caption,
                     )
                     PlatformText(
-                        text = stringResource(resId, 0).removePrefix("0 "),
+                        text = composeString(resId, 0).removePrefix("0 "),
                         style = PlatformTheme.typography.caption,
                     )
                 }
@@ -75,7 +72,7 @@ internal fun MatricesDisplay(
         ) {
             data.onEachIndexed { index, (resId, text) ->
                 PlatformText(
-                    text = stringResource(resId, text),
+                    text = composeString(resId, text),
                     style = PlatformTheme.typography.caption,
                     modifier =
                         Modifier

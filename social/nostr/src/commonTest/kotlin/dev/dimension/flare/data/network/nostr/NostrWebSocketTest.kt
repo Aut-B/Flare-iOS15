@@ -1,7 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl
-import com.vitorpamplona.quartz.nip01Core.relay.sockets.WebSocketListener
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respondOk
@@ -27,6 +25,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import com.vitorpamplona.quartz.nip01Core.relay.normalizer.NormalizedRelayUrl as QuartzNormalizedRelayUrl
 
 class NostrWebSocketTest {
     @Test
@@ -40,7 +39,7 @@ class NostrWebSocketTest {
                 }
             HttpClient(engine) { install(WebSockets) }.use { http ->
                 val listener = Listener()
-                val socket = NostrWebSocket(NormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
+                val socket = NostrWebSocket(QuartzNormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
                 assertFalse(socket.send("before connect"))
                 socket.connect()
                 assertEquals("handshake failed", listener.failed.await().message)
@@ -74,7 +73,7 @@ class NostrWebSocketTest {
                 }
             HttpClient(engine) { install(WebSockets) }.use { http ->
                 val listener = Listener()
-                val socket = NostrWebSocket(NormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
+                val socket = NostrWebSocket(QuartzNormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
                 try {
                     socket.connect()
                     socket.connect()
@@ -117,7 +116,7 @@ class NostrWebSocketTest {
                 }
             HttpClient(engine) { install(WebSockets) }.use { http ->
                 val listener = Listener()
-                val socket = NostrWebSocket(NormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
+                val socket = NostrWebSocket(QuartzNormalizedRelayUrl("wss://relay.example"), http, listener, backgroundScope)
                 socket.connect()
                 started.await()
                 socket.disconnect()
@@ -131,16 +130,13 @@ class NostrWebSocketTest {
             engine.close()
         }
 
-    private class Listener : WebSocketListener {
+    private class Listener : RelayWebSocketListener {
         val opened = CompletableDeferred<Unit>()
         val closed = CompletableDeferred<Pair<Int, String>>()
         val failed = CompletableDeferred<Throwable>()
         val messages = Channel<String>(Channel.UNLIMITED)
 
-        override fun onOpen(
-            pingMillis: Int,
-            compression: Boolean,
-        ) {
+        override fun onOpen() {
             opened.complete(Unit)
         }
 
@@ -155,12 +151,8 @@ class NostrWebSocketTest {
             closed.complete(code to reason)
         }
 
-        override fun onFailure(
-            t: Throwable,
-            code: Int?,
-            response: String?,
-        ) {
-            failed.complete(t)
+        override fun onFailure(error: Throwable) {
+            failed.complete(error)
         }
     }
 

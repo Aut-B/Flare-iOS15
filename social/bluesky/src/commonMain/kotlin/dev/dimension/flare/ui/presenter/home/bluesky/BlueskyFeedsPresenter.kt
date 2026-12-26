@@ -23,7 +23,9 @@ import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class BlueskyFeedsPresenter(
     private val accountType: AccountType,
 ) : PresenterBase<BlueskyFeedsState>() {

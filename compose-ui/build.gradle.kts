@@ -1,7 +1,18 @@
 
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import dev.dimension.flare.buildlogic.FlarePlatform
 import dev.dimension.flare.buildlogic.flare
+import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.TaskAction
 import org.jetbrains.compose.compose
+import org.w3c.dom.Element
+import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     id("dev.dimension.flare.multiplatform-library")
@@ -22,7 +33,9 @@ kotlin {
         )
     }
     android {
-        experimentalProperties["android.experimental.kmp.enableAndroidResources"] = true
+        androidResources {
+            enable = true
+        }
         withDeviceTest {
             instrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
             execution = "HOST"
@@ -45,7 +58,6 @@ kotlin {
                 implementation(compose("org.jetbrains.compose.foundation:foundation"))
                 implementation(compose("org.jetbrains.compose.ui:ui-util"))
                 implementation(compose("org.jetbrains.compose.ui:ui-graphics"))
-                implementation(compose("org.jetbrains.compose.components:components-resources"))
                 implementation(libs.composeIcons.fontAwesome)
                 implementation(libs.coil3.compose)
                 implementation(libs.coil3.ktor3)
@@ -98,6 +110,7 @@ kotlin {
         }
         val jvmMain by getting {
             dependencies {
+                implementation(compose("org.jetbrains.compose.components:components-resources"))
                 implementation(project.dependencies.platform(libs.koin.bom))
                 implementation(libs.fluent.ui)
                 implementation(libs.koin.compose)
@@ -122,6 +135,142 @@ dependencies {
 }
 
 compose.resources {
+    customDirectory(
+        sourceSetName = "jvmMain",
+        directoryProvider = provider { layout.projectDirectory.dir("src/strings") },
+    )
     packageOfResClass = "dev.dimension.flare.compose.ui"
     generateResClass = always
+}
+
+abstract class GenerateComposeUiStringsTask : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val stringsXml: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val commonOutputDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val androidOutputDir: DirectoryProperty
+
+    @get:OutputDirectory
+    abstract val jvmOutputDir: DirectoryProperty
+
+    @TaskAction
+    fun generate() {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(stringsXml.get().asFile)
+        val nodes = doc.documentElement.getElementsByTagName("string")
+        val keys = buildList {
+            val seen = LinkedHashSet<String>()
+            for (i in 0 until nodes.length) {
+                val elem = nodes.item(i) as? Element ?: continue
+                val name = elem.getAttribute("name")
+                require(name.isNotBlank()) { "Encountered <string> with empty name in ${stringsXml.get().asFile}" }
+                require(seen.add(name)) { "Duplicate <string name=\"$name\"> in ${stringsXml.get().asFile}" }
+                add(name)
+            }
+        }
+        require(keys.isNotEmpty()) { "No <string> entries found in ${stringsXml.get().asFile}" }
+
+        val pkgPath = "dev/dimension/flare/ui/strings"
+
+        val commonDir = commonOutputDir.get().asFile.apply { deleteRecursively() }.resolve(pkgPath).apply { mkdirs() }
+        commonDir.resolve("ComposeUiStringKeys.kt").writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.ui.strings")
+                appendLine()
+                appendLine("internal enum class ComposeUiString {")
+                keys.forEach { key ->
+                    appendLine("    $key,")
+                }
+                appendLine("}")
+            },
+        )
+
+        val androidDir = androidOutputDir.get().asFile.apply { deleteRecursively() }.resolve(pkgPath).apply { mkdirs() }
+        androidDir.resolve("ComposeUiStringAndroidRes.kt").writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.ui.strings")
+                appendLine()
+                appendLine("import dev.dimension.flare.compose.ui.R")
+                appendLine()
+                appendLine("private val androidStringResIds: IntArray =")
+                appendLine("    intArrayOf(")
+                keys.forEach { key ->
+                    appendLine("        R.string.$key,")
+                }
+                appendLine("    )")
+                appendLine()
+                appendLine("internal fun ComposeUiString.toAndroidResId(): Int = androidStringResIds[ordinal]")
+            },
+        )
+
+        val jvmDir = jvmOutputDir.get().asFile.apply { deleteRecursively() }
+        jvmDir.resolve("dev/dimension/flare/compose/ui").apply { mkdirs() }.resolve("Res.kt").writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.compose.ui")
+                appendLine()
+                appendLine("internal object Res {")
+                appendLine("    internal object string")
+                appendLine("}")
+            },
+        )
+        jvmDir.resolve(pkgPath).apply { mkdirs() }.resolve("ComposeUiStringComposeRes.kt").writeText(
+            buildString {
+                appendLine("package dev.dimension.flare.ui.strings")
+                appendLine()
+                appendLine("import dev.dimension.flare.compose.ui.Res")
+                keys.forEach { key ->
+                    appendLine("import dev.dimension.flare.compose.ui.$key")
+                }
+                appendLine("import org.jetbrains.compose.resources.StringResource")
+                appendLine()
+                appendLine("internal fun ComposeUiString.toComposeResource(): StringResource =")
+                appendLine("    when (this) {")
+                keys.forEach { key ->
+                    appendLine("        ComposeUiString.$key -> Res.string.$key")
+                }
+                appendLine("    }")
+            },
+        )
+    }
+}
+
+val generateComposeUiStrings = tasks.register<GenerateComposeUiStringsTask>("generateComposeUiStrings") {
+    stringsXml.set(layout.projectDirectory.file("src/strings/values/strings.xml"))
+    commonOutputDir.set(layout.buildDirectory.dir("generated/composeUiStrings/commonMain/kotlin"))
+    androidOutputDir.set(layout.buildDirectory.dir("generated/composeUiStrings/androidMain/kotlin"))
+    jvmOutputDir.set(layout.buildDirectory.dir("generated/composeUiStrings/jvmMain/kotlin"))
+}
+
+kotlin.sourceSets.named("commonMain") {
+    kotlin.srcDir(generateComposeUiStrings.flatMap { it.commonOutputDir })
+}
+kotlin.sourceSets.named("androidMain") {
+    kotlin.srcDir(generateComposeUiStrings.flatMap { it.androidOutputDir })
+}
+kotlin.sourceSets.named("jvmMain") {
+    kotlin.srcDir(generateComposeUiStrings.flatMap { it.jvmOutputDir })
+}
+
+tasks.matching {
+    it.name in setOf(
+        "generateComposeResClass",
+        "generateExpectResourceCollectorsForCommonMain",
+        "generateActualResourceCollectorsForAndroidMain",
+        "generateActualResourceCollectorsForJvmMain",
+    )
+}.configureEach {
+    enabled = false
+}
+
+tasks.matching { it.name.startsWith("runKtlint") || it.name.startsWith("compileKotlin") }.configureEach {
+    dependsOn(generateComposeUiStrings)
+}
+
+extensions.configure<KotlinMultiplatformAndroidComponentsExtension> {
+    onVariants { variant ->
+        variant.sources.res?.addStaticSourceDirectory("src/strings")
+    }
 }

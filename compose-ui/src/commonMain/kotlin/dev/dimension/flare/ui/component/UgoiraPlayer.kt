@@ -30,19 +30,16 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.ArrowRotateRight
 import compose.icons.fontawesomeicons.solid.CirclePlay
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.status_loadmore_error_retry
-import dev.dimension.flare.compose.ui.ugoira_loading
-import dev.dimension.flare.compose.ui.ugoira_play
 import dev.dimension.flare.ui.component.platform.PlatformCircularProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.media.UgoiraPresenter
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
@@ -164,14 +161,14 @@ internal fun UgoiraStatusBadge(
             failed -> {
                 FAIcon(
                     FontAwesomeIcons.Solid.ArrowRotateRight,
-                    contentDescription = stringResource(Res.string.status_loadmore_error_retry),
+                    contentDescription = composeString(ComposeUiString.status_loadmore_error_retry),
                     tint = Color.White,
                     modifier = Modifier.size(16.dp),
                 )
             }
 
             active -> {
-                val loadingDescription = stringResource(Res.string.ugoira_loading)
+                val loadingDescription = composeString(ComposeUiString.ugoira_loading)
                 PlatformCircularProgressIndicator(
                     modifier = Modifier.size(16.dp).semantics { contentDescription = loadingDescription },
                     color = Color.White,
@@ -188,7 +185,7 @@ internal fun UgoiraStatusBadge(
             else -> {
                 FAIcon(
                     FontAwesomeIcons.Solid.CirclePlay,
-                    contentDescription = stringResource(Res.string.ugoira_play),
+                    contentDescription = composeString(ComposeUiString.ugoira_play),
                     tint = Color.White,
                     modifier = Modifier.size(16.dp),
                 )

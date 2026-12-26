@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class SensitiveMediaWarning (
+internal class SensitiveMediaWarning (
 
     @SerialName(value = "adult_content")
     val adultContent: kotlin.Boolean? = null,

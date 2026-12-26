@@ -8,6 +8,7 @@ import dev.dimension.flare.data.network.nostr.nostrTestEvent
 import dev.dimension.flare.data.network.nostr.nostrTestSigner
 import dev.dimension.flare.data.network.nostr.rustNostrKeyFixtures
 import dev.dimension.flare.data.network.nostr.service
+import dev.dimension.flare.data.network.nostr.toWireJson
 import dev.dimension.flare.data.platform.NostrCredential
 import dev.dimension.flare.data.platform.NostrSignerCredential
 import dev.dimension.flare.di.startKoin
@@ -98,7 +99,7 @@ class NostrProfileTabsTest {
                 val repost =
                     nostrTestEvent(
                         kind = 6,
-                        content = target.toJson(),
+                        content = target.toWireJson(),
                         time = 105,
                         author = 1,
                         tags = listOf(listOf("e", target.id)),
@@ -190,7 +191,7 @@ class NostrProfileTabsTest {
                 val repost =
                     nostrTestEvent(
                         kind = 6,
-                        content = targetPost.toJson(),
+                        content = targetPost.toWireJson(),
                         time = 120,
                         author = 1,
                         tags = listOf(listOf("e", targetPost.id)),

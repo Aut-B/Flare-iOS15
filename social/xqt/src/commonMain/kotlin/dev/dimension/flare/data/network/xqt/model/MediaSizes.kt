@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param thumb
  */
 @Serializable
-internal data class MediaSizes(
+internal class MediaSizes(
     @SerialName(value = "large")
     val large: MediaSize,
     @SerialName(value = "medium")

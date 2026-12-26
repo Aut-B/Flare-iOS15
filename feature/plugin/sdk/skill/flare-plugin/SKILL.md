@@ -77,7 +77,7 @@ Read the references needed for the task:
 | Manual SSO redirects, response headers, body/header tokens, native retry limits | [Runtime/HTTP](references/runtime-http.md) |
 | Text translation, namespace revisions, offline page SDK and cache dependencies | [Storage, translation and settings](references/storage-and-settings.md) |
 | Map remote entities, HTML, media, identity, cursor pagination, opaque tokens | [Wire data](references/wire-data.md) |
-| Open a native replies/sublist page from a post or quote without home tabs | [Temporary timeline pages](references/capabilities.md#api-v2-temporary-timeline-pages) and [page recipe](references/recipes.md#temporary-timeline-pages-api-v2) |
+| Open a native replies/sublist or grid tag page without home tabs | [Temporary timeline pages](references/capabilities.md#api-v2-temporary-timeline-pages) and [page recipe](references/recipes.md#temporary-timeline-pages-api-v2) |
 | Define custom search tabs, filtered search pages, and live suggestions | [Search tabs manifest](references/manifest.md#search-tabs-api-v2) and [search contract](references/capabilities.md#api-v2-search-tabs-and-suggestions) |
 | Edit the signed-in account's profile, fields, and external settings links | [Account profile editing](references/capabilities.md#api-v2-account-profile-editing) |
 | Process matching timeline posts and return native widgets | [Processor manifest](references/manifest.md#timeline-processor), [ABI](ABI.md#timeline-post-processing), [widget example](examples/timeline-processor/README.md) |

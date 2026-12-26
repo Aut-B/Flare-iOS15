@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetPreviewDisplayCtaUrl (
+internal class TweetPreviewDisplayCtaUrl (
 
     @Contextual @SerialName(value = "url")
     val url: kotlin.String,

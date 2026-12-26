@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.data.datasource.microblog.ComposeType
 import dev.dimension.flare.feature.agent.presenter.AgentMessagePart
@@ -23,8 +21,8 @@ import kotlin.time.Clock
 
 internal class ComposePostTool(
     private val session: AgentToolSession,
-) : SimpleTool<ComposePostTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ComposePostTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Prepare or publish a social post through ComposeDataSource. " +

@@ -1002,6 +1002,8 @@ private fun AndroidMangaPageSlider(
     val maxPage = (pageCount - 1).coerceAtLeast(0)
     val hapticFeedback = LocalHapticFeedback.current
     val latestOnScrubPageChanged by rememberUpdatedState(onScrubPageChanged)
+    val latestCurrentPageIndex by rememberUpdatedState(currentPageIndex)
+    val latestOnPageSelected by rememberUpdatedState(onPageSelected)
     var isDragging by remember(activeChapterId, pageCount) { mutableStateOf(false) }
     var lastDragHapticPage by remember(activeChapterId, pageCount) { mutableIntStateOf(-1) }
     val sliderState =
@@ -1059,16 +1061,13 @@ private fun AndroidMangaPageSlider(
                         if (page != previousDisplayedPage) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        if (page != currentPageIndex) {
-                            onPageSelected(page)
-                        }
                     },
                     onValueChangeFinished = {
                         val page = sliderState.value.roundToInt().coerceIn(0, maxPage)
                         isDragging = false
                         lastDragHapticPage = -1
-                        if (page != currentPageIndex) {
-                            onPageSelected(page)
+                        if (page != latestCurrentPageIndex) {
+                            latestOnPageSelected(page)
                         }
                     },
                     modifier =

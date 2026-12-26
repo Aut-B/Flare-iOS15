@@ -53,13 +53,13 @@ internal data class CreateBookmarkRequestVariables(
 )
 
 @Serializable
-internal data class CreateBookmark200Response(
+internal class CreateBookmark200Response(
     @SerialName("data")
     val data: CreateBookmark200ResponseData,
 )
 
 @Serializable
-internal data class CreateBookmark200ResponseData(
+internal class CreateBookmark200ResponseData(
     @SerialName("tweet_bookmark_put")
     val tweet_bookmark_put: String,
 )
@@ -81,13 +81,13 @@ internal data class DeleteBookmarkRequestVariables(
 )
 
 @Serializable
-internal data class DeleteBookmark200Response(
+internal class DeleteBookmark200Response(
     @SerialName("data")
     val data: DeleteBookmark200ResponseData,
 )
 
 @Serializable
-internal data class DeleteBookmark200ResponseData(
+internal class DeleteBookmark200ResponseData(
     @SerialName("tweet_bookmark_delete")
     val tweet_bookmark_delete: String,
 )

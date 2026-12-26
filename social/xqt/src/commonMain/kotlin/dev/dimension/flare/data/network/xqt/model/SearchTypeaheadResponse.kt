@@ -4,13 +4,13 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class SearchTypeaheadResponse(
+internal class SearchTypeaheadResponse(
     val users: List<SearchTypeaheadUser> = emptyList(),
     val topics: List<SearchTypeaheadTopic> = emptyList(),
 )
 
 @Serializable
-internal data class SearchTypeaheadUser(
+internal class SearchTypeaheadUser(
     val id: Long? = null,
     @SerialName("id_str")
     val idStr: String? = null,
@@ -30,6 +30,6 @@ internal data class SearchTypeaheadUser(
 )
 
 @Serializable
-internal data class SearchTypeaheadTopic(
+internal class SearchTypeaheadTopic(
     val topic: String? = null,
 )

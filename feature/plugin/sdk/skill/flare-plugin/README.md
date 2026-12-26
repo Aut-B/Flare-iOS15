@@ -16,7 +16,8 @@ for that build. Check the feature's [Host API requirements](references/manifest.
 | Flare build with Host API v2 before QR login support | Pin [`flare-plugin-sdk@0.1.0-beta.11`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.11) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.11/feature/plugin/sdk/skill/flare-plugin). |
 | Flare build with QR login or configurable post detail tabs | Pin [`flare-plugin-sdk@0.1.0-beta.12`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.12) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.12/feature/plugin/sdk/skill/flare-plugin). |
 | Flare build with timeline processors, manga, HTML extraction, guest origins, or session challenges | Pin [`flare-plugin-sdk@0.1.0-beta.13`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.13) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.13/feature/plugin/sdk/skill/flare-plugin). |
-| Flare build with custom search tabs, account profile editing, or the other features below | Pin [`flare-plugin-sdk@0.1.0-beta.14`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.14) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.14/feature/plugin/sdk/skill/flare-plugin). |
+| Flare build with custom search tabs, account profile editing, reply previews, media layout, or gallery visibility | Pin [`flare-plugin-sdk@0.1.0-beta.14`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.14) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.14/feature/plugin/sdk/skill/flare-plugin). |
+| Flare build with `timelinePage` `display` (`"List"` / `"Grid"`) routing, such as manga tag pages | Pin [`flare-plugin-sdk@0.1.0-beta.15`](https://www.npmjs.com/package/flare-plugin-sdk/v/0.1.0-beta.15) and use the [skill from that SDK tag](https://github.com/flaresocialapp/Flare/tree/plugin-sdk-v0.1.0-beta.15/feature/plugin/sdk/skill/flare-plugin). |
 
 Host API v2 is included on `master` starting with the [V2 merge commit](https://github.com/flaresocialapp/Flare/commit/85c82a46d7738cb4010bda6a9bd09e4e50bb6e68).
 SDK `0.1.0-beta.11` introduced the V2 schema and the WebView settings module at
@@ -48,6 +49,10 @@ implementation for each feature you use.
 | API v2 account profile editing (`flare.datasource.account-edit/v1`) and `Settings` icon | [Account editing merge](https://github.com/flaresocialapp/Flare/commit/aa57741e8c0f00d0ea18e673460544eba0e5a769) |
 | `selfOnly` profile tabs visible only on the signed-in account's profile | [Profile tabs merge](https://github.com/flaresocialapp/Flare/commit/7870398b8230dd7bd86617a811d6c277fb63185b) |
 | API v2 `platform.showGalleryContent` default and per-item `PostV1` / `FeedV1` `showGalleryContent` | [Gallery content visibility merge](https://github.com/flaresocialapp/Flare/commit/02c58d2e4fb7358f48a07c06ebeeea90000430af) |
+
+SDK `0.1.0-beta.15` adds optional `display` (`"List"` | `"Grid"`) on API v2
+`NavigationTargetV1` `timelinePage` targets (for example `MangaTagV1.target`
+gallery tag pages). Requires the [TimelinePage display merge](https://github.com/flaresocialapp/Flare/commit/5c66fefbd347fcde8a9bec6a786fb2ea3f556c47) ([#3053](https://github.com/flaresocialapp/Flare/pull/3053)).
 
 `npm view flare-plugin-sdk dist-tags --json` shows the rolling `next` channel.
 Pin the SDK version for reproducible builds. For features newer than the
@@ -229,10 +234,10 @@ cases matter. It should identify gaps rather than invent website endpoints.
 ## Start a plugin repository
 
 1. With Node 22 or newer, create the social starter with the SDK for your
-   target Flare build. This example uses `0.1.0-beta.14`.
+   target Flare build. This example uses `0.1.0-beta.15`.
 
    ```sh
-   npx flare-plugin-sdk@0.1.0-beta.14 init my-plugin
+   npx flare-plugin-sdk@0.1.0-beta.15 init my-plugin
    cd my-plugin
    npm install
    ```
@@ -282,7 +287,7 @@ Flare reads the selected directory in the latest stable repository snapshot. Add
 | Capabilities, minimum methods, and UI requirements | [Capabilities](references/capabilities.md) |
 | API v2 custom search tabs and live suggestions | [Search tabs manifest](references/manifest.md#search-tabs-api-v2), [search contract](references/capabilities.md#api-v2-search-tabs-and-suggestions) |
 | API v2 account profile editing | [Account edit contract](references/capabilities.md#api-v2-account-profile-editing), [capability renegotiation](references/authentication.md#account-capability-renegotiation) |
-| API v2 post/quote navigation and temporary reply lists | [Page contract](references/capabilities.md#api-v2-temporary-timeline-pages), [recipe](references/recipes.md#temporary-timeline-pages-api-v2), [offline showcase](examples/timeline-showcase/README.md) |
+| API v2 post/quote/tag navigation and temporary list or grid pages | [Page contract](references/capabilities.md#api-v2-temporary-timeline-pages), [recipe](references/recipes.md#temporary-timeline-pages-api-v2), [offline showcase](examples/timeline-showcase/README.md) |
 | API v2 timeline post processing and widgets | [Processor manifest](references/manifest.md#timeline-processor), [ABI](ABI.md#timeline-post-processing), [widget example](examples/timeline-processor/README.md) |
 | API v2 manga detail and chapter reader | [Manga recipe](references/recipes.md#manga), [paging and image resolution](references/wire-data.md#manga-pagination-and-parallel-image-resolution), [reader example](examples/manga-reader/README.md) |
 | API v2 native HTML parsing | [HTML extraction and entity decoding](references/runtime-http.md#html-extraction-and-entity-decoding-api-v2) |

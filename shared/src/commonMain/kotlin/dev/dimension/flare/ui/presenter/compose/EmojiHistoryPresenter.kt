@@ -18,6 +18,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
 public class EmojiHistoryPresenter(
@@ -68,6 +69,7 @@ public class EmojiHistoryPresenter(
     }
 }
 
+@HiddenFromObjC
 @WebPresenter("emojiHistory")
 public class WebEmojiHistoryPresenter(
     private val accountType: AccountType?,

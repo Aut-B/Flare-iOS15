@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param traceId
  */
 @Serializable
-internal data class Tracing(
+internal class Tracing(
     @SerialName(value = "trace_id")
     val traceId: kotlin.String,
 )

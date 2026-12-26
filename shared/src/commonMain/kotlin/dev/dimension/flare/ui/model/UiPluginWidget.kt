@@ -329,6 +329,7 @@ public data class UiPluginWidgetCard public constructor(
     public val onRefresh: (() -> Unit)? = null,
 )
 
+@HiddenFromObjC
 public data class ExtractedPluginPostInput public constructor(
     public val postEntityKey: String,
     public val platformId: String,
@@ -364,8 +365,10 @@ public data class ExtractedPluginPostInput public constructor(
         }.encodeUtf8().sha256().hex()
 }
 
+@HiddenFromObjC
 public fun UiTimelineV2.Post.pluginPostEntityKey(): String = "${accountType}_$statusKey"
 
+@HiddenFromObjC
 public fun UiTimelineV2.Post.extractPluginPostInput(): ExtractedPluginPostInput = pluginPostInput
 
 internal fun UiTimelineV2.Post.buildPluginPostInput(): ExtractedPluginPostInput {

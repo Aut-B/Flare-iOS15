@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param lastReadEventId
  */
 @Serializable
-internal data class InboxConversationParticipantsInner(
+internal class InboxConversationParticipantsInner(
     @SerialName(value = "user_id")
     val userId: kotlin.String? = null,
     @SerialName(value = "last_read_event_id")

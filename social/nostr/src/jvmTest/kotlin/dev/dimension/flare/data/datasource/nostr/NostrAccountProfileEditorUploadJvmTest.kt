@@ -1,6 +1,5 @@
 package dev.dimension.flare.data.datasource.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
 import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.common.FileType
 import dev.dimension.flare.common.JSON
@@ -13,6 +12,7 @@ import dev.dimension.flare.data.network.nostr.UnsupportedAmberSignerBridge
 import dev.dimension.flare.data.network.nostr.nostrTestEvent
 import dev.dimension.flare.data.network.nostr.nostrTestRelayInfoClient
 import dev.dimension.flare.data.network.nostr.nostrTestSigner
+import dev.dimension.flare.data.network.nostr.parseNostrEventJson
 import dev.dimension.flare.data.network.nostr.rustNostrKeyFixtures
 import dev.dimension.flare.data.network.nullableFallbackJson
 import dev.dimension.flare.data.platform.NostrCredential
@@ -48,7 +48,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 class NostrAccountProfileEditorUploadJvmTest {
     private val signer = nostrTestSigner()
@@ -103,7 +102,7 @@ class NostrAccountProfileEditorUploadJvmTest {
                     val sha256 = sha256Hex(body)
                     val authHeader = assertNotNull(request.headers[HttpHeaders.Authorization])
                     assertTrue(authHeader.startsWith("Nostr "))
-                    val authEvent = QuartzEvent.fromJson(Base64.decode(authHeader.removePrefix("Nostr ")).decodeToString())
+                    val authEvent = parseNostrEventJson(Base64.decode(authHeader.removePrefix("Nostr ")).decodeToString())
                     assertTrue(authEvent.verify())
                     assertEquals(24242, authEvent.kind)
                     assertEquals(accountKey.id, authEvent.pubKey)

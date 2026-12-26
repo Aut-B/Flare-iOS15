@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
 @Serializable
 @SerialName("TweetUnavailable")
 
-internal data class TweetUnavailable (
+internal class TweetUnavailable (
 
 @SerialName(value = "reason")
     val reason: kotlin.String? = null

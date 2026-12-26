@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class Smarttag (
+internal class Smarttag (
 
     @SerialName(value = "indices")
     val indices: kotlin.collections.List<kotlin.Int>,

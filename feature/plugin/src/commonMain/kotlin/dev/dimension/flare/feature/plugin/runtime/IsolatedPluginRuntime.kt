@@ -41,6 +41,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.native.HiddenFromObjC
 
 internal class IsolatedPluginRuntime(
     private val plugin: RunningPluginV1,
@@ -52,7 +53,7 @@ internal class IsolatedPluginRuntime(
 ) {
     private val mutex = Mutex()
     private var engine: PluginJavaScriptEngine? = null
-    private var poisoned: Boolean = false
+    private var retirement: Retirement = Retirement.None
     private val activeInvocation = MutableStateFlow<Invocation?>(null)
 
     suspend fun invoke(
@@ -94,7 +95,13 @@ internal class IsolatedPluginRuntime(
                 require(requestJson.encodeToByteArray().size <= requestLimit) {
                     "Plugin request is too large"
                 }
-                if (poisoned) throw PluginRuntimeFatalException(IllegalStateException("Runtime generation is retired"), false)
+                if (retirement != Retirement.None) {
+                    throw PluginRuntimeFatalException(
+                        cause = IllegalStateException("Runtime generation is retired"),
+                        countsTowardPause = false,
+                        retiredByCancellation = retirement == Retirement.Cancelled,
+                    )
+                }
                 val invocationJob = currentCoroutineContext()[Job]
                 try {
                     val runtime = engine ?: createRuntime().also { engine = it }
@@ -130,8 +137,6 @@ internal class IsolatedPluginRuntime(
                 } catch (error: PluginRuntimeFatalException) {
                     throw error
                 } catch (error: Throwable) {
-                    poisoned = true
-                    closeLocked()
                     val cancellation =
                         try {
                             invocationJob?.ensureActive()
@@ -139,12 +144,16 @@ internal class IsolatedPluginRuntime(
                         } catch (cancelled: CancellationException) {
                             cancelled
                         }
+                    val benignCancellation =
+                        cancellation != null ||
+                            (error is CancellationException && error !is TimeoutCancellationException)
+                    retirement = if (benignCancellation) Retirement.Cancelled else Retirement.Fatal
+                    closeLocked()
                     throw PluginRuntimeFatalException(
                         cause = cancellation ?: error,
                         countsTowardPause =
-                            cancellation == null &&
-                                error !is PluginJavaScriptUnavailableException &&
-                                (error !is CancellationException || error is TimeoutCancellationException),
+                            !benignCancellation &&
+                                error !is PluginJavaScriptUnavailableException,
                     )
                 } finally {
                     activeInvocation.value = null
@@ -204,6 +213,12 @@ internal class IsolatedPluginRuntime(
         engine = null
     }
 
+    private enum class Retirement {
+        None,
+        Cancelled,
+        Fatal,
+    }
+
     private class Invocation(
         val id: String,
         val context: PluginInvocationContextV1,
@@ -215,6 +230,7 @@ internal class IsolatedPluginRuntime(
     }
 }
 
+@HiddenFromObjC
 public class PluginCallException(
     public val error: PluginErrorV1,
     resolvedMessage: String? = null,
@@ -223,6 +239,7 @@ public class PluginCallException(
 internal class PluginRuntimeFatalException(
     cause: Throwable,
     val countsTowardPause: Boolean,
+    val retiredByCancellation: Boolean = false,
 ) : IllegalStateException("Plugin Runtime failed", cause)
 
 private fun decodeResult(

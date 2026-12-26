@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ArticleCoverMediaColorInfo (
+internal class ArticleCoverMediaColorInfo (
 
     @SerialName(value = "palette")
     val palette: kotlin.collections.List<ArticleCoverMediaColorInfoPalette>

@@ -81,27 +81,6 @@ internal interface V11PostApi {
     ): Response<Unit>
 
     @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/enable_notifications.json")
-    public suspend fun postDMConversationEnableNotifications(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("conversationId") conversationId2: kotlin.String = "426425493-1714936029558476800",
-    ): Response<Unit>
-
-    @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/update_name.json")
-    public suspend fun postDMConversationUpdateName(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("name") name: kotlin.String = "test",
-    ): Response<Unit>
-
-    @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/update_mention_notifications_setting.json")
-    public suspend fun postDMConversationUpdateMentionNotificationsSetting(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("mention_notifications_disabled") mentionNotificationsDisabled: kotlin.Boolean = true,
-    ): Response<Unit>
-
-    @FormUrlEncoded
     @POST("1.1/account/settings.json")
     public suspend fun postUpdateAccountSettings(
         @Field("include_alt_text_compose") includeAltTextCompose: kotlin.Boolean = true,
@@ -177,24 +156,10 @@ internal interface V11PostApi {
         @Field("last_read_event_id") lastReadEventId: kotlin.String,
     ): Response<Unit>
 
-    @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/disable_notifications.json")
-    public suspend fun postDMConversationDisableNotifications(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("duration") duration: kotlin.Int = 0,
-    ): Response<Unit>
-
     @POST("1.1/media/metadata/create.json")
     suspend fun postMediaMetadataCreate(
         @Header("Content-Type") contentType: kotlin.String = "application/json",
         @Body body: PostMediaMetadataCreateRequest,
-    ): Response<Unit>
-
-    @FormUrlEncoded
-    @POST("1.1/dm/update_last_seen_event_id.json")
-    public suspend fun postDMUpdateLastSeenEventId(
-        @Field("last_seen_event_id") lastSeenEventId: kotlin.String = "1840695565337944534",
-        @Field("trusted_last_seen_event_id") trustedLastSeenEventId: kotlin.String = "1840695565337944534",
     ): Response<Unit>
 
     @FormUrlEncoded
@@ -204,23 +169,9 @@ internal interface V11PostApi {
     ): Response<Unit>
 
     @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/update_avatar.json")
-    public suspend fun postDMConversationUpdateAvatar(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("avatar_id") avatarId: kotlin.String = "1850839812296884224",
-    ): Response<Unit>
-
-    @FormUrlEncoded
     @POST("1.1/blocks/create.json")
     suspend fun postBlocksCreate(
         @Field("user_id") userId: kotlin.String = "44196397",
-    ): Response<Unit>
-
-    @FormUrlEncoded
-    @POST("1.1/dm/conversation/{conversation_id}/accept.json")
-    public suspend fun postDMConversationAccept(
-        @Path("conversation_id") conversationId: kotlin.String,
-        @Field("conversationId") conversationId2: kotlin.String = "426425493-1714936029558476800",
     ): Response<Unit>
 
     @POST("1.1/dm/welcome_messages/add_to_conversation.json")

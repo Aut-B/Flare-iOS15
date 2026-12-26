@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
 import dev.dimension.flare.data.datasource.microblog.loader.RelationActionType
 import dev.dimension.flare.feature.agent.presenter.AgentMessagePart
@@ -13,8 +11,8 @@ import kotlinx.serialization.Serializable
 
 internal class LoadUserRelationTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadUserRelationTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadUserRelationTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load the signed-in account's relation state with a target user through RelationDataSource. " +
@@ -89,8 +87,8 @@ internal class LoadUserRelationTool(
 
 internal class ListRelationActionsTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListRelationActionsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListRelationActionsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List executable relation actions for a target user through RelationDataSource. " +
@@ -167,8 +165,8 @@ internal class ExecuteRelationActionTool(
             RelationAction.Unmute -> dataSource.relationHandler.unmute(userKey).join()
         }
     },
-) : SimpleTool<ExecuteRelationActionTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ExecuteRelationActionTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Execute a relation action for a target user through RelationDataSource after explicit confirmation. " +

@@ -27,7 +27,7 @@ import kotlinx.serialization.Serializable
  * @param bitrate
  */
 @Serializable
-internal data class MediaVideoInfoVariant(
+internal class MediaVideoInfoVariant(
     @SerialName(value = "content_type")
     val contentType: kotlin.String,
     @Contextual @SerialName(value = "url")

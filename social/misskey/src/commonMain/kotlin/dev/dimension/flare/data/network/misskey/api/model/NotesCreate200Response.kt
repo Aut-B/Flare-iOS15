@@ -22,6 +22,6 @@ import kotlinx.serialization.Serializable
  * *
  * @param createdNote */
 @Serializable
-internal data class NotesCreate200Response(
+internal class NotesCreate200Response(
     @SerialName(value = "createdNote") val createdNote: Note,
 )

@@ -6,7 +6,9 @@ import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.RenderTextStyle
 import dev.dimension.flare.ui.render.UiRichText
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public fun canonicalTranslationLanguage(language: String): String? {
     val normalized = language.trim().lowercase().replace('_', '-')
     if (normalized.isBlank()) {
@@ -28,6 +30,7 @@ public fun canonicalTranslationLanguage(language: String): String? {
     }
 }
 
+@HiddenFromObjC
 public fun hasTranslatableText(richText: UiRichText): Boolean =
     richText.innerText.isNotBlank() &&
         !PreTranslationContentRules.isNonTranslatableOnly(TranslationPayload(content = richText))
