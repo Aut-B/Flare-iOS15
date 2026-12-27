@@ -19,6 +19,7 @@ public struct UserCompatView<TrailingContent: View>: View {
     private let subtitle: String
     private let trailing: () -> TrailingContent
     private let onClicked: (() -> Void)?
+    private var showsAvatarInitial = false
 
     public init(
         data: UiProfile,
@@ -35,7 +36,7 @@ public struct UserCompatView<TrailingContent: View>: View {
     public var body: some View {
         let avatarSize = (isPostContent ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
         HStack(spacing: 8) {
-            AvatarView(data: data.avatar)
+            AvatarView(profile: data, showsInitial: showsAvatarInitial)
                 .frame(width: avatarSize, height: avatarSize)
                 .if(onClicked != nil) { view in
                     view
@@ -73,10 +74,11 @@ public struct UserCompatView<TrailingContent: View>: View {
 }
 
 public extension UserCompatView {
-    init(data: UiProfile) where TrailingContent == EmptyView {
+    init(data: UiProfile, showsAvatarInitial: Bool = false) where TrailingContent == EmptyView {
         self.init(data: data) {
             EmptyView()
         }
+        self.showsAvatarInitial = showsAvatarInitial
     }
 }
 
