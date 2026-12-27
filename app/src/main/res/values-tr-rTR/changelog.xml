@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Sürüm %1$s:</span>
             <ul>
-                <li>Videolar oynatma hızınızı hatırlıyor ve 16 kata kadar yeni seçenekler sunuyor.</li>
-                <li>Makalelerde, RSS öğelerinde ve galeri ayrıntılarında özgün metin ile çeviri arasında geçiş yapabilirsiniz.</li>
-                <li>Arama ve Keşfet yalnızca seçili hesabın desteklediği bölümleri gösteriyor.</li>
-                <li>Web üzerinden girişte yaşanan bazı sorunlar giderildi.</li>
+                <li>Profilinizi düzenleyin ve profilleri görsel olarak paylaşın.</li>
+                <li>Zaman akışında yanıtları önizleyin. Gönderi ayrıntılarında yanıtları, alıntıları, yeniden paylaşımları ve beğenileri ayrı sekmelerde görün.</li>
+                <li>Satır aralığını ayarlayın, medyayı otomatik düzenleyin veya galeri modunda gönderi metnini gizleyin.</li>
+                <li>Index-Translate ve alıntılanan gönderilerle yanıt önizlemeleri için çeviri desteği eklendi.</li>
+                <li>Gönderi hazırlarken sistemin fotoğraf seçicisinden veya dosya yöneticisinden medya ekleyin.</li>
+                <li>Bazı RSS yazılarındaki görsel yükleme ve satır sonu sorunları ile Misskey anket sonuçlarının hatalı gösterilmesi düzeltildi.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Tekrar hoş geldiniz!</string>

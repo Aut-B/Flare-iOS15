@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versió %1$s:</span>
             <ul>
-                <li>Els vídeos recorden la velocitat de reproducció, amb noves opcions fins a 16×.</li>
-                <li>Alterneu entre el text original i el traduït en articles, entrades RSS i detalls de la galeria.</li>
-                <li>La cerca i la descoberta només mostren les seccions compatibles amb el compte seleccionat.</li>
-                <li>S’han corregit alguns errors d’inici de sessió web.</li>
+                <li>Edita el teu perfil i comparteix perfils com a imatges.</li>
+                <li>Previsualitza les respostes a la cronologia. Als detalls de la publicació pots veure les respostes, citacions, republicacions i m’agrada en pestanyes separades.</li>
+                <li>Ajusta l’interlineat, organitza automàticament els fitxers multimèdia o amaga el text en mode galeria.</li>
+                <li>S’ha afegit Index-Translate i la traducció de publicacions citades i previsualitzacions de respostes.</li>
+                <li>Tria fitxers multimèdia des del selector de fotos del sistema o el gestor de fitxers quan publiquis.</li>
+                <li>S’han corregit errors de càrrega d’imatges i salts de línia en alguns articles RSS i de visualització dels resultats d’enquestes a Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Et donem la benvinguda de nou!</string>

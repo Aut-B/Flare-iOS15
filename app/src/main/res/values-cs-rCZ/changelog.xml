@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Verze %1$s:</span>
             <ul>
-                <li>Videa si pamatují zvolenou rychlost přehrávání a nabízejí nové možnosti až do 16×.</li>
-                <li>Přepínejte mezi původním a přeloženým textem v článcích, položkách RSS a detailech galerie.</li>
-                <li>Vyhledávání a objevování zobrazují jen sekce podporované vybraným účtem.</li>
-                <li>Opraveny některé problémy s přihlášením přes web.</li>
+                <li>Upravte svůj profil a sdílejte profily jako obrázky.</li>
+                <li>Na časové ose uvidíte náhledy odpovědí. V detailu příspěvku najdete samostatné karty pro odpovědi, citace, sdílení a lajky.</li>
+                <li>Upravte řádkování, zapněte automatické rozložení médií nebo skryjte text příspěvků v galerii.</li>
+                <li>Přidána služba Index-Translate a překlad citovaných příspěvků a náhledů odpovědí.</li>
+                <li>Při psaní příspěvku vyberte média ze systémového výběru fotek nebo správce souborů.</li>
+                <li>Opraveno načítání obrázků a zalamování řádků v některých článcích RSS a zobrazení výsledků anket na Misskey.</li>
             </ul>
         ]]></string>
 </resources>

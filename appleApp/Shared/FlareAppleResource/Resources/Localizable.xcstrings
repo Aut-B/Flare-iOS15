@@ -78867,181 +78867,181 @@
         "af" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Weergawe %@:\n• Video’s onthou jou afspeelspoed, met nuwe opsies tot 16×.\n• Wissel tussen die oorspronklike en vertaalde teks in artikels, RSS-inskrywings en galerybesonderhede.\n• Tik in iOS 17 op die gekose oortjie om na bo te blaai. Op iPad bly die tuistydlyn se oortjies binne die nutsbalk.\n• Swiep en sluit in die mediakyker is op iOS 17 reggestel. Die videoskuifbalk en Weibo Live Photo-afspeel is verbeter."
+            "value" : "Weergawe %@:\n• Wysig jou profiel en deel profiele as prente.\n• Sien voorskoue van antwoorde in die tydlyn. Bekyk antwoorde, aanhalings, herplasings en laaiks op aparte oortjies by die plasing.\n• Pas reëlspasiëring aan, rangskik media outomaties of versteek die teks in galerymodus.\n• Index-Translate is bygevoeg. Aangehaalde plasings en voorskoue van antwoorde kan ook vertaal word.\n• Soek en ontdek, kennisgewings en die emoji-kieser het ’n nuwe ontwerp.\n• Die tydlyn rol gladder. Skermrotasie in volskermmodus en die kolomuitleg op iPad is verbeter."
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الإصدار %@:\n• تتذكر مقاطع الفيديو سرعة التشغيل التي اخترتها، مع خيارات جديدة تصل إلى 16×.\n• بدّل بين النص الأصلي والمترجم في المقالات وعناصر RSS وتفاصيل المعرض.\n• في iOS 17، اضغط على علامة التبويب المحددة للانتقال إلى الأعلى. تبقى علامات تبويب الخط الزمني للرئيسية داخل شريط الأدوات على iPad.\n• إصلاح التنقل بالسحب وإغلاق عارض الوسائط على iOS 17، وتحسين شريط تقدم الفيديو وتشغيل Weibo Live Photo."
+            "value" : "الإصدار %@:\n• عدّل ملفك الشخصي وشارك الملفات الشخصية كصور.\n• عاين الردود في الخط الزمني. افتح المنشور لرؤية الردود والاقتباسات وإعادات النشر والإعجابات في علامات تبويب منفصلة.\n• اضبط تباعد الأسطر أو رتّب الوسائط تلقائيًا أو أخفِ نص المنشورات في وضع المعرض.\n• أضفنا خدمة Index-Translate وترجمة المنشورات المقتبسة ومعاينات الردود.\n• أعدنا تصميم البحث والاستكشاف وصفحة الإشعارات ومنتقي الرموز التعبيرية.\n• حسّنا تمرير الخط الزمني وتدوير الشاشة عند عرض الوسائط بملء الشاشة وتخطيط الأعمدة على iPad."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версия %@:\n• Видеоклиповете запомнят избраната скорост на възпроизвеждане, с нови опции до 16×.\n• Превключвайте между оригиналния и преведения текст в статии, RSS записи и подробности в галерията.\n• В iOS 17 докоснете избрания раздел, за да се върнете най-горе. На iPad разделите на началната хронология остават в лентата с инструменти.\n• Поправени са прелистването и затварянето на медийния преглед в iOS 17. Подобрени са превъртането на видео и възпроизвеждането на Weibo Live Photo."
+            "value" : "Версия %@:\n• Редактирайте профила си и споделяйте профили като изображения.\n• Вижте отговорите направо в емисията. В подробностите за публикацията има отделни раздели за отговори, цитати, споделяния и харесвания.\n• Настройте междуредието, подредете автоматично медиите или скрийте текста в режим на галерия.\n• Добавени са Index-Translate и превод на цитирани публикации и прегледи на отговори.\n• Нов дизайн на търсенето и откриването, известията и панела с емоджита.\n• Подобрени са превъртането на емисията, завъртането на цял екран и изгледът в колони на iPad."
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versió %@:\n• Els vídeos recorden la velocitat de reproducció, amb noves opcions fins a 16×.\n• Alterneu entre el text original i el traduït en articles, entrades RSS i detalls de la galeria.\n• A iOS 17, toqueu la pestanya seleccionada per tornar a dalt. A l’iPad, les pestanyes del fil d’inici es mantenen dins la barra d’eines.\n• S’han corregit el gest per passar de fitxer i el tancament del visor a iOS 17. S’han millorat la barra de progrés del vídeo i la reproducció de Live Photos de Weibo."
+            "value" : "Versió %@:\n• Edita el teu perfil i comparteix perfils com a imatges.\n• Previsualitza les respostes a la cronologia. Als detalls de la publicació pots veure les respostes, citacions, republicacions i m’agrada en pestanyes separades.\n• Ajusta l’interlineat, organitza automàticament els fitxers multimèdia o amaga el text en mode galeria.\n• S’ha afegit Index-Translate i la traducció de publicacions citades i previsualitzacions de respostes.\n• S’han redissenyat la cerca i la descoberta, les notificacions i el selector d’emojis.\n• S’han millorat el desplaçament per la cronologia, la rotació a pantalla completa i la vista en columnes a l’iPad."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verze %@:\n• Videa si pamatují zvolenou rychlost přehrávání a nabízejí nové možnosti až do 16×.\n• Přepínejte mezi původním a přeloženým textem v článcích, položkách RSS a detailech galerie.\n• V iOS 17 se klepnutím na vybranou kartu vrátíte nahoru. Na iPadu zůstávají karty domovské časové osy uvnitř panelu nástrojů.\n• Opraveno přepínání přejetím a zavírání prohlížeče médií v iOS 17. Vylepšen posun ve videu a přehrávání Weibo Live Photo."
+            "value" : "Verze %@:\n• Upravte svůj profil a sdílejte profily jako obrázky.\n• Na časové ose uvidíte náhledy odpovědí. V detailu příspěvku najdete samostatné karty pro odpovědi, citace, sdílení a lajky.\n• Upravte řádkování, zapněte automatické rozložení médií nebo skryjte text příspěvků v galerii.\n• Přidána služba Index-Translate a překlad citovaných příspěvků a náhledů odpovědí.\n• Nový vzhled vyhledávání a objevování, oznámení a výběru emoji.\n• Vylepšeno posouvání časové osy, otáčení v režimu celé obrazovky a rozložení sloupců na iPadu."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videoer husker din afspilningshastighed, med nye valgmuligheder op til 16×.\n• Skift mellem original og oversat tekst i artikler, RSS-indlæg og gallerioplysninger.\n• Tryk på den valgte fane i iOS 17 for at rulle til toppen. På iPad bliver fanerne på hjemmetidslinjen inden for værktøjslinjen.\n• Rettet problemer med at bladre og lukke mediefremviseren i iOS 17. Forbedret spoling i videoer og afspilning af Weibo Live Photo."
+            "value" : "Version %@:\n• Rediger din profil, og del profiler som billeder.\n• Se svar direkte på tidslinjen. Åbn et opslag for at se svar, citater, genopslag og likes på separate faner.\n• Juster linjeafstanden, placer medier automatisk, eller skjul teksten i gallerivisning.\n• Tilføjet Index-Translate og oversættelse af citerede opslag og forhåndsvisninger af svar.\n• Nyt design til søgning og opdagelse, notifikationer og emojivælgeren.\n• Forbedret rulning på tidslinjen, rotation i fuld skærm og kolonnevisning på iPad."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videos merken sich die gewählte Wiedergabegeschwindigkeit. Neue Optionen reichen bis 16×.\n• Wechsle bei Artikeln, RSS-Einträgen und Galeriedetails zwischen Originaltext und Übersetzung.\n• Tippe unter iOS 17 auf den ausgewählten Tab, um nach oben zu scrollen. Auf dem iPad bleiben die Tabs der Start-Timeline innerhalb der Symbolleiste.\n• Wischen und Schließen im Medienbetrachter unter iOS 17 wurden korrigiert. Das Springen im Video und die Wiedergabe von Weibo Live Photos wurden verbessert."
+            "value" : "Version %@:\n• Bearbeite dein Profil und teile Profile als Bild.\n• Sieh dir Antworten direkt in der Timeline an. Die Beitragsdetails zeigen Antworten, Zitate, Reposts und Likes in eigenen Tabs.\n• Passe den Zeilenabstand an, lasse Medien automatisch anordnen oder blende den Beitragstext in der Galerie aus.\n• Index-Translate hinzugefügt. Auch zitierte Beiträge und die Antwortvorschau lassen sich übersetzen.\n• Suche und Entdecken, Benachrichtigungen und Emoji-Auswahl neu gestaltet.\n• Scrollen in der Timeline, Bildschirmdrehung bei Medien im Vollbild und Spaltenansicht auf dem iPad verbessert."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Έκδοση %@:\n• Τα βίντεο θυμούνται την ταχύτητα αναπαραγωγής σας, με νέες επιλογές έως 16×.\n• Εναλλάξτε το πρωτότυπο και το μεταφρασμένο κείμενο σε άρθρα, καταχωρίσεις RSS και λεπτομέρειες συλλογής.\n• Στο iOS 17, πατήστε την επιλεγμένη καρτέλα για να επιστρέψετε στην κορυφή. Στο iPad, οι καρτέλες του αρχικού χρονολογίου παραμένουν μέσα στη γραμμή εργαλείων.\n• Διορθώθηκαν η εναλλαγή με σάρωση και το κλείσιμο της προβολής πολυμέσων στο iOS 17. Βελτιώθηκαν η μετακίνηση μέσα στο βίντεο και η αναπαραγωγή Weibo Live Photo."
+            "value" : "Έκδοση %@:\n• Επεξεργαστείτε το προφίλ σας και μοιραστείτε προφίλ ως εικόνες.\n• Δείτε προεπισκοπήσεις απαντήσεων στη ροή. Ανοίξτε μια ανάρτηση για να δείτε απαντήσεις, παραθέσεις, αναδημοσιεύσεις και «Μου αρέσει» σε ξεχωριστές καρτέλες.\n• Ρυθμίστε το διάστιχο, επιλέξτε αυτόματη διάταξη πολυμέσων ή κρύψτε το κείμενο στη συλλογή.\n• Προστέθηκαν το Index-Translate και η μετάφραση παραθέσεων και προεπισκοπήσεων απαντήσεων.\n• Νέα σχεδίαση για την αναζήτηση και εξερεύνηση, τις ειδοποιήσεις και τον επιλογέα emoji.\n• Βελτιώθηκαν η κύλιση στη ροή, η περιστροφή σε πλήρη οθόνη και η διάταξη στηλών στο iPad."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videos remember your playback speed, with new options up to 16×.\n• Switch between original and translated text in articles, RSS entries, and gallery details.\n• Tap the selected tab on iOS 17 to scroll to the top. On iPad, Home timeline tabs stay within the toolbar.\n• Fixed swiping between items and closing the media viewer on iOS 17. Improved video scrubbing and Weibo Live Photo playback."
+            "value" : "Version %@:\n• Edit your profile and share profiles as images.\n• Preview replies in your timeline. Open a post to browse replies, quotes, reposts, and likes in separate tabs where available.\n• Adjust post line spacing, use automatic media layouts, or hide post text in gallery mode.\n• Added Index-Translate and support for translating quoted posts and reply previews.\n• Redesigned Search and Discover, Notifications, and the emoji picker.\n• Improved timeline scrolling, full-screen media rotation, and split views on iPad."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versio %@:\n• Videot muistavat valitun toistonopeuden, ja uusilla asetuksilla nopeus voi olla jopa 16×.\n• Vaihda alkuperäisen ja käännetyn tekstin välillä artikkeleissa, RSS-syötteen julkaisuissa ja gallerian tietonäkymissä.\n• iOS 17:ssä voit palata ylös napauttamalla valittua välilehteä. iPadilla kotiaikajanan välilehdet pysyvät työkalurivin sisällä.\n• Korjattu median vaihtaminen pyyhkäisemällä ja katseluikkunan sulkeminen iOS 17:ssä. Parannettu videossa siirtymistä ja Weibo Live Photo -toistoa."
+            "value" : "Versio %@:\n• Muokkaa profiiliasi ja jaa profiileja kuvina.\n• Esikatsele vastauksia aikajanalla. Avaa julkaisu nähdäksesi vastaukset, lainaukset, uudelleenjaot ja tykkäykset omilla välilehdillään.\n• Säädä riviväliä, asettele media automaattisesti tai piilota teksti galleriatilassa.\n• Lisätty Index-Translate sekä lainausten ja vastausten esikatselujen käännökset.\n• Uudistettu haku- ja löytönäkymä, ilmoitukset ja emojivalitsin.\n• Parannettu aikajanan vieritystä, koko näytön tilan kiertoa ja iPadin sarakenäkymää."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@ :\n• Les vidéos mémorisent votre vitesse de lecture, avec de nouvelles options jusqu’à 16×.\n• Basculez entre le texte original et sa traduction dans les articles, les entrées RSS et les détails de la galerie.\n• Sur iOS 17, touchez l’onglet sélectionné pour revenir en haut. Sur iPad, les onglets du fil d’accueil restent dans la barre d’outils.\n• Sur iOS 17, correction du balayage entre les médias et de la fermeture de la visionneuse. Amélioration de la navigation dans les vidéos et de la lecture des Live Photos de Weibo."
+            "value" : "Version %@ :\n• Modifiez votre profil et partagez des profils sous forme d’image.\n• Un aperçu des réponses apparaît dans le fil. Les détails d’une publication regroupent les réponses, citations, republications et mentions J’aime par onglet.\n• Réglez l’interligne, activez la disposition automatique des médias ou masquez le texte en mode galerie.\n• Ajout d’Index-Translate et de la traduction des publications citées et des aperçus de réponses.\n• Nouvelle interface pour la recherche et la découverte, les notifications et le sélecteur d’émojis.\n• Amélioration du défilement du fil, de la rotation des médias en plein écran et de l’affichage en colonnes sur iPad."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "גרסה %@:\n• הסרטונים זוכרים את מהירות הניגון שבחרת, עם אפשרויות חדשות עד פי 16.\n• אפשר לעבור בין הטקסט המקורי לתרגום במאמרים, בפריטי RSS ובפרטי הגלריה.\n• ב־iOS 17, הקשה על הלשונית שנבחרה מחזירה לראש הרשימה. ב־iPad, לשוניות ציר הזמן של הבית נשארות בתוך סרגל הכלים.\n• תוקנו המעבר בהחלקה וסגירת מציג המדיה ב־iOS 17. שופרו הדילוג בסרטונים והפעלת Live Photo של Weibo."
+            "value" : "גרסה %@:\n• אפשר לערוך את הפרופיל ולשתף פרופילים כתמונות.\n• נוספה תצוגה מקדימה של תגובות בציר הזמן. בפרטי הפוסט יש לשוניות נפרדות לתגובות, ציטוטים, שיתופים ולייקים.\n• אפשר לשנות את המרווח בין השורות, לסדר מדיה אוטומטית או להסתיר את הטקסט במצב גלריה.\n• נוספו שירות התרגום Index-Translate ותרגום של פוסטים מצוטטים ותצוגות מקדימות של תגובות.\n• עיצוב חדש לחיפוש ולגילוי, למסך ההתראות ולבורר האימוג׳י.\n• שופרו הגלילה בציר הזמן, סיבוב המסך בצפייה במסך מלא ופריסת העמודות ב־iPad."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ verzió:\n• A videók megjegyzik a lejátszási sebességet, és már akár 16×-os sebesség is választható.\n• Váltás az eredeti és a lefordított szöveg között a cikkekben, RSS-bejegyzésekben és a galéria részleteinél.\n• iOS 17-en az aktív lapra koppintva visszagörgethetsz a tetejére. iPaden a kezdő idővonal lapjai az eszköztáron belül maradnak.\n• Javítottuk a lapozást és a médianéző bezárását iOS 17-en. Javult a videón belüli tekerés és a Weibo Live Photo lejátszása."
+            "value" : "%@ verzió:\n• Szerkeszd a profilodat, és ossz meg profilokat képként.\n• Az idővonalon láthatod a válaszok előnézetét. A bejegyzéseknél külön lapra kerültek a válaszok, idézetek, újramegosztások és kedvelések.\n• Állítsd be a sorközt, használj automatikus médiaelrendezést, vagy rejtsd el a szöveget galérianézetben.\n• Elérhető az Index-Translate, valamint az idézett bejegyzések és a válaszelőnézetek fordítása.\n• Megújult a keresés és felfedezés, az értesítések és az emojiválasztó felülete.\n• Javult az idővonal görgetése, a teljes képernyős forgatás és az iPad oszlopos elrendezése."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versione %@:\n• I video ricordano la velocità di riproduzione, con nuove opzioni fino a 16×.\n• Passa dal testo originale alla traduzione negli articoli, negli elementi RSS e nei dettagli della galleria.\n• Su iOS 17, tocca la scheda selezionata per tornare in cima. Su iPad, le schede della cronologia Home restano nella barra degli strumenti.\n• Corretti lo scorrimento tra gli elementi e la chiusura del visualizzatore su iOS 17. Migliorati lo spostamento nei video e la riproduzione delle Live Photo di Weibo."
+            "value" : "Versione %@:\n• Modifica il tuo profilo e condividi i profili come immagini.\n• Visualizza l’anteprima delle risposte nella cronologia. Nei dettagli del post trovi schede separate per risposte, citazioni, ricondivisioni e Mi piace.\n• Regola l’interlinea, disponi automaticamente i contenuti multimediali o nascondi il testo dei post nella galleria.\n• Aggiunti Index-Translate e la traduzione dei post citati e delle anteprime delle risposte.\n• Rinnovate le schermate di ricerca e scoperta, le notifiche e la selezione delle emoji.\n• Migliorati lo scorrimento della cronologia, la rotazione a schermo intero e la vista a colonne su iPad."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バージョン %@:\n• 動画の再生速度を記憶し、最大16倍速まで選べるようになりました。\n• 記事、RSS項目、ギャラリーの詳細で、原文と翻訳を切り替えられます。\n• iOS 17では選択中のタブをタップすると先頭に戻ります。iPadではホームのタイムラインタブがツールバー内に収まるようになりました。\n• iOS 17でメディアをスワイプで切り替えたりビューアを閉じたりできない問題を修正し、動画のシークとWeiboのLive Photo再生を改善しました。"
+            "value" : "バージョン %@:\n• プロフィールの編集と画像での共有に対応しました。\n• タイムラインで返信をプレビューできます。投稿の詳細では返信、引用、リポスト、いいねをタブ別に表示できます。\n• 投稿の行間調整とメディアの自動配置に対応し、ギャラリーモードで本文を非表示にできるようになりました。\n• 翻訳サービスに Index-Translate を追加し、引用投稿と返信プレビューの翻訳に対応しました。\n• 検索と発見、通知画面、絵文字ピッカーをリニューアルしました。\n• タイムラインのスクロール、全画面表示時の画面回転、iPad の分割表示を改善しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "버전 %@:\n• 동영상 재생 속도를 기억하며, 최대 16배속까지 선택할 수 있습니다.\n• 기사, RSS 항목, 갤러리 상세 화면에서 원문과 번역문을 전환할 수 있습니다.\n• iOS 17에서 선택된 탭을 탭하면 맨 위로 이동합니다. iPad에서는 홈 타임라인 탭이 도구 막대 안에 표시됩니다.\n• iOS 17에서 미디어를 넘기거나 뷰어를 닫을 때 발생하던 문제를 수정했습니다. 동영상 탐색과 Weibo Live Photo 재생을 개선했습니다."
+            "value" : "버전 %@:\n• 프로필을 편집하고 이미지로 공유할 수 있습니다.\n• 타임라인에서 답글을 미리 보고 게시물 상세 화면에서 답글, 인용, 리포스트, 좋아요를 탭별로 확인할 수 있습니다.\n• 게시물 줄 간격 조절과 미디어 자동 배치를 추가했습니다. 갤러리 모드에서 본문을 숨길 수 있습니다.\n• Index-Translate를 추가하고 인용 게시물과 답글 미리보기 번역을 지원합니다.\n• 검색 및 탐색, 알림 화면과 이모지 선택기를 새롭게 디자인했습니다.\n• 타임라인 스크롤, 전체 화면 미디어 회전, iPad 분할 화면 배치를 개선했습니다."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versjon %@:\n• Videoer husker avspillingshastigheten, med nye valg opptil 16×.\n• Bytt mellom originaltekst og oversettelse i artikler, RSS-oppføringer og galleridetaljer.\n• Trykk på den valgte fanen i iOS 17 for å rulle til toppen. På iPad holder fanene på hjemmetidslinjen seg innenfor verktøylinjen.\n• Rettet sveiping mellom elementer og lukking av medieviseren i iOS 17. Forbedret spoling i videoer og avspilling av Weibo Live Photo."
+            "value" : "Versjon %@:\n• Rediger profilen din og del profiler som bilder.\n• Forhåndsvis svar på tidslinjen. Åpne et innlegg for å se svar, sitater, republiseringer og likerklikk i egne faner.\n• Juster linjeavstanden, plasser medier automatisk eller skjul teksten i gallerivisning.\n• Lagt til Index-Translate og oversettelse av siterte innlegg og forhåndsvisninger av svar.\n• Nytt design for søk og utforsking, varsler og emojivelgeren.\n• Forbedret rulling på tidslinjen, rotasjon i fullskjerm og kolonnevisning på iPad."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versie %@:\n• Video’s onthouden je afspeelsnelheid, met nieuwe opties tot 16×.\n• Wissel tussen de oorspronkelijke en vertaalde tekst in artikelen, RSS-items en galerijdetails.\n• Tik in iOS 17 op het geselecteerde tabblad om naar boven te scrollen. Op de iPad blijven de tabbladen van de starttijdlijn binnen de werkbalk.\n• Vegen tussen items en sluiten van de mediaviewer zijn hersteld in iOS 17. Het zoeken binnen video’s en afspelen van Weibo Live Photos zijn verbeterd."
+            "value" : "Versie %@:\n• Bewerk je profiel en deel profielen als afbeelding.\n• Bekijk reacties in je tijdlijn. In de berichtdetails staan reacties, citaten, gedeelde berichten en likes op aparte tabbladen.\n• Pas de regelafstand aan, laat media automatisch indelen of verberg de tekst in de galerijweergave.\n• Index-Translate toegevoegd. Je kunt ook geciteerde berichten en voorbeelden van reacties vertalen.\n• Zoeken en ontdekken, meldingen en de emojikiezer hebben een nieuw ontwerp.\n• Verbeteringen aan het scrollen door de tijdlijn, het draaien van media op volledig scherm en de kolomweergave op iPad."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wersja %@:\n• Filmy zapamiętują szybkość odtwarzania, a nowe opcje sięgają 16×.\n• Przełączaj między oryginałem a tłumaczeniem w artykułach, wpisach RSS i szczegółach galerii.\n• W iOS 17 stuknij aktywną kartę, aby przewinąć na górę. Na iPadzie karty głównej osi czasu mieszczą się w pasku narzędzi.\n• Naprawiono przesuwanie między elementami i zamykanie podglądu multimediów w iOS 17. Ulepszono przewijanie filmów i odtwarzanie Weibo Live Photo."
+            "value" : "Wersja %@:\n• Edytuj swój profil i udostępniaj profile jako obrazy.\n• Zobacz podgląd odpowiedzi na osi czasu. W szczegółach wpisu znajdziesz osobne karty odpowiedzi, cytowań, udostępnień i polubień.\n• Dostosuj odstępy między wierszami, włącz automatyczny układ multimediów lub ukryj tekst wpisów w galerii.\n• Dodano Index-Translate oraz tłumaczenie cytowanych wpisów i podglądów odpowiedzi.\n• Odświeżono wygląd wyszukiwania i odkrywania, powiadomień oraz panelu emoji.\n• Usprawniono przewijanie osi czasu, obracanie ekranu w trybie pełnoekranowym i widok kolumnowy na iPadzie."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versão %@:\n• Os vídeos memorizam a velocidade de reprodução, com novas opções até 16×.\n• Alterne entre o texto original e o traduzido em artigos, entradas RSS e detalhes da galeria.\n• No iOS 17, toque no separador selecionado para voltar ao topo. No iPad, os separadores da cronologia inicial mantêm-se dentro da barra de ferramentas.\n• Corrigidos os gestos para alternar entre elementos e fechar o visualizador no iOS 17. Melhoradas a navegação no vídeo e a reprodução de Live Photos do Weibo."
+            "value" : "Versão %@:\n• Edite o seu perfil e partilhe perfis como imagens.\n• Pré-visualize respostas na cronologia. Veja respostas, citações, republicações e gostos em separadores nos detalhes da publicação.\n• Ajuste o espaçamento entre linhas, disponha os conteúdos multimédia automaticamente ou oculte o texto no modo de galeria.\n• Adicionámos o Index-Translate e a tradução de publicações citadas e pré-visualizações de respostas.\n• Renovámos a pesquisa e descoberta, as notificações e o seletor de emojis.\n• Melhorámos a deslocação na cronologia, a rotação em ecrã completo e a vista em colunas no iPad."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versão %@:\n• Os vídeos lembram a velocidade de reprodução, com novas opções de até 16×.\n• Alterne entre o texto original e o traduzido em artigos, itens de RSS e detalhes da galeria.\n• No iOS 17, toque na aba selecionada para voltar ao topo. No iPad, as abas da linha do tempo inicial ficam dentro da barra de ferramentas.\n• Corrigido o gesto de deslizar entre itens e o fechamento do visualizador no iOS 17. Melhorados o controle de progresso dos vídeos e a reprodução de Live Photos do Weibo."
+            "value" : "Versão %@:\n• Edite seu perfil e compartilhe perfis como imagens.\n• Veja prévias das respostas na linha do tempo. Nos detalhes da publicação, veja respostas, citações, republicações e curtidas em abas separadas.\n• Ajuste o espaçamento entre linhas, organize as mídias automaticamente ou oculte o texto no modo galeria.\n• Adicionamos o Index-Translate e a tradução de publicações citadas e prévias de respostas.\n• Renovamos a busca e descoberta, as notificações e o seletor de emojis.\n• Melhoramos a rolagem da linha do tempo, a rotação em tela cheia e a visualização em colunas no iPad."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versiunea %@:\n• Videoclipurile rețin viteza de redare, cu opțiuni noi de până la 16×.\n• Comută între textul original și traducere în articole, elemente RSS și detaliile din galerie.\n• În iOS 17, atinge fila selectată pentru a reveni sus. Pe iPad, filele fluxului principal rămân în bara de instrumente.\n• Au fost corectate trecerea între elemente prin glisare și închiderea vizualizatorului în iOS 17. Au fost îmbunătățite derularea videoclipurilor și redarea Weibo Live Photo."
+            "value" : "Versiunea %@:\n• Editează-ți profilul și distribuie profiluri ca imagini.\n• Previzualizează răspunsurile în cronologie. În detaliile postării găsești file separate pentru răspunsuri, citate, redistribuiri și aprecieri.\n• Reglează spațierea dintre rânduri, aranjează automat conținutul media sau ascunde textul în modul galerie.\n• Am adăugat Index-Translate și traducerea postărilor citate și a previzualizărilor răspunsurilor.\n• Am reproiectat căutarea și descoperirea, notificările și selectorul de emoji.\n• Am îmbunătățit derularea cronologiei, rotirea în modul ecran complet și afișarea pe coloane pe iPad."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версия %@:\n• Приложение запоминает скорость воспроизведения видео. Доступны новые варианты до 16×.\n• Переключайтесь между оригиналом и переводом в статьях, записях RSS и на страницах галереи.\n• В iOS 17 нажатие на активную вкладку возвращает к началу списка. На iPad вкладки главной ленты помещаются на панели инструментов.\n• В iOS 17 исправлены перелистывание и закрытие окна просмотра медиа. Улучшены перемотка видео и воспроизведение Weibo Live Photo."
+            "value" : "Версия %@:\n• Редактируйте свой профиль и делитесь профилями в виде изображений.\n• В ленте появился предпросмотр ответов. В деталях записи ответы, цитаты, репосты и отметки «Нравится» разделены по вкладкам.\n• Настройте межстрочный интервал, включите автоматическую раскладку медиа или скройте текст записей в галерее.\n• Добавлены Index-Translate и перевод цитируемых записей и предпросмотра ответов.\n• Обновлён дизайн поиска и обзора, уведомлений и панели эмодзи.\n• Улучшены прокрутка ленты, поворот экрана при полноэкранном просмотре и расположение колонок на iPad."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Верзија %@:\n• Видео снимци памте брзину репродукције, уз нове опције до 16×.\n• Пребацујте се између оригиналног и преведеног текста у чланцима, RSS ставкама и детаљима у галерији.\n• На iOS 17 додирните изабрану картицу да бисте се вратили на врх. На iPad-у картице почетне временске линије остају унутар траке са алаткама.\n• Исправљено је листање превлачењем и затварање прегледача медија на iOS 17. Побољшани су премотавање видеа и репродукција Weibo Live Photo садржаја."
+            "value" : "Верзија %@:\n• Уредите свој профил и делите профиле као слике.\n• Прегледајте одговоре на временској линији. У детаљима објаве су засебне картице за одговоре, цитате, дељења и свиђања.\n• Подесите проред, укључите аутоматски распоред медија или сакријте текст у галерији.\n• Додати су Index-Translate и превод цитираних објава и прегледа одговора.\n• Нови изглед претраге и откривања, обавештења и бирача емоџија.\n• Побољшани су померање временске линије, ротирање преко целог екрана и приказ у колонама на iPad уређају."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videor kommer ihåg uppspelningshastigheten, med nya alternativ upp till 16×.\n• Växla mellan originaltext och översättning i artiklar, RSS-inlägg och galleridetaljer.\n• Tryck på den valda fliken i iOS 17 för att rulla till toppen. På iPad ryms hemtidslinjens flikar inom verktygsfältet.\n• Åtgärdade problem med att svepa mellan objekt och stänga medievisaren i iOS 17. Förbättrade spolning i videor och uppspelning av Weibo Live Photos."
+            "value" : "Version %@:\n• Redigera din profil och dela profiler som bilder.\n• Förhandsvisa svar i tidslinjen. Öppna ett inlägg för att se svar, citat, återpubliceringar och gilla-markeringar på separata flikar.\n• Ändra radavståndet, placera medier automatiskt eller dölj texten i galleriläget.\n• Lagt till Index-Translate och översättning av citerade inlägg och förhandsvisningar av svar.\n• Ny design för sök och upptäck, notiser och emojiväljaren.\n• Förbättrad rullning i tidslinjen, rotation i helskärmsläge och kolumnvy på iPad."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sürüm %@:\n• Videolar oynatma hızınızı hatırlıyor ve 16 kata kadar yeni seçenekler sunuyor.\n• Makalelerde, RSS öğelerinde ve galeri ayrıntılarında özgün metin ile çeviri arasında geçiş yapabilirsiniz.\n• iOS 17’de seçili sekmeye dokunarak en üste dönebilirsiniz. iPad’de ana zaman akışı sekmeleri araç çubuğunun içinde kalıyor.\n• iOS 17’de medya öğeleri arasında kaydırma ve görüntüleyiciyi kapatma sorunları giderildi. Videoda ileri geri sarma ve Weibo Live Photo oynatma iyileştirildi."
+            "value" : "Sürüm %@:\n• Profilinizi düzenleyin ve profilleri görsel olarak paylaşın.\n• Zaman akışında yanıtları önizleyin. Gönderi ayrıntılarında yanıtları, alıntıları, yeniden paylaşımları ve beğenileri ayrı sekmelerde görün.\n• Satır aralığını ayarlayın, medyayı otomatik düzenleyin veya galeri modunda gönderi metnini gizleyin.\n• Index-Translate ve alıntılanan gönderilerle yanıt önizlemeleri için çeviri desteği eklendi.\n• Arama ve keşfet, bildirimler ve emoji seçici yeniden tasarlandı.\n• Zaman akışında kaydırma, tam ekranda döndürme ve iPad sütun düzeni iyileştirildi."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версія %@:\n• Застосунок запам’ятовує швидкість відтворення відео й пропонує нові варіанти до 16×.\n• Перемикайтеся між оригіналом і перекладом у статтях, записах RSS і відомостях галереї.\n• В iOS 17 торкніться вибраної вкладки, щоб повернутися на початок. На iPad вкладки головної стрічки вміщуються на панелі інструментів.\n• Виправлено гортання та закриття переглядача медіа в iOS 17. Покращено перемотування відео й відтворення Weibo Live Photo."
+            "value" : "Версія %@:\n• Редагуйте свій профіль і діліться профілями як зображеннями.\n• У стрічці з’явився попередній перегляд відповідей. Відповіді, цитати, поширення та вподобання можна переглянути на окремих вкладках допису.\n• Налаштуйте міжрядковий інтервал, увімкніть автоматичне розміщення медіа або приховайте текст дописів у галереї.\n• Додано Index-Translate і переклад цитованих дописів та попереднього перегляду відповідей.\n• Оновлено дизайн пошуку й огляду, сповіщень і панелі емодзі.\n• Покращено прокручування стрічки, обертання екрана в повноекранному режимі й розташування стовпців на iPad."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phiên bản %@:\n• Video ghi nhớ tốc độ phát bạn đã chọn, với các tùy chọn mới lên đến 16×.\n• Chuyển đổi giữa văn bản gốc và bản dịch trong bài viết, mục RSS và trang chi tiết thư viện.\n• Trên iOS 17, chạm vào thẻ đang chọn để cuộn lên đầu. Trên iPad, các thẻ dòng thời gian Trang chủ nằm gọn trong thanh công cụ.\n• Đã sửa lỗi vuốt qua lại giữa các mục và đóng trình xem đa phương tiện trên iOS 17. Cải thiện thao tác tua video và phát Weibo Live Photo."
+            "value" : "Phiên bản %@:\n• Chỉnh sửa hồ sơ và chia sẻ trang cá nhân dưới dạng ảnh.\n• Xem trước phản hồi trên dòng thời gian. Xem riêng phản hồi, trích dẫn, lượt đăng lại và lượt thích trong chi tiết bài viết.\n• Tùy chỉnh giãn dòng, tự động sắp xếp ảnh và video hoặc ẩn nội dung văn bản trong chế độ thư viện.\n• Thêm Index-Translate và hỗ trợ dịch bài viết được trích dẫn cùng bản xem trước phản hồi.\n• Thiết kế lại trang tìm kiếm và khám phá, thông báo và bộ chọn biểu tượng cảm xúc.\n• Cải thiện thao tác cuộn dòng thời gian, xoay màn hình khi xem toàn màn hình và bố cục chia cột trên iPad."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@：\n• 视频会记住上次选择的播放速度，新增最高 16 倍速选项。\n• 文章、RSS 条目和图库详情支持切换原文和译文。\n• 在 iOS 17 上轻点当前标签即可回到顶部。iPad 的首页时间线标签现在会显示在工具栏范围内。\n• 修复 iOS 17 媒体查看器的滑动翻页和关闭问题，改善视频进度拖动与微博 Live Photo 播放。"
+            "value" : "版本 %@：\n• 支持编辑个人资料，新增个人主页图片分享。\n• 时间线新增回复预览，帖子详情支持分类查看回复、引用、转发和点赞。\n• 新增帖子行距设置、自动媒体布局，支持隐藏图库模式下的帖子正文。\n• 新增 Index-Translate 翻译服务，支持翻译引用帖和回复预览。\n• 重新设计搜索和发现、通知页面及表情选择器。\n• 优化时间线滚动、全屏媒体横竖屏切换和 iPad 分栏布局。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@：\n• 影片會記住上次選擇的播放速度，新增最高 16 倍速選項。\n• 文章、RSS 項目與圖庫詳情支援切換原文和譯文。\n• 在 iOS 17 上點一下目前分頁即可回到頂端。iPad 的首頁時間軸分頁現在會顯示在工具列範圍內。\n• 修正 iOS 17 媒體檢視器的滑動切換及關閉問題，改善影片進度拖曳與微博 Live Photo 播放。"
+            "value" : "版本 %@：\n• 現在可以編輯個人資料，並將個人檔案分享為圖片。\n• 時間軸新增回覆預覽，可在貼文詳情中分類查看回覆、引用、轉發和按讚。\n• 新增貼文行距設定和自動媒體排列，可在圖庫模式下隱藏貼文內文。\n• 新增 Index-Translate 翻譯服務，支援翻譯引用的貼文和回覆預覽。\n• 重新設計搜尋與探索、通知頁面及表情符號選擇器。\n• 改善時間軸捲動、全螢幕媒體的直向與橫向切換，以及 iPad 分欄配置。"
           }
         }
       }

@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Version %1$s :</span>
             <ul>
-                <li>Les vidéos mémorisent votre vitesse de lecture, avec de nouvelles options jusqu’à 16×.</li>
-                <li>Basculez entre le texte original et sa traduction dans les articles, les entrées RSS et les détails de la galerie.</li>
-                <li>La recherche et la découverte affichent uniquement les sections prises en charge par le compte sélectionné.</li>
-                <li>Correction de certains problèmes de connexion via le Web.</li>
+                <li>Modifiez votre profil et partagez des profils sous forme d’image.</li>
+                <li>Un aperçu des réponses apparaît dans le fil. Les détails d’une publication regroupent les réponses, citations, republications et mentions J’aime par onglet.</li>
+                <li>Réglez l’interligne, activez la disposition automatique des médias ou masquez le texte en mode galerie.</li>
+                <li>Ajout d’Index-Translate et de la traduction des publications citées et des aperçus de réponses.</li>
+                <li>Joignez des médias depuis le sélecteur de photos du système ou le gestionnaire de fichiers.</li>
+                <li>Correction du chargement des images et des sauts de ligne dans certains articles RSS, ainsi que de l’affichage des résultats des sondages Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Bon retour !</string>

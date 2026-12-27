@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versie %1$s:</span>
             <ul>
-                <li>Video’s onthouden je afspeelsnelheid, met nieuwe opties tot 16×.</li>
-                <li>Wissel tussen de oorspronkelijke en vertaalde tekst in artikelen, RSS-items en galerijdetails.</li>
-                <li>Zoeken en Ontdekken tonen alleen onderdelen die het gekozen account ondersteunt.</li>
-                <li>Enkele problemen met aanmelden via het web zijn opgelost.</li>
+                <li>Bewerk je profiel en deel profielen als afbeelding.</li>
+                <li>Bekijk reacties in je tijdlijn. In de berichtdetails staan reacties, citaten, gedeelde berichten en likes op aparte tabbladen.</li>
+                <li>Pas de regelafstand aan, laat media automatisch indelen of verberg de tekst in de galerijweergave.</li>
+                <li>Index-Translate toegevoegd. Je kunt ook geciteerde berichten en voorbeelden van reacties vertalen.</li>
+                <li>Kies bij het schrijven van een bericht media via de fotokiezer van het systeem of de bestandsbeheerder.</li>
+                <li>Problemen met afbeeldingen en regeleinden in sommige RSS-artikelen en de weergave van peilingresultaten op Misskey opgelost.</li>
             </ul>
         ]]></string>
 </resources>

@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Phiên bản %1$s:</span>
             <ul>
-                <li>Video ghi nhớ tốc độ phát bạn đã chọn, với các tùy chọn mới lên đến 16×.</li>
-                <li>Chuyển đổi giữa văn bản gốc và bản dịch trong bài viết, mục RSS và trang chi tiết thư viện.</li>
-                <li>Tìm kiếm và Khám phá chỉ hiển thị những mục mà tài khoản đang chọn hỗ trợ.</li>
-                <li>Đã sửa một số lỗi đăng nhập qua web.</li>
+                <li>Chỉnh sửa hồ sơ và chia sẻ trang cá nhân dưới dạng ảnh.</li>
+                <li>Xem trước phản hồi trên dòng thời gian. Xem riêng phản hồi, trích dẫn, lượt đăng lại và lượt thích trong chi tiết bài viết.</li>
+                <li>Tùy chỉnh giãn dòng, tự động sắp xếp ảnh và video hoặc ẩn nội dung văn bản trong chế độ thư viện.</li>
+                <li>Thêm Index-Translate và hỗ trợ dịch bài viết được trích dẫn cùng bản xem trước phản hồi.</li>
+                <li>Chọn ảnh và video từ thư viện hệ thống hoặc trình quản lý tệp khi đăng bài.</li>
+                <li>Sửa lỗi tải ảnh, xuống dòng trong một số bài RSS và hiển thị kết quả bình chọn trên Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Chào mừng trở lại!</string>

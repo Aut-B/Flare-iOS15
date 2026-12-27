@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versão %1$s:</span>
             <ul>
-                <li>Os vídeos lembram a velocidade de reprodução, com novas opções de até 16×.</li>
-                <li>Alterne entre o texto original e o traduzido em artigos, itens de RSS e detalhes da galeria.</li>
-                <li>A busca e a descoberta mostram apenas as seções compatíveis com a conta selecionada.</li>
-                <li>Corrigidas algumas falhas de login pela web.</li>
+                <li>Edite seu perfil e compartilhe perfis como imagens.</li>
+                <li>Veja prévias das respostas na linha do tempo. Nos detalhes da publicação, veja respostas, citações, republicações e curtidas em abas separadas.</li>
+                <li>Ajuste o espaçamento entre linhas, organize as mídias automaticamente ou oculte o texto no modo galeria.</li>
+                <li>Adicionamos o Index-Translate e a tradução de publicações citadas e prévias de respostas.</li>
+                <li>Ao publicar, escolha mídias no seletor de fotos do sistema ou no gerenciador de arquivos.</li>
+                <li>Corrigimos o carregamento de imagens e as quebras de linha em alguns artigos RSS e a exibição de resultados de enquetes no Misskey.</li>
             </ul>
         ]]></string>
 </resources>

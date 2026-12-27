@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Version %1$s:</span>
             <ul>
-                <li>Videos remember your playback speed, with new options up to 16×.</li>
-                <li>Switch between original and translated text in articles, RSS entries, and gallery details.</li>
-                <li>Search and Discover show only the sections supported by the selected account.</li>
-                <li>Fixed some web sign-in failures.</li>
+                <li>Edit your profile and share profiles as images.</li>
+                <li>Preview replies in your timeline. Open a post to browse replies, quotes, reposts, and likes in separate tabs where available.</li>
+                <li>Adjust post line spacing, use automatic media layouts, or hide post text in gallery mode.</li>
+                <li>Added Index-Translate and support for translating quoted posts and reply previews.</li>
+                <li>Attach media from the system photo picker or file browser when composing a post.</li>
+                <li>Fixed missing images and incorrect line breaks in some RSS entries, and incorrect poll results on Misskey.</li>
             </ul>
         ]]></string>
 </resources>

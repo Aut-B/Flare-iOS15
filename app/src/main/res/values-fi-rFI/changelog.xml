@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versio %1$s:</span>
             <ul>
-                <li>Videot muistavat valitun toistonopeuden, ja uusilla asetuksilla nopeus voi olla jopa 16×.</li>
-                <li>Vaihda alkuperäisen ja käännetyn tekstin välillä artikkeleissa, RSS-syötteen julkaisuissa ja gallerian tietonäkymissä.</li>
-                <li>Haku ja selaus näyttävät vain valitun tilin tukemat osiot.</li>
-                <li>Korjattu joitakin verkkokirjautumisen ongelmia.</li>
+                <li>Muokkaa profiiliasi ja jaa profiileja kuvina.</li>
+                <li>Esikatsele vastauksia aikajanalla. Avaa julkaisu nähdäksesi vastaukset, lainaukset, uudelleenjaot ja tykkäykset omilla välilehdillään.</li>
+                <li>Säädä riviväliä, asettele media automaattisesti tai piilota teksti galleriatilassa.</li>
+                <li>Lisätty Index-Translate sekä lainausten ja vastausten esikatselujen käännökset.</li>
+                <li>Valitse media järjestelmän kuvavalitsimesta tai tiedostonhallinnasta julkaisua kirjoittaessasi.</li>
+                <li>Korjattu joidenkin RSS-artikkelien kuvien lataus ja rivinvaihdot sekä Misskeyn äänestystulosten näyttö.</li>
             </ul>
         ]]></string>
 </resources>

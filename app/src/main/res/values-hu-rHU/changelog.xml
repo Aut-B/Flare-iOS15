@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>%1$s verzió:</span>
             <ul>
-                <li>A videók megjegyzik a lejátszási sebességet, és már akár 16×-os sebesség is választható.</li>
-                <li>Váltás az eredeti és a lefordított szöveg között a cikkekben, RSS-bejegyzésekben és a galéria részleteinél.</li>
-                <li>A Keresés és a Felfedezés csak a kiválasztott fiók által támogatott szakaszokat mutatja.</li>
-                <li>Javítottunk néhány webes bejelentkezési hibát.</li>
+                <li>Szerkeszd a profilodat, és ossz meg profilokat képként.</li>
+                <li>Az idővonalon láthatod a válaszok előnézetét. A bejegyzéseknél külön lapra kerültek a válaszok, idézetek, újramegosztások és kedvelések.</li>
+                <li>Állítsd be a sorközt, használj automatikus médiaelrendezést, vagy rejtsd el a szöveget galérianézetben.</li>
+                <li>Elérhető az Index-Translate, valamint az idézett bejegyzések és a válaszelőnézetek fordítása.</li>
+                <li>Bejegyzés írásakor a rendszer képválasztójából vagy fájlkezelőjéből is csatolhatsz médiát.</li>
+                <li>Javítottuk egyes RSS-cikkek képbetöltési és sortörési hibáit, illetve a Misskey szavazási eredményeinek megjelenítését.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Üdv újra!</string>
