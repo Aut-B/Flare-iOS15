@@ -9,6 +9,7 @@ import Observation
 struct ProfileScreen: View {
     @Environment(\.timelineAccountID) private var accountID
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.splitColumnPolicy) private var columnPolicy
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -28,7 +29,7 @@ struct ProfileScreen: View {
     @State private var showBlockedProfileContent = false
     @State private var currentLayout = ProfileLayoutPolicy(size: .zero, isRegularWidth: false)
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
-    
+
     var body: some View {
         let isSplit = currentLayout.mode.isSplit
         GeometryReader { proxy in
@@ -36,6 +37,7 @@ struct ProfileScreen: View {
             let layout = ProfileLayoutPolicy(
                 size: proxy.size,
                 isRegularWidth: horizontalSizeClass == .regular,
+                columnPolicy: columnPolicy,
                 division: division,
                 layoutDirection: layoutDirection
             )
@@ -267,7 +269,7 @@ struct ProfileScreen: View {
                         LazyVStack(spacing: 0) {
                             ProfileTabsLoadingPlaceholder()
                             ProfileTimelineUIKitLoadingPlaceholder(
-                                columnCount: TimelineColumnPolicy.adaptive.columnCount(for: paneProxy.size.width)
+                                columnCount: columnPolicy.columnCount(for: paneProxy.size.width)
                             )
                         }
                     }
@@ -362,7 +364,7 @@ struct ProfileScreen: View {
                 tabs: tabs,
                 selectedTab: $tabSelection[indexIn: tabs.map(\.id)],
                 showsProfileAccessories: showsProfileAccessories,
-                timelineColumnCount: TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width),
+                timelineColumnCount: columnPolicy.columnCount(for: proxy.size.width),
                 onFollowClick: { user, followButtonState in
                     handleFollowAction(user: user, followButtonState: followButtonState)
                 },

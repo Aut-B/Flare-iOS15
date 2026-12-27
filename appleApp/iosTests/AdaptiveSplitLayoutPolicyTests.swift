@@ -26,7 +26,22 @@ final class AdaptiveSplitLayoutPolicyTests: XCTestCase {
         }
     }
 
-    func testPostDetailProportionalWidthClampsBetween420And580() {
+    func testUnfoldedPostDetailBalancesNarrowPanesBeforeRestoringPreferredWidth() {
+        let cases: [(width: CGFloat, primary: CGFloat)] = [
+            (648, 320), (660, 326), (669, 330), (720, 356),
+            (768, 380), (800, 396), (820, 412), (828, 420),
+        ]
+        for (width, primary) in cases {
+            let layout = AdaptiveSplitLayoutPolicy(
+                size: CGSize(width: width, height: 951),
+                isUnfoldedSplitEligible: true,
+                primaryWidthStrategy: .postDetailDefault
+            )
+            XCTAssertEqual(layout.mode, .horizontalSplit(primaryWidth: primary, spacing: 8, isFoldDriven: false), "width \(width)")
+        }
+    }
+
+    func testWidePostDetailProportionalWidthClampsBetween420And580() {
         let at840 = AdaptiveSplitLayoutPolicy(
             size: CGSize(width: 840, height: 800),
             isUnfoldedSplitEligible: true,
@@ -51,14 +66,70 @@ final class AdaptiveSplitLayoutPolicyTests: XCTestCase {
             unfoldedSpacing: 8
         )
         XCTAssertEqual(at1400.mode, .horizontalSplit(primaryWidth: 580, spacing: 8, isFoldDriven: false))
+    }
 
-        let tooNarrowForTwoPanes = AdaptiveSplitLayoutPolicy(
-            size: CGSize(width: 660, height: 800),
+    func testUnfoldedPostDetailReservesSpacingBeforeFittingTwoPanes() {
+        let size = CGSize(width: 647, height: 800)
+        let tooNarrow = AdaptiveSplitLayoutPolicy(
+            size: size,
             isUnfoldedSplitEligible: true,
             primaryWidthStrategy: .postDetailDefault,
             unfoldedSpacing: 8
         )
-        XCTAssertEqual(tooNarrowForTwoPanes.mode, .compact)
+        XCTAssertEqual(tooNarrow.mode, .compact)
+        let fitsWithThinnerDivider = AdaptiveSplitLayoutPolicy(
+            size: size,
+            isUnfoldedSplitEligible: true,
+            primaryWidthStrategy: .postDetailDefault,
+            unfoldedSpacing: 1
+        )
+        XCTAssertEqual(fitsWithThinnerDivider.mode, .horizontalSplit(primaryWidth: 323, spacing: 1, isFoldDriven: false))
+    }
+
+    func testNarrowStrategiesReserveBothPaneMinimumsIndependentlyOfFoldLimits() {
+        let tooNarrow = AdaptiveSplitLayoutPolicy(
+            size: CGSize(width: 647, height: 951),
+            isUnfoldedSplitEligible: true,
+            primaryWidthStrategy: .postDetailDefault,
+            minPaneWidth: 0
+        )
+        XCTAssertEqual(tooNarrow.mode, .compact)
+        XCTAssertEqual(AdaptivePrimaryWidthStrategy.fixed(400, narrowFraction: 0.6).width(for: 669), 341)
+        XCTAssertEqual(AdaptivePrimaryWidthStrategy.fixed(300, narrowFraction: 0.4).width(for: 669), 320)
+        XCTAssertEqual(AdaptivePrimaryWidthStrategy.fixed(300).width(for: 669), 300)
+    }
+
+    func testAutomaticSplitRequiresRegularWidthAndNonAccessibilityText() {
+        var environment = EnvironmentValues()
+        environment.dynamicTypeSize = .xxxLarge
+        XCTAssertTrue(environment.splitColumnPolicy.allowsUnfoldedSplit(isRegularWidth: true))
+        XCTAssertFalse(environment.splitColumnPolicy.allowsUnfoldedSplit(isRegularWidth: false))
+
+        environment.dynamicTypeSize = .accessibility1
+        XCTAssertFalse(environment.splitColumnPolicy.allowsUnfoldedSplit(isRegularWidth: true))
+        XCTAssertEqual(environment.splitColumnPolicy.columnCount(for: 1_000), 1)
+    }
+
+    @MainActor
+    func testSystemAccessibilitySizeDisablesSplittingDespiteFlareBaselineOffset() {
+        let systemSize = DynamicTypeSize.accessibility1
+        var environment = EnvironmentValues()
+        environment.systemUsesAccessibilityText = systemSize.isAccessibilitySize
+        environment.dynamicTypeSize = FlareDynamicType.adjusted(systemSize, fontSizeDiff: 0)
+
+        let policy = environment.splitColumnPolicy
+        XCTAssertFalse(policy.allowsUnfoldedSplit(isRegularWidth: true))
+        XCTAssertEqual(ProfileLayoutPolicy(size: CGSize(width: 669, height: 951), columnPolicy: policy).mode, .compact)
+    }
+
+    func testBookFoldTakesPriorityEvenWhenAutomaticPanesWouldNotFit() {
+        let layout = AdaptiveSplitLayoutPolicy(
+            size: CGSize(width: 620, height: 800),
+            division: CGRect(x: 280, y: 0, width: 20, height: 800),
+            isUnfoldedSplitEligible: true,
+            primaryWidthStrategy: .postDetailDefault
+        )
+        XCTAssertEqual(layout.mode, .horizontalSplit(primaryWidth: 280, spacing: 20, isFoldDriven: true))
     }
 
     func testVerticalBookFoldAlignsInLeftToRightAndRightToLeft() {

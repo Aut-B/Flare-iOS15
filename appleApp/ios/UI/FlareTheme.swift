@@ -24,6 +24,7 @@ struct FlareTheme<Content: View>: View {
             .preferredColorScheme(
                 globalAppearance.theme == .system ? nil : (globalAppearance.theme == .dark ? .dark : .light)
             )
+            .environment(\.systemUsesAccessibilityText, systemDynamicTypeSize.isAccessibilitySize)
             .dynamicTypeSize(
                 FlareDynamicType.adjusted(systemDynamicTypeSize, fontSizeDiff: globalAppearance.fontSizeDiff)
             )

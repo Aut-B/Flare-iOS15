@@ -3,9 +3,22 @@ import SwiftUI
 import FlareAppleUI
 #endif
 
+extension EnvironmentValues {
+    // Flare's font adjustment can shift the first accessibility size down to XXXL.
+    @Entry var systemUsesAccessibilityText = false
+
+    var splitColumnPolicy: TimelineColumnPolicy {
+        systemUsesAccessibilityText || dynamicTypeSize.isAccessibilitySize ? .single : .adaptive
+    }
+}
+
 nonisolated enum TimelineColumnPolicy {
     case adaptive
     case single
+
+    func allowsUnfoldedSplit(isRegularWidth: Bool) -> Bool {
+        isRegularWidth && self == .adaptive
+    }
 
     func columnCount(for width: CGFloat) -> Int {
         guard case .adaptive = self, width.isFinite else { return 1 }
@@ -25,26 +38,25 @@ nonisolated struct ProfileLayoutPolicy: Equatable {
     init(
         size: CGSize,
         isRegularWidth: Bool = true,
+        columnPolicy: TimelineColumnPolicy = .adaptive,
         division: CGRect? = nil,
         layoutDirection: LayoutDirection = .leftToRight
     ) {
-        // Classify before fold displacement so resizing a pane cannot switch modes.
-        let multiColumnUnfolded = TimelineColumnPolicy.adaptive.columnCount(for: size.width - 400 - 8) > 1
         let policy = AdaptiveSplitLayoutPolicy(
             size: size,
             division: division,
-            isUnfoldedSplitEligible: isRegularWidth,
+            isUnfoldedSplitEligible: columnPolicy.allowsUnfoldedSplit(isRegularWidth: isRegularWidth),
             primaryWidthStrategy: .profileDefault,
             unfoldedSpacing: 8,
             layoutDirection: layoutDirection,
             skipVerticalFoldForUnfoldedRemainingWidth: { remainingWidth in
-                TimelineColumnPolicy.adaptive.columnCount(for: remainingWidth) > 1
+                columnPolicy.columnCount(for: remainingWidth) > 1
             }
         )
         self.mode = policy.mode
         switch policy.mode {
-        case let .horizontalSplit(primaryWidth, spacing, _):
-            self.usesCard = multiColumnUnfolded
+        case let .horizontalSplit(primaryWidth, spacing, isFoldDriven):
+            self.usesCard = !isFoldDriven && columnPolicy.columnCount(for: size.width - primaryWidth - spacing) > 1
             self.profileWidth = primaryWidth
             self.columnSpacing = spacing
             self.showsInlinePaneTabs = !isRegularWidth
