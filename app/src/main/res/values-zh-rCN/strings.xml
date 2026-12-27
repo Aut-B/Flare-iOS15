@@ -268,7 +268,7 @@
     <string name="search_clear_all">清空</string>
     <string name="search_for_query">搜索“%1$s”</string>
     <string name="search_filter">筛选</string>
-    <string name="quick_menu_add_account">添加账户</string>
+    <string name="quick_menu_add_account">添加账号</string>
     <string name="settings_appearance_generic">通用</string>
     <string name="settings_appearance_show_actions">显示操作按钮</string>
     <string name="settings_appearance_show_actions_description">在每条动态下方显示操作按钮</string>

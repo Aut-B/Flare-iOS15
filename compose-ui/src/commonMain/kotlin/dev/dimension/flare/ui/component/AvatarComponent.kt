@@ -6,6 +6,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -22,30 +23,26 @@ public fun AvatarComponent(
     size: Dp = AvatarComponentDefaults.size,
     contentDescription: String? = null,
 ) {
-    val appearanceSettings = LocalTimelineAppearance.current
     NetworkImage(
         model = data,
         contentDescription = contentDescription,
         modifier =
             Modifier
                 .size(size)
-                .clip(
-                    when (appearanceSettings.avatarShape) {
-                        AvatarShape.CIRCLE -> {
-                            CircleShape
-                        }
-
-                        AvatarShape.SQUARE -> {
-                            RoundedCornerShape(4.dp)
-                        }
-                    },
-                ).then(modifier),
+                .clip(AvatarComponentDefaults.shape)
+                .then(modifier),
     )
 }
 
 public object AvatarComponentDefaults {
     public val size: Dp = 44.dp
     public val compatSize: Dp = 20.dp
+    public val shape: Shape
+        @Composable get() =
+            when (LocalTimelineAppearance.current.avatarShape) {
+                AvatarShape.CIRCLE -> CircleShape
+                AvatarShape.SQUARE -> RoundedCornerShape(4.dp)
+            }
 }
 
 public enum class AvatarScaleRole(

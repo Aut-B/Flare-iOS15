@@ -40,7 +40,12 @@ struct FlareRoot: View {
     @State private var aiAgentEnabledPresenter = KotlinPresenter(presenter: AiAgentEnabledPresenter())
     @State private var inAppNotification = SwiftInAppNotification.shared
     @State var selectedTab: String?
-    @State private var reloginRoute: Route?
+    @State private var loginRoute: Route?
+
+    // iPhone Duo also has a regular width when unfolded; these shortcuts are iPad-only.
+    private var showsSidebarShortcuts: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
     
     var body: some View {
         StateView(state: homeTabsPresenter.state.tabs) { tabs in
@@ -65,8 +70,7 @@ struct FlareRoot: View {
                         }
                         .badge(homeTabRoute(tab) == .notification ? Int(notificationBadgePresenter.state.count) : 0)
                     }
-                    // iPhone Duo also has a regular width when unfolded; these shortcuts are iPad-only.
-                    if UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular {
+                    if showsSidebarShortcuts {
                         if case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) {
                             let items = data.data.cast(SecondaryTabsPresenter.Item.self)
                             ForEach(items, id: \.accountKey) { item in
@@ -108,6 +112,28 @@ struct FlareRoot: View {
                     NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
                 }))
                 .tabViewStyle(.sidebarAdaptable)
+                .tabViewSidebarBottomBar {
+                    if showsSidebarShortcuts {
+                        VStack(spacing: 6) {
+                            Divider()
+                                .padding(.horizontal, 36)
+                            Button {
+                                loginRoute = .serviceSelect
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "plus")
+                                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                        .frame(width: 24)
+                                        .accessibilityHidden(true)
+                                    Text("add_account")
+                                }
+                                .padding(.horizontal, 36)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                        }
+                    }
+                }
                 .modifier(
                     TabBarMinimizeModifier(
                         minimizesOnScroll: globalAppearance.bottomBarBehavior.minimizesBarsOnScroll
@@ -116,19 +142,28 @@ struct FlareRoot: View {
                 .background(Color(.systemGroupedBackground))
             }
             .flareSessionChallengeHost(collectGlobalPrompts: true) { relogin in
-                reloginRoute = .relogin(relogin.accountKey, relogin.platformId)
+                loginRoute = .relogin(relogin.accountKey, relogin.platformId)
             }
-            .sheet(item: $reloginRoute) { route in
+            .sheet(item: $loginRoute) { route in
                 NavigationStack {
                     route.view(
-                        onNavigate: { reloginRoute = $0 },
-                        goBack: { reloginRoute = nil }
+                        onNavigate: { loginRoute = $0 },
+                        goBack: { loginRoute = nil }
                     )
+                    .toolbar {
+                        if case .serviceSelect = route {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel", role: .cancel) {
+                                    loginRoute = nil
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .onAppear {
                 inAppNotification.onRelogin = { toast in
-                    reloginRoute = .relogin(toast.accountKey, toast.platformId)
+                    loginRoute = .relogin(toast.accountKey, toast.platformId)
                 }
             }
         } loadingContent: {

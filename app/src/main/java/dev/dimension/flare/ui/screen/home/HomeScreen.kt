@@ -3,12 +3,15 @@ package dev.dimension.flare.ui.screen.home
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Badge
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -44,6 +47,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -55,6 +59,7 @@ import compose.icons.fontawesomeicons.solid.House
 import compose.icons.fontawesomeicons.solid.MagnifyingGlass
 import compose.icons.fontawesomeicons.solid.Pen
 import compose.icons.fontawesomeicons.solid.PenToSquare
+import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.Robot
 import compose.icons.fontawesomeicons.solid.SquareRss
 import dev.dimension.flare.R
@@ -65,6 +70,7 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.common.OnNewIntent
 import dev.dimension.flare.ui.common.isLoginCallbackDeepLink
 import dev.dimension.flare.ui.component.AvatarComponent
+import dev.dimension.flare.ui.component.AvatarComponentDefaults
 import dev.dimension.flare.ui.component.COMPOSE_FAB_SHARED_KEY
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FullScreenDialogOverlayHost
@@ -72,11 +78,13 @@ import dev.dimension.flare.ui.component.InAppNotificationComponent
 import dev.dimension.flare.ui.component.LocalDisplayCornerRadii
 import dev.dimension.flare.ui.component.LocalFullScreenDialogOverlayHost
 import dev.dimension.flare.ui.component.NavigationSuiteScaffold2
+import dev.dimension.flare.ui.component.NavigationSuiteScope2
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.component.TopLevelBackStack
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.rememberDisplayCornerRadii
+import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.map
@@ -100,6 +108,7 @@ import dev.dimension.flare.ui.screen.serviceselect.LocalAndroidChallengeReloginH
 import dev.dimension.flare.ui.screen.splash.SplashScreen
 import kotlinx.coroutines.launch
 import moe.tlaster.precompose.molecule.producePresenter
+import java.text.BreakIterator
 
 @OptIn(
     ExperimentalMaterial3AdaptiveNavigationSuiteApi::class,
@@ -418,7 +427,7 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                                     expandableItem(
                                         icon = {
                                             item.user.onSuccess {
-                                                AvatarComponent(it.avatar)
+                                                DrawerAccountAvatar(it)
                                             }
                                         },
                                         label = {
@@ -476,6 +485,7 @@ internal fun HomeScreen(afterInit: () -> Unit) {
                                     )
                                 }
                             }
+                            addAccountItem { state.navigate(Route.ServiceSelect.Selection) }
                         },
                         footerItems = {
                             if (layoutType == NavigationSuiteType.NavigationBar) {
@@ -586,6 +596,75 @@ internal fun HomeScreen(afterInit: () -> Unit) {
         }.onLoading {
             SplashScreen()
         }
+}
+
+@OptIn(ExperimentalMaterial3AdaptiveNavigationSuiteApi::class)
+internal fun NavigationSuiteScope2.addAccountItem(onClick: () -> Unit) {
+    item(
+        selected = false,
+        onClick = onClick,
+        inExpandableGroup = true,
+        modifier = Modifier.fillMaxWidth(),
+        icon = {
+            val color = MaterialTheme.colorScheme.primary
+            Box(
+                modifier =
+                    Modifier
+                        .size(AvatarComponentDefaults.size)
+                        .padding(5.dp)
+                        .background(color.copy(alpha = 0.12f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.Plus,
+                    contentDescription = null,
+                    height = 16.dp,
+                    tint = color,
+                )
+            }
+        },
+        label = {
+            Text(
+                text = stringResource(R.string.quick_menu_add_account),
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+    )
+}
+
+@Composable
+private fun DrawerAccountAvatar(user: UiProfile) {
+    if (user.avatar != null) {
+        AvatarComponent(user.avatar)
+        return
+    }
+    val initial =
+        remember(user.name.innerText, user.handle) {
+            val name =
+                user.name.innerText
+                    .trim()
+                    .ifEmpty { user.handle.normalizedRaw }
+                    .ifEmpty { "?" }
+            val characters = BreakIterator.getCharacterInstance()
+            characters.setText(name)
+            name.substring(0, characters.next()).uppercase()
+        }
+    Box(
+        modifier =
+            Modifier
+                .size(AvatarComponentDefaults.size)
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f), AvatarComponentDefaults.shape)
+                .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = initial,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+        )
+    }
 }
 
 private fun getDirection(data: SecondaryTabsPresenter.Tab): Route? =

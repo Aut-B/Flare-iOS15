@@ -682,36 +682,17 @@ private fun NavigationSuiteItemProvider.segmentedGroupPosition(
     itemIndex: Int,
     isExpanded: (Int) -> Boolean,
 ): SegmentedGroupPosition {
-    val item = itemList[itemIndex]
-    val isExpandable = item is NavigationSuiteItem.ExpandableItem
+    val expandableGroup = itemList[itemIndex].inExpandableGroup
 
+    fun belongsToGroup(index: Int) = itemList[index].inExpandableGroup == expandableGroup && !isExpanded(index)
+
+    if (isExpanded(itemIndex)) return SegmentedGroupPosition(0, 1)
     var groupStart = itemIndex
-    while (groupStart > 0) {
-        if (isExpandable && isExpanded(groupStart)) {
-            break
-        }
-        val previousIsExpandable = itemList[groupStart - 1] is NavigationSuiteItem.ExpandableItem
-        if (previousIsExpandable != isExpandable) {
-            break
-        }
-        if (isExpandable && isExpanded(groupStart - 1)) {
-            break
-        }
+    var groupEnd = itemIndex
+    while (groupStart > 0 && belongsToGroup(groupStart - 1)) {
         groupStart--
     }
-
-    var groupEnd = itemIndex
-    while (groupEnd < itemList.size - 1) {
-        val nextIsExpandable = itemList[groupEnd + 1] is NavigationSuiteItem.ExpandableItem
-        if (nextIsExpandable != isExpandable) {
-            break
-        }
-        if (isExpandable && isExpanded(groupEnd + 1)) {
-            break
-        }
-        if (isExpandable && isExpanded(groupEnd)) {
-            break
-        }
+    while (groupEnd < itemList.size - 1 && belongsToGroup(groupEnd + 1)) {
         groupEnd++
     }
 
@@ -729,58 +710,33 @@ private fun NavigationSuiteItemGroup(
 ) {
     val expandedStates = remember { mutableStateMapOf<Int, Boolean>() }
     DisposableEffect(provider.itemsCount) {
-        expandedStates.keys.removeAll { it >= provider.itemsCount }
+        expandedStates.keys.removeAll { index ->
+            index >= provider.itemsCount || provider.itemList[index] !is NavigationSuiteItem.ExpandableItem
+        }
         onDispose {}
     }
-    if (layoutType == NavigationSuiteType.NavigationBar) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        ) {
-            provider.itemList.forEachIndexed { index, item ->
-                val groupPosition =
-                    provider.segmentedGroupPosition(index) { expandedIndex ->
-                        expandedStates[expandedIndex] == true
-                    }
+
+    fun isExpanded(index: Int) = provider.itemList[index] is NavigationSuiteItem.ExpandableItem && expandedStates[index] == true
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+    ) {
+        provider.itemList.forEachIndexed { index, item ->
+            if (layoutType != NavigationSuiteType.NavigationBar && item is NavigationSuiteItem.DefaultItem && !item.inExpandableGroup) {
+                NavigationSuiteAdaptiveDefaultItem(
+                    item = item,
+                    actualLayoutType = actualLayoutType,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            } else {
+                val groupPosition = provider.segmentedGroupPosition(index, ::isExpanded)
                 NavigationSuiteSegmentedItem(
                     item = item,
                     index = groupPosition.index,
                     itemsCount = groupPosition.size,
-                    expanded = expandedStates[index] == true,
+                    expanded = isExpanded(index),
                     onExpandedChange = { expandedStates[index] = it },
                 )
-            }
-        }
-    } else {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-        ) {
-            provider.itemList.forEachIndexed { index, item ->
-                when (item) {
-                    is NavigationSuiteItem.DefaultItem -> {
-                        NavigationSuiteAdaptiveDefaultItem(
-                            item = item,
-                            actualLayoutType = actualLayoutType,
-                            modifier =
-                                Modifier.padding(
-                                    vertical = 4.dp,
-                                ),
-                        )
-                    }
-
-                    is NavigationSuiteItem.ExpandableItem -> {
-                        val groupPosition =
-                            provider.segmentedGroupPosition(index) { expandedIndex ->
-                                expandedStates[expandedIndex] == true
-                            }
-                        NavigationSuiteSegmentedItem(
-                            item = item,
-                            index = groupPosition.index,
-                            itemsCount = groupPosition.size,
-                            expanded = expandedStates[index] == true,
-                            onExpandedChange = { expandedStates[index] = it },
-                        )
-                    }
-                }
             }
         }
     }
@@ -883,6 +839,7 @@ private fun ColumnScope.NavigationSuiteSegmentedExpandableItem(
     )
     AnimatedVisibility(expanded) {
         Column(
+            modifier = Modifier.padding(bottom = 6.dp),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
             item.children.forEachIndexed { subIndex, subItem ->
@@ -895,7 +852,7 @@ private fun ColumnScope.NavigationSuiteSegmentedExpandableItem(
                     itemsCount = item.children.size,
                     contentPadding =
                         ListItemDefaults.ContentPadding
-                            .plus(PaddingValues(start = 16.dp)),
+                            .plus(PaddingValues(start = 40.dp)),
                 )
             }
         }
@@ -922,6 +879,8 @@ private fun NavigationSuiteAdaptiveDefaultItem(
 }
 
 private sealed interface NavigationSuiteItem {
+    val inExpandableGroup: Boolean
+
     data class DefaultItem(
         val selected: Boolean,
         val onClick: () -> Unit,
@@ -933,6 +892,7 @@ private sealed interface NavigationSuiteItem {
         val badge: (@Composable () -> Unit)?,
         val colors: NavigationSuiteItemColors?,
         val interactionSource: MutableInteractionSource?,
+        override val inExpandableGroup: Boolean,
         val onLongClick: (() -> Unit)? = null,
     ) : NavigationSuiteItem
 
@@ -944,7 +904,9 @@ private sealed interface NavigationSuiteItem {
         val alwaysShowLabel: Boolean,
         val colors: NavigationSuiteItemColors?,
         val children: MutableObjectList<NavigationSuiteItem>,
-    ) : NavigationSuiteItem
+    ) : NavigationSuiteItem {
+        override val inExpandableGroup: Boolean = true
+    }
 }
 
 /** The scope associated with the [NavigationSuiteScope]. */
@@ -969,6 +931,7 @@ interface NavigationSuiteScope2 {
      * @param alwaysShowLabel whether to always show the label for this item. If `false`, the label will
      * only be shown when this item is selected. Note: for [NavigationDrawerItem] this is always `true`
      * @param badge optional badge to show on this item
+     * @param inExpandableGroup render this action alongside the expandable rows, including on wide rails.
      * @param colors [NavigationSuiteItemColors] that will be used to resolve the colors used for this
      * item in different states.
      * @param interactionSource an optional hoisted [MutableInteractionSource] for observing and
@@ -987,6 +950,7 @@ interface NavigationSuiteScope2 {
         badge: (@Composable () -> Unit)? = null,
         colors: NavigationSuiteItemColors? = null,
         interactionSource: MutableInteractionSource? = null,
+        inExpandableGroup: Boolean = false,
         onLongClick: (() -> Unit)? = null,
     )
 
@@ -1016,6 +980,7 @@ private class NavigationSuiteScopeImpl :
         badge: (@Composable () -> Unit)?,
         colors: NavigationSuiteItemColors?,
         interactionSource: MutableInteractionSource?,
+        inExpandableGroup: Boolean,
         onLongClick: (() -> Unit)?,
     ) {
         itemList.add(
@@ -1030,6 +995,7 @@ private class NavigationSuiteScopeImpl :
                 badge = badge,
                 colors = colors,
                 interactionSource = interactionSource,
+                inExpandableGroup = inExpandableGroup,
                 onLongClick = onLongClick,
             ),
         )
