@@ -519,6 +519,8 @@ struct MangaReaderContentView: View {
                 .preferredColorScheme(.dark)
             }
         }
+        // A pushed reader shares the app's presentation, which may prefer light mode.
+        .environment(\.colorScheme, .dark)
         .persistentSystemOverlays(hudVisible ? .automatic : .hidden)
         .imageTranslationErrorAlert(
             state: state.imageTranslation,
