@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.network.bluesky
 
+import app.bsky.actor.GetPreferencesResponse
 import com.atproto.server.GetServiceAuthQueryParams
 import dev.dimension.flare.common.UploadMedia
 import dev.dimension.flare.data.model.ProxyRef
@@ -12,7 +13,10 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpClientPlugin
 import io.ktor.client.plugins.api.createClientPlugin
 import io.ktor.client.request.HttpRequestPipeline
+import io.ktor.client.request.get
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.isSuccess
 import io.ktor.util.AttributeKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -20,9 +24,11 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import sh.christian.ozone.BlueskyApi
+import sh.christian.ozone.BlueskyJson
 import sh.christian.ozone.XrpcBlueskyApi
 import sh.christian.ozone.api.Nsid
 import sh.christian.ozone.api.model.Blob
+import sh.christian.ozone.api.response.AtpErrorDescription
 import sh.christian.ozone.oauth.OAuthApi
 import sh.christian.ozone.oauth.OAuthCodeChallengeMethod
 import kotlin.io.encoding.Base64
@@ -55,46 +61,48 @@ internal data class BlueskyService private constructor(
     private val accountKey: MicroBlogKey? = null,
     private val authTokenFlow: Flow<BlueskyCredential>? = null,
     private val onCredentialRefreshed: suspend (BlueskyCredential) -> Unit = {},
+    private val geolocationResolver: BlueskyGeolocationResolver = blueskyGeolocationResolver,
 ) : BlueskyApi by XrpcBlueskyApi(
-        ktorClient(ProxyRef.forAccount(accountKey)) {
-            install(AtprotoProxyPlugin)
-            install(BlueskyAuthPlugin) {
-                this.baseUrlFlow = baseUrlFlow
-                this.accountKey = accountKey
-                this.authTokenFlow = authTokenFlow
-                this.onAuthTokensChanged = onCredentialRefreshed
-                this.oauthApi =
-                    OAuthApi(
-                        httpClient =
-                            ktorClient(ProxyRef.forAccount(accountKey)) {
-                                install(BaseUrlPlugin) {
-                                    this.baseUrlFlow = authTokenFlow?.map { it.baseUrl } ?: baseUrlFlow
-                                }
-                            },
-                        challengeSelector = { OAuthCodeChallengeMethodS256 },
-                    )
-            }
-
-            expectSuccess = false
-        },
+        createBlueskyHttpClient(
+            baseUrlFlow = baseUrlFlow,
+            accountKey = accountKey,
+            authTokenFlow = authTokenFlow,
+            onCredentialRefreshed = onCredentialRefreshed,
+            geolocationResolver = geolocationResolver,
+        ),
     ) {
     constructor(
         accountKey: MicroBlogKey,
         credentialFlow: Flow<BlueskyCredential>,
         onCredentialRefreshed: suspend (BlueskyCredential) -> Unit,
     ) : this(
+        accountKey = accountKey,
+        credentialFlow = credentialFlow,
+        geolocationResolver = blueskyGeolocationResolver,
+        onCredentialRefreshed = onCredentialRefreshed,
+    )
+
+    constructor(
+        accountKey: MicroBlogKey,
+        credentialFlow: Flow<BlueskyCredential>,
+        geolocationResolver: BlueskyGeolocationResolver,
+        onCredentialRefreshed: suspend (BlueskyCredential) -> Unit,
+    ) : this(
         baseUrlFlow = credentialFlow.map { it.baseUrl },
         accountKey = accountKey,
         authTokenFlow = credentialFlow,
         onCredentialRefreshed = onCredentialRefreshed,
+        geolocationResolver = geolocationResolver,
     )
 
     constructor(
         baseUrl: String,
         accountKey: MicroBlogKey? = null,
+        geolocationResolver: BlueskyGeolocationResolver = blueskyGeolocationResolver,
     ) : this(
         accountKey = accountKey,
         baseUrlFlow = flowOf(baseUrl),
+        geolocationResolver = geolocationResolver,
     )
 
     private val videoUploader by lazy { BlueskyVideoUploader(client = ktorClient(ProxyRef.forAccount(accountKey))) }
@@ -115,6 +123,75 @@ internal data class BlueskyService private constructor(
     }
 
     fun newBaseUrlService(baseUrl: String): BlueskyService = copy(baseUrlFlow = flowOf(baseUrl))
+}
+
+private const val MAX_PREFERENCES_RESPONSE_BYTES = 1024L * 1024L
+
+private fun createBlueskyHttpClient(
+    baseUrlFlow: Flow<String>,
+    accountKey: MicroBlogKey?,
+    authTokenFlow: Flow<BlueskyCredential>?,
+    onCredentialRefreshed: suspend (BlueskyCredential) -> Unit,
+    geolocationResolver: BlueskyGeolocationResolver,
+): HttpClient {
+    val proxy = ProxyRef.forAccount(accountKey)
+    val interestsCache = if (authTokenFlow != null) BlueskyUserInterestsCache() else null
+    return ktorClient(proxy) {
+        followRedirects = false
+        install(AtprotoProxyPlugin)
+        install(BlueskyFeedHeadersPlugin) {
+            resolveGeolocation = {
+                if (supportsBlueskyGeolocation) geolocationResolver.resolve(proxy) else null
+            }
+            resolveTopics =
+                interestsCache?.let { cache ->
+                    { scopeClient ->
+                        cache.resolve {
+                            val response =
+                                scopeClient.get("/xrpc/app.bsky.actor.getPreferences") {
+                                    attributes.put(skipBlueskyAuthRefresh, true)
+                                }
+                            if (!response.status.isSuccess()) {
+                                val errorBody = response.readLimitedText(MAX_PREFERENCES_RESPONSE_BYTES)
+                                val error =
+                                    errorBody?.let {
+                                        runCatching { BlueskyJson.decodeFromString<AtpErrorDescription>(it) }.getOrNull()?.error
+                                    }
+                                val authExpired =
+                                    response.status == HttpStatusCode.Unauthorized ||
+                                        error == "ExpiredToken" ||
+                                        error == "InvalidToken" ||
+                                        error == "invalid_token"
+                                return@resolve if (authExpired) BlueskyTopicsResult.Retryable else BlueskyTopicsResult.Failure
+                            }
+                            val body =
+                                response.readLimitedText(MAX_PREFERENCES_RESPONSE_BYTES)
+                                    ?: return@resolve BlueskyTopicsResult.Failure
+                            val decoded = BlueskyJson.decodeFromString<GetPreferencesResponse>(body)
+                            BlueskyTopicsResult.Success(extractBlueskyUserInterests(decoded.preferences))
+                        }
+                    }
+                }
+        }
+        install(BlueskyAuthPlugin) {
+            this.baseUrlFlow = baseUrlFlow
+            this.accountKey = accountKey
+            this.authTokenFlow = authTokenFlow
+            this.onAuthTokensChanged = onCredentialRefreshed
+            this.oauthApi =
+                OAuthApi(
+                    httpClient =
+                        ktorClient(proxy) {
+                            install(BaseUrlPlugin) {
+                                this.baseUrlFlow = authTokenFlow?.map { it.baseUrl } ?: baseUrlFlow
+                            }
+                        },
+                    challengeSelector = { OAuthCodeChallengeMethodS256 },
+                )
+        }
+
+        expectSuccess = false
+    }
 }
 
 internal class AtprotoProxyPlugin {

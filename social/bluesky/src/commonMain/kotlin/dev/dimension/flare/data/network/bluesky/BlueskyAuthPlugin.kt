@@ -107,6 +107,7 @@ internal class BlueskyAuthPlugin(
                 var result: HttpClientCall = execute(context)
                 val isRefresh =
                     context.url.toString().endsWith("/xrpc/com.atproto.server.refreshSession")
+                val skipAuthRefresh = context.attributes.getOrNull(skipBlueskyAuthRefresh) == true
                 var currentCredential: BlueskyCredential = credential
                 var hasRefreshedTokens = false
                 var retryCount = 0
@@ -129,7 +130,8 @@ internal class BlueskyAuthPlugin(
                                 nonceCredential
                             }
 
-                            !hasRefreshedTokens &&
+                            !skipAuthRefresh &&
+                                !hasRefreshedTokens &&
                                 (
                                     result.response.status == HttpStatusCode.Unauthorized ||
                                         error == "ExpiredToken" || error == "InvalidToken" || error == "invalid_token"
