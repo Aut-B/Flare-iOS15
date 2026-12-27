@@ -30,9 +30,12 @@ struct StatusDetailScreen: View {
             isCurrentError: isCurrentError(state.current)
         )
         let contentKey = state.selectedTabId.map { AnyHashable([$0, state.selectedFilterId ?? ""]) }
+        let columnPolicy = environment.splitColumnPolicy
 
         AdaptiveSplitContainer(
-            isUnfoldedSplitEligible: { _ in horizontalSizeClass == .regular },
+            isUnfoldedSplitEligible: { _ in
+                columnPolicy.allowsUnfoldedSplit(isRegularWidth: horizontalSizeClass == .regular)
+            },
             primaryWidthStrategy: .postDetailDefault,
             unfoldedSpacing: 8,
             separator: { mode in
@@ -72,7 +75,7 @@ struct StatusDetailScreen: View {
                     return false
                 }()
                 GeometryReader { paneProxy in
-                    let columnCount = compact ? 1 : TimelineColumnPolicy.adaptive.columnCount(for: paneProxy.size.width)
+                    let columnCount = compact ? 1 : columnPolicy.columnCount(for: paneProxy.size.width)
                     let hidesList = compact ? panePolicy.hidesCompactList : panePolicy.hidesSplitSecondaryList
                     UITimelineCollectionView(
                         data: hidesList ? nil : state.listState,

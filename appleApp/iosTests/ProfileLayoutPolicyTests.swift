@@ -11,6 +11,19 @@ final class ProfileLayoutPolicyTests: XCTestCase {
         XCTAssertTrue(ProfileLayoutPolicy(width: 1_088).usesCard)
     }
 
+    func testUnfoldedProfileKeepsRoomForTheTimelineOnNarrowScreens() {
+        XCTAssertEqual(ProfileLayoutPolicy(width: 647).mode, .compact)
+        let cases: [(width: CGFloat, profile: CGFloat, timeline: CGFloat)] = [
+            (648, 320, 320), (669, 320, 341), (720, 320, 392), (728, 324, 396),
+            (768, 360, 400), (800, 392, 400), (840, 400, 432),
+        ]
+        for (width, profile, timeline) in cases {
+            let layout = ProfileLayoutPolicy(width: width)
+            XCTAssertEqual(layout.mode, .horizontalSplit(primaryWidth: profile, spacing: 8, isFoldDriven: false), "width \(width)")
+            XCTAssertEqual(width - layout.profileWidth - layout.columnSpacing, timeline, "width \(width)")
+        }
+    }
+
     func testUnfoldedLayoutPreservesTheTimelineFrame() {
         let layout = ProfileLayoutPolicy(width: 1_000)
 
@@ -19,6 +32,19 @@ final class ProfileLayoutPolicyTests: XCTestCase {
         XCTAssertEqual(layout.columnSpacing, 8)
         XCTAssertEqual(layout.mode, .horizontalSplit(primaryWidth: 400, spacing: 8, isFoldDriven: false))
         XCTAssertEqual(1_000 - layout.profileWidth - layout.columnSpacing, 592)
+    }
+
+    func testAccessibilityTextUsesOneColumnUnlessTheScreenIsFolded() {
+        let size = CGSize(width: 669, height: 951)
+        let flat = ProfileLayoutPolicy(size: size, columnPolicy: .single)
+        XCTAssertEqual(flat.mode, .compact)
+
+        let folded = ProfileLayoutPolicy(
+            size: size,
+            columnPolicy: .single,
+            division: CGRect(x: 0, y: 455.5, width: 669, height: 40)
+        )
+        XCTAssertEqual(folded.mode, .verticalSplit(primaryHeight: 455.5, spacing: 40))
     }
 
     func testBookFoldUsesBothEdgesOfTheReservedRegion() {
