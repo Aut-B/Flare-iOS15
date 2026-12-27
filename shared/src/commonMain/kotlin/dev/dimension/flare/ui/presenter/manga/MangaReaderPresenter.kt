@@ -155,6 +155,9 @@ private const val CHUNK_PLACEHOLDER_PREFIX: String = "__chunk_placeholder_"
 private const val CURSOR_APPEND_PREFETCH_THRESHOLD: Int = 10
 private const val MIN_CHUNK_SIZE_HINT: Int = 20
 private const val MAX_CHUNK_SIZE_HINT: Int = 200
+private const val PAGE_RESOLVE_BEHIND: Int = 2
+private const val PAGE_RESOLVE_AHEAD: Int = 6
+private val PAGE_RESOLVE_PRIORITY_OFFSETS = intArrayOf(0, 1, 2, -1, 3, 4, 5, 6, -2)
 private const val WINDOW_SYNC_BURST_DEBOUNCE_MILLIS: Long = 120L
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -2102,8 +2105,8 @@ private class ChapterPagesSession(
         val total = effectiveTotalPageCount
         if (!job.isActive || total <= 0) return
         val clampedCurrent = currentPageIndex.coerceIn(0, total - 1)
-        val start = (clampedCurrent - 1).coerceAtLeast(0)
-        val end = (clampedCurrent + 3).coerceAtMost(total - 1)
+        val start = (clampedCurrent - PAGE_RESOLVE_BEHIND).coerceAtLeast(0)
+        val end = (clampedCurrent + PAGE_RESOLVE_AHEAD).coerceAtMost(total - 1)
         val windowIds = HashSet<String>(end - start + 1)
         for (i in start..end) {
             loadedPagesByIndex[i]?.id?.let(windowIds::add)
@@ -2123,8 +2126,7 @@ private class ChapterPagesSession(
                 }
             }
 
-            val priorityOffsets = intArrayOf(0, 1, -1, 2, 3)
-            for (offset in priorityOffsets) {
+            for (offset in PAGE_RESOLVE_PRIORITY_OFFSETS) {
                 val idx = clampedCurrent + offset
                 if (idx !in start..end) continue
                 val deferred = loadedPagesByIndex[idx] as? UiMangaPage.Deferred ?: continue

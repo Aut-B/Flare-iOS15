@@ -13,8 +13,8 @@ import AppKit
 
 private let mangaWideViewportBreakpoint: CGFloat = 720
 private let mangaMaxConstrainedWebtoonWidth: CGFloat = 800
-private let mangaLeftTapZoneFraction: CGFloat = 0.30
-private let mangaRightTapZoneFraction: CGFloat = 0.70
+private nonisolated let mangaLeftTapZoneFraction: CGFloat = 0.30
+private nonisolated let mangaRightTapZoneFraction: CGFloat = 0.70
 private let mangaMaxReaderZoom: CGFloat = 4.0
 private let mangaDoubleTapZoom: CGFloat = 2.5
 private let mangaZoomEpsilon: CGFloat = 1.005
@@ -38,6 +38,47 @@ public struct MangaReaderPageFramesPreferenceKey: PreferenceKey {
 
     public static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+public struct MangaReaderInteractiveFramesPreferenceKey: PreferenceKey {
+    public static var defaultValue: [String: CGRect] { [:] }
+
+    public static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, latest in latest })
+    }
+}
+
+public nonisolated enum IOSMangaZoneTapPolicy {
+    public static let interactiveFrameMargin: CGFloat = 6
+
+    public static func shouldDoubleTapReceive(
+        pointX: CGFloat,
+        containerWidth: CGFloat,
+        isZoomed: Bool
+    ) -> Bool {
+        if isZoomed {
+            return true
+        }
+        let effectiveWidth = max(containerWidth, 1)
+        let fraction = pointX / effectiveWidth
+        return fraction >= mangaLeftTapZoneFraction && fraction <= mangaRightTapZoneFraction
+    }
+
+    public static func shouldTapRecognizerYield(
+        pointInCanvas: CGPoint,
+        interactiveFrames: [String: CGRect],
+        hitsUIControl: Bool
+    ) -> Bool {
+        if hitsUIControl {
+            return true
+        }
+        for rect in interactiveFrames.values where !rect.isNull && !rect.isEmpty {
+            if rect.insetBy(dx: -interactiveFrameMargin, dy: -interactiveFrameMargin).contains(pointInCanvas) {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -124,9 +165,17 @@ public final class MangaReaderInteractionController {
     @ObservationIgnored fileprivate var canvasID: UUID?
     @ObservationIgnored fileprivate weak var activeInteractionTracker: PagerScrollInteractionTracker?
     @ObservationIgnored fileprivate weak var activeWebtoonController: WebtoonScrollController?
+    @ObservationIgnored public fileprivate(set) var interactiveFrames: [String: CGRect] = [:]
     @ObservationIgnored var pageRetryHandlers: [String: (token: UUID, action: @MainActor () -> Void)] = [:]
+    #if os(iOS)
+    @ObservationIgnored weak var canvasCoordinateView: UIView?
+    #endif
 
     public init() {}
+
+    var isZoomed: Bool {
+        zoomResetHandler != nil || activeZoomScale > mangaZoomEpsilon
+    }
 
     @discardableResult
     func triggerPageRetryForTesting(pageId: String) -> Bool {
@@ -374,7 +423,17 @@ public final class MangaReaderInteractionController {
 }
 
 public struct MangaReaderCanvas: View {
+    private struct PrefetchTrigger: Equatable {
+        let currentPageIndex: Int32
+        let activeChapterId: String
+        let pageCount: Int
+        let readySignature: Int
+        let revision: UInt64
+        let displayScale: CGFloat
+    }
+
     @Environment(\.openURL) private var openURL
+    @Environment(\.displayScale) private var displayScale
     public let state: any MangaReaderPresenterState
     public let hudVisible: Bool
     public let onToggleHud: () -> Void
@@ -384,6 +443,7 @@ public struct MangaReaderCanvas: View {
     public let onDismissOverlay: (() -> Bool)?
     public let pageContextMenu: ((ReaderPageState, PageMediaStatusReady) -> AnyView)?
     @State private var fallbackController = MangaReaderInteractionController()
+    @State private var prefetcher = MangaReaderPrefetcher()
     @State private var canvasID = UUID()
     private let externalController: MangaReaderInteractionController?
 
@@ -475,6 +535,14 @@ public struct MangaReaderCanvas: View {
                                 state.retryChapter()
                             }
                         }
+                        .background {
+                            GeometryReader { errorProxy in
+                                Color.clear.preference(
+                                    key: MangaReaderInteractiveFramesPreferenceKey.self,
+                                    value: ["chapter_error": errorProxy.frame(in: .named("manga_reader_canvas"))]
+                                )
+                            }
+                        }
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .preferredColorScheme(.dark)
                         .onAppear {
@@ -524,7 +592,16 @@ public struct MangaReaderCanvas: View {
             .frame(width: viewportSize.width, height: viewportSize.height)
             .clipped()
             .coordinateSpace(name: "manga_reader_canvas")
+            .onPreferenceChange(MangaReaderInteractiveFramesPreferenceKey.self) { frames in
+                controller.interactiveFrames = frames
+            }
             .background {
+                #if os(iOS)
+                MangaCanvasCoordinateAnchor(controller: controller)
+                    .frame(width: viewportSize.width, height: viewportSize.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                #endif
                 MangaReaderHardwareKeyboardBridge(
                     controller: controller,
                     isOverlayPresented: isOverlayPresented
@@ -537,6 +614,10 @@ public struct MangaReaderCanvas: View {
                 if viewportSize.width > 0 {
                     state.setWideViewport(isWide: isWide)
                 }
+                updatePrefetcher()
+            }
+            .onChange(of: prefetchTrigger) { _, _ in
+                updatePrefetcher()
             }
             .onChange(of: viewportSize) { _, newSize in
                 controller.updateViewportSize(newSize)
@@ -546,6 +627,7 @@ public struct MangaReaderCanvas: View {
             }
         }
         .onDisappear {
+            prefetcher.cancelAll()
             guard controller.canvasID == canvasID else { return }
             controller.canvasID = nil
             controller.stateProvider = nil
@@ -554,10 +636,53 @@ public struct MangaReaderCanvas: View {
             controller.onBackHandler = nil
             controller.isOverlayPresentedProvider = nil
             controller.onDismissOverlayHandler = nil
+            controller.interactiveFrames = [:]
+            #if os(iOS)
+            controller.canvasCoordinateView = nil
+            #endif
             controller.isBound = false
         }
-        .mangaPrefetchMedia(state: state)
         .accessibilityIdentifier("manga_reader_canvas")
+    }
+
+    private var prefetchTrigger: PrefetchTrigger {
+        var hasher = Hasher()
+        let pages = state.pages
+        var readyCount = 0
+        for page in pages where page.status is PageMediaStatusReady {
+            readyCount += 1
+        }
+        hasher.combine(readyCount)
+        let current = Int(state.currentPageIndex)
+        let lower = max(0, current - 2)
+        let upper = min(pages.count - 1, current + 6)
+        if lower <= upper {
+            for index in lower...upper where pages.indices.contains(index) {
+                if let ready = pages[index].status as? PageMediaStatusReady {
+                    hasher.combine(index)
+                    hasher.combine(ready.displayed.cacheKey)
+                }
+            }
+        }
+        for media in state.prefetchMedia {
+            hasher.combine(media.cacheKey)
+        }
+        return PrefetchTrigger(
+            currentPageIndex: state.currentPageIndex,
+            activeChapterId: state.activeChapterId,
+            pageCount: pages.count,
+            readySignature: hasher.finalize(),
+            revision: ProxyMediaImages.shared.revision,
+            displayScale: displayScale
+        )
+    }
+
+    private func updatePrefetcher() {
+        prefetcher.update(
+            targets: MangaReaderPrefetcher.targetMedia(state: state),
+            displayScale: displayScale,
+            revision: ProxyMediaImages.shared.revision
+        )
     }
 
     private func bindController(_ controller: MangaReaderInteractionController) {
@@ -581,24 +706,6 @@ public struct MangaReaderCanvas: View {
             openURL(url)
         } else if let direct = URL(string: rawURL) {
             openURL(direct)
-        }
-    }
-}
-
-private extension View {
-    func mangaPrefetchMedia(state: any MangaReaderPresenterState) -> some View {
-        let urlsKey = state.prefetchMedia.map { "\($0.cacheKey)|\(String(describing: $0.proxy))" }.joined(separator: "\n")
-        let taskKey = "\(urlsKey)|\(ProxyMediaImages.shared.revision)"
-        return task(id: taskKey) {
-            let items = state.prefetchMedia
-            guard !items.isEmpty else { return }
-            await withTaskGroup(of: Void.self) { group in
-                for media in items {
-                    group.addTask {
-                        _ = try? await ProxyMediaImages.shared.retrieve(media, options: [.cacheOriginalImage])
-                    }
-                }
-            }
         }
     }
 }
@@ -798,7 +905,16 @@ private struct MangaPagedCanvas: View {
                 let _ = installStepHandlers(scrollProxy: nil)
                 Color.clear
                     .contentShape(Rectangle())
+                    #if os(iOS)
+                    .gesture(
+                        SpatialTapGesture(count: 1)
+                            .onEnded { value in
+                                controller.handleTap(at: value.location, in: viewportSize)
+                            }
+                    )
+                    #else
                     .mangaZoneTap(in: viewportSize, controller: controller, onDoubleTap: nil)
+                    #endif
                     .onAppear {
                         controller.clearPagerStatus()
                         controller.zoomResetHandler = nil
@@ -859,6 +975,11 @@ private struct MangaPagedCanvas: View {
                                         #endif
                                     }
                             }
+                            #if os(iOS)
+                            IOSMangaZoneTapBridge(controller: controller)
+                                .frame(width: 0, height: 0)
+                                .accessibilityHidden(true)
+                            #endif
                         }
                     }
                     .trackPagerScrollPhase(tracker: interactionTracker)
@@ -1199,7 +1320,7 @@ private struct MangaPagedCanvas: View {
                     recordPendingSlotCommit(0)
                 }
                 state.goToSlot(slotIndex: 0)
-                scrollProgrammatically(to: startBoundaryOffset, animated: true, scrollProxy: scrollProxy)
+                scrollProgrammatically(to: startBoundaryOffset, animated: false, scrollProxy: scrollProxy)
             } else if nextBoundaryPage >= 0, current == nextBoundaryPage {
                 if let nextUnlocked = state.nextBoundary as? ChapterBoundaryUnlocked {
                     clearPendingSlotCommit()
@@ -1214,12 +1335,12 @@ private struct MangaPagedCanvas: View {
                     let nextSlot = slotIdx + 1
                     recordPendingSlotCommit(nextSlot)
                     state.stepForward()
-                    scrollProgrammatically(to: startBoundaryOffset + nextSlot, animated: true, scrollProxy: scrollProxy)
+                    scrollProgrammatically(to: startBoundaryOffset + nextSlot, animated: false, scrollProxy: scrollProxy)
                 } else if state.nextBoundary is ChapterBoundaryUnlocked {
                     clearPendingSlotCommit()
                     state.stepForward()
                 } else if nextBoundaryPage >= 0 {
-                    scrollProgrammatically(to: nextBoundaryPage, animated: true, scrollProxy: scrollProxy)
+                    scrollProgrammatically(to: nextBoundaryPage, animated: false, scrollProxy: scrollProxy)
                 }
             }
         }
@@ -1235,7 +1356,7 @@ private struct MangaPagedCanvas: View {
                     recordPendingSlotCommit(lastIdx)
                 }
                 state.goToSlot(slotIndex: Int32(lastIdx))
-                scrollProgrammatically(to: startBoundaryOffset + lastIdx, animated: true, scrollProxy: scrollProxy)
+                scrollProgrammatically(to: startBoundaryOffset + lastIdx, animated: false, scrollProxy: scrollProxy)
             } else if prevBoundaryPage >= 0, current == prevBoundaryPage {
                 if let prevUnlocked = state.previousBoundary as? ChapterBoundaryUnlocked {
                     clearPendingSlotCommit()
@@ -1250,12 +1371,12 @@ private struct MangaPagedCanvas: View {
                     let prevSlot = slotIdx - 1
                     recordPendingSlotCommit(prevSlot)
                     state.stepBackward()
-                    scrollProgrammatically(to: startBoundaryOffset + prevSlot, animated: true, scrollProxy: scrollProxy)
+                    scrollProgrammatically(to: startBoundaryOffset + prevSlot, animated: false, scrollProxy: scrollProxy)
                 } else if state.previousBoundary is ChapterBoundaryUnlocked {
                     clearPendingSlotCommit()
                     state.stepBackward()
                 } else if prevBoundaryPage >= 0 {
-                    scrollProgrammatically(to: prevBoundaryPage, animated: true, scrollProxy: scrollProxy)
+                    scrollProgrammatically(to: prevBoundaryPage, animated: false, scrollProxy: scrollProxy)
                 }
             }
         }
@@ -1354,6 +1475,15 @@ private struct MangaPagedCanvas: View {
                 activePagerPage = clamped
                 scrollProxy?.scrollTo(clamped, anchor: .leading)
             }
+            #if os(iOS)
+            _ = interactionTracker.alignScrollOffsetIfNeeded(
+                pagerPage: clamped,
+                totalPages: totalPagerPages,
+                expectedWidth: viewportSize.width,
+                isRtl: isRtl,
+                isZoomed: isCurrentPageZoomed
+            )
+            #endif
         }
         controller.updatePagerStatus(
             activePage: clamped,
@@ -1723,6 +1853,7 @@ private final class PagerScrollInteractionTracker: NSObject {
         contentSizeObservation?.invalidate()
         isPanGestureActive = false
         scrollView = candidate
+        candidate.delaysContentTouches = false
         candidate.panGestureRecognizer.addTarget(self, action: #selector(handlePanGesture(_:)))
         contentSizeObservation = candidate.observe(\.contentSize, options: [.old, .new]) { [weak self] _, change in
             guard let oldWidth = change.oldValue?.width,
@@ -2343,6 +2474,7 @@ private final class WebtoonScrollController {
 
     #if os(iOS)
     func attach(to candidate: UIScrollView) {
+        candidate.delaysContentTouches = false
         scrollView = candidate
     }
     #elseif os(macOS)
@@ -2684,6 +2816,11 @@ private struct MangaWebtoonStrip: View {
             WebtoonScrollViewProbe(controller: scrollController)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
+            #if os(iOS)
+            IOSMangaZoneTapBridge(controller: controller)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+            #endif
         }
     }
 
@@ -2826,7 +2963,7 @@ private struct MangaWebtoonStrip: View {
             }
             if scrollController.hasAttachedScrollView {
                 if scrollController.canScrollForward {
-                    _ = scrollController.scrollByRawDeltaY(stepPx, animated: true)
+                    _ = scrollController.scrollByRawDeltaY(stepPx, animated: false)
                 } else if state.nextBoundary is ChapterBoundaryUnlocked {
                     if !state.slots.isEmpty, Int(state.currentSlotIndex) != state.slots.count - 1 {
                         state.goToSlot(slotIndex: Int32(state.slots.count - 1))
@@ -2854,7 +2991,7 @@ private struct MangaWebtoonStrip: View {
             }
             if scrollController.hasAttachedScrollView {
                 if scrollController.canScrollBackward {
-                    _ = scrollController.scrollByRawDeltaY(-stepPx, animated: true)
+                    _ = scrollController.scrollByRawDeltaY(-stepPx, animated: false)
                 } else if state.previousBoundary is ChapterBoundaryUnlocked {
                     if !state.slots.isEmpty, Int(state.currentSlotIndex) != 0 {
                         state.goToSlot(slotIndex: 0)
@@ -2967,17 +3104,24 @@ private struct ReaderPageCell: View {
                             ),
                             contentMode: contentMode
                         )
+                        ProgressView()
+                            .tint(.white)
                     } else {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.06))
+                        Color.white.opacity(0.04)
+                        VStack(spacing: 12) {
+                            Text(verbatim: "\(page.index + 1)")
+                                .font(.title2.weight(.light).monospacedDigit())
+                                .foregroundStyle(.white.opacity(0.28))
+                            ProgressView()
+                                .tint(.white.opacity(0.75))
+                        }
                     }
-                    ProgressView()
-                        .tint(.white)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             case .ready(let ready):
                 let translating = state.imageTranslation.item(media: ready.original).loading
+                let cachedImage = synchronousMemoryCachedImage(for: ready, isTranslating: translating)
                 if failedOriginalURL == ready.displayed.url && ready.displayed.url == ready.original.url {
                     ReaderPageErrorView(
                         error: nil,
@@ -2992,11 +3136,11 @@ private struct ReaderPageCell: View {
                     )
                 } else {
                     ZStack(alignment: alignment) {
-                        readyMediaView(ready: ready)
+                        readyMediaView(ready: ready, cachedImage: cachedImage)
                             .blur(radius: translating ? 8 : 0)
                             .id("\(page.id)|\(ready.displayed.url)|\(retryNonce)")
 
-                        if translating || (!imageLoaded && ready.displayed.isRemote && !(ready.displayed is UiMediaUgoira)) {
+                        if translating || (cachedImage == nil && !imageLoaded && ready.displayed.isRemote && !(ready.displayed is UiMediaUgoira)) {
                             ProgressView()
                                 .tint(.white)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -3012,13 +3156,29 @@ private struct ReaderPageCell: View {
                         )
                     )
                     .onAppear {
-                        if !ready.displayed.isRemote {
+                        if let cachedImage {
+                            imageLoaded = true
+                            state.onPageDimensionsLoaded(
+                                pageId: page.id,
+                                width: Float(cachedImage.size.width),
+                                height: Float(cachedImage.size.height)
+                            )
+                        } else if !ready.displayed.isRemote {
                             imageLoaded = true
                         }
                     }
                     .onChange(of: ready.displayed.url) { _, _ in
                         failedOriginalURL = nil
-                        imageLoaded = !ready.displayed.isRemote
+                        if let cachedImage {
+                            imageLoaded = true
+                            state.onPageDimensionsLoaded(
+                                pageId: page.id,
+                                width: Float(cachedImage.size.width),
+                                height: Float(cachedImage.size.height)
+                            )
+                        } else {
+                            imageLoaded = !ready.displayed.isRemote
+                        }
                     }
                 }
 
@@ -3042,11 +3202,42 @@ private struct ReaderPageCell: View {
         .accessibilityIdentifier("manga_reader_page_\(page.index)")
     }
 
+    private func synchronousMemoryCachedImage(
+        for ready: PageMediaStatusReady,
+        isTranslating: Bool
+    ) -> KFCrossPlatformImage? {
+        guard !isTranslating else { return nil }
+        let displayed = ready.displayed
+        if displayed is UiMediaUgoira || displayed is UiMediaGif {
+            return nil
+        }
+        let parsedURL = URL(string: displayed.url)
+        if AppleMediaFileExtension.isGIF(url: parsedURL) {
+            return nil
+        }
+        return KingfisherManager.shared.cache.retrieveImageInMemoryCache(forKey: displayed.cacheKey)
+    }
+
     @ViewBuilder
-    private func readyMediaView(ready: PageMediaStatusReady) -> some View {
+    private func readyMediaView(
+        ready: PageMediaStatusReady,
+        cachedImage: KFCrossPlatformImage?
+    ) -> some View {
         if let ugoira = ready.displayed as? UiMediaUgoira {
             UgoiraPlayer(media: ugoira, contentMode: contentMode)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+        } else if let cachedImage {
+            #if os(iOS)
+            Image(uiImage: cachedImage)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            #elseif os(macOS)
+            Image(nsImage: cachedImage)
+                .resizable()
+                .aspectRatio(contentMode: contentMode)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
+            #endif
         } else {
             NetworkImage(
                 data: ready.displayed,
@@ -3071,6 +3262,7 @@ private struct ReaderPageCell: View {
                 }
             )
             .originalImage()
+            .noFade()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: alignment)
         }
     }
@@ -3176,10 +3368,19 @@ private struct ReaderPageErrorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 14) {
+            Image(systemName: challengeError != nil ? "exclamationmark.shield.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(challengeError != nil ? Color.orange : Color.red.opacity(0.9))
+                .frame(width: 48, height: 48)
+                .background(
+                    (challengeError != nil ? Color.orange : Color.red).opacity(0.16),
+                    in: Circle()
+                )
+
             Text(verbatim: displayText)
                 .font(.subheadline)
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.white.opacity(0.9))
                 .multilineTextAlignment(.center)
 
             Button(action: primaryAction) {
@@ -3193,6 +3394,8 @@ private struct ReaderPageErrorView: View {
                 }
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .accessibilityIdentifier(isChallengeActionActive ? "manga_page_verify_\(pageId)" : "manga_page_retry_\(pageId)")
 
             if isChallengeActionActive {
@@ -3200,11 +3403,28 @@ private struct ReaderPageErrorView: View {
                     Text("action_retry", bundle: FlareAppleUILocalization.bundle)
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
                 .tint(.white.opacity(0.85))
                 .accessibilityIdentifier("manga_page_retry_\(pageId)")
             }
         }
-        .padding(16)
+        .padding(20)
+        .frame(maxWidth: 320)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+        }
+        .environment(\.colorScheme, .dark)
+        .background {
+            GeometryReader { proxy in
+                Color.clear.preference(
+                    key: MangaReaderInteractiveFramesPreferenceKey.self,
+                    value: ["error_\(pageId)": proxy.frame(in: .named("manga_reader_canvas"))]
+                )
+            }
+        }
+        .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preference(key: MangaReaderRetryPageIdsPreferenceKey.self, value: [pageId])
         .onAppear {
@@ -3235,6 +3455,7 @@ private extension View {
         controller: MangaReaderInteractionController,
         onDoubleTap: ((CGPoint) -> Void)?
     ) -> some View {
+        #if os(macOS)
         if let onDoubleTap {
             gesture(
                 SpatialTapGesture(count: 2)
@@ -3256,8 +3477,249 @@ private extension View {
                     }
             )
         }
+        #else
+        self
+        #endif
     }
 }
+
+#if os(iOS)
+private struct MangaCanvasCoordinateAnchor: UIViewRepresentable {
+    let controller: MangaReaderInteractionController
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        controller.canvasCoordinateView = view
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        controller.canvasCoordinateView = uiView
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: ()) {
+        // Cleared lazily via weak reference or when owning canvas disappears.
+    }
+}
+
+private struct IOSMangaZoneTapBridge: UIViewRepresentable {
+    let controller: MangaReaderInteractionController
+
+    func makeCoordinator() -> IOSMangaZoneTapCoordinator {
+        IOSMangaZoneTapCoordinator()
+    }
+
+    func makeUIView(context: Context) -> IOSMangaZoneTapProbeUIView {
+        let view = IOSMangaZoneTapProbeUIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        view.coordinator = context.coordinator
+        context.coordinator.controller = controller
+        return view
+    }
+
+    func updateUIView(_ uiView: IOSMangaZoneTapProbeUIView, context: Context) {
+        context.coordinator.controller = controller
+        uiView.coordinator = context.coordinator
+        uiView.resolveTargetScrollViewIfNeeded()
+    }
+
+    static func dismantleUIView(_ uiView: IOSMangaZoneTapProbeUIView, coordinator: IOSMangaZoneTapCoordinator) {
+        uiView.coordinator = nil
+        coordinator.detach()
+    }
+}
+
+private final class IOSMangaZoneTapProbeUIView: UIView {
+    weak var coordinator: IOSMangaZoneTapCoordinator?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            coordinator?.detach()
+        } else {
+            resolveTargetScrollViewIfNeeded()
+        }
+    }
+
+    override func didMoveToSuperview() {
+        super.didMoveToSuperview()
+        resolveTargetScrollViewIfNeeded()
+    }
+
+    func resolveTargetScrollViewIfNeeded() {
+        var current = superview
+        while let candidate = current {
+            if let scrollView = candidate as? UIScrollView {
+                coordinator?.attach(to: scrollView)
+                return
+            }
+            current = candidate.superview
+        }
+    }
+}
+
+@MainActor
+final class IOSMangaZoneTapCoordinator: NSObject, UIGestureRecognizerDelegate {
+    weak var controller: MangaReaderInteractionController?
+    private nonisolated(unsafe) weak var attachedView: UIView?
+    private nonisolated(unsafe) var singleTap: UITapGestureRecognizer?
+    private nonisolated(unsafe) var doubleTap: UITapGestureRecognizer?
+
+    func attach(to view: UIView) {
+        guard attachedView !== view else { return }
+        detach()
+
+        let single = UITapGestureRecognizer(target: self, action: #selector(handleSingleTap(_:)))
+        single.numberOfTapsRequired = 1
+        single.cancelsTouchesInView = false
+        single.delaysTouchesBegan = false
+        single.delaysTouchesEnded = false
+        single.delegate = self
+
+        let double = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap(_:)))
+        double.numberOfTapsRequired = 2
+        double.cancelsTouchesInView = false
+        double.delaysTouchesBegan = false
+        double.delaysTouchesEnded = false
+        double.delegate = self
+
+        view.addGestureRecognizer(single)
+        view.addGestureRecognizer(double)
+
+        attachedView = view
+        singleTap = single
+        doubleTap = double
+    }
+
+    func detach() {
+        if let view = attachedView {
+            if let single = singleTap {
+                single.delegate = nil
+                view.removeGestureRecognizer(single)
+            }
+            if let double = doubleTap {
+                double.delegate = nil
+                view.removeGestureRecognizer(double)
+            }
+        }
+        attachedView = nil
+        singleTap = nil
+        doubleTap = nil
+    }
+
+    deinit {
+        let view = attachedView
+        let single = singleTap
+        let double = doubleTap
+        guard view != nil || single != nil || double != nil else { return }
+        if Thread.isMainThread {
+            MainActor.assumeIsolated {
+                if let single {
+                    single.delegate = nil
+                    view?.removeGestureRecognizer(single)
+                }
+                if let double {
+                    double.delegate = nil
+                    view?.removeGestureRecognizer(double)
+                }
+            }
+        } else {
+            DispatchQueue.main.async { [weak view] in
+                if let single {
+                    single.delegate = nil
+                    view?.removeGestureRecognizer(single)
+                }
+                if let double {
+                    double.delegate = nil
+                    view?.removeGestureRecognizer(double)
+                }
+            }
+        }
+    }
+
+    private static func hitsUIControl(_ view: UIView?) -> Bool {
+        var current = view
+        while let node = current {
+            if node is UIControl {
+                return true
+            }
+            current = node.superview
+        }
+        return false
+    }
+
+    func shouldReceive(
+        _ gestureRecognizer: UIGestureRecognizer,
+        pointInCanvas: CGPoint,
+        canvasBounds: CGRect,
+        touchView: UIView?
+    ) -> Bool {
+        guard let controller, !controller.isOverlayPresented else { return false }
+        guard canvasBounds.contains(pointInCanvas) else { return false }
+        if IOSMangaZoneTapPolicy.shouldTapRecognizerYield(
+            pointInCanvas: pointInCanvas,
+            interactiveFrames: controller.interactiveFrames,
+            hitsUIControl: Self.hitsUIControl(touchView)
+        ) {
+            return false
+        }
+        if gestureRecognizer === doubleTap {
+            guard controller.doubleTapZoomHandler != nil else { return false }
+            let containerWidth = canvasBounds.width > 1 ? canvasBounds.width : controller.viewportSize.width
+            return IOSMangaZoneTapPolicy.shouldDoubleTapReceive(
+                pointX: pointInCanvas.x,
+                containerWidth: containerWidth,
+                isZoomed: controller.isZoomed
+            )
+        }
+        return true
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let coordView = controller?.canvasCoordinateView else { return false }
+        return shouldReceive(
+            gestureRecognizer,
+            pointInCanvas: touch.location(in: coordView),
+            canvasBounds: coordView.bounds,
+            touchView: touch.view
+        )
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        gestureRecognizer === singleTap && otherGestureRecognizer === doubleTap
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+
+    @objc private func handleSingleTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended,
+              let controller,
+              let coordView = controller.canvasCoordinateView else { return }
+        let point = recognizer.location(in: coordView)
+        let size = coordView.bounds.width > 1 ? coordView.bounds.size : controller.viewportSize
+        controller.handleTap(at: point, in: size)
+    }
+
+    @objc private func handleDoubleTap(_ recognizer: UITapGestureRecognizer) {
+        guard recognizer.state == .ended,
+              let controller,
+              let coordView = controller.canvasCoordinateView else { return }
+        let point = recognizer.location(in: coordView)
+        controller.handleDoubleTap(at: point)
+    }
+}
+#endif
 
 private struct MangaReaderHardwareKeyboardBridge: View {
     let controller: MangaReaderInteractionController

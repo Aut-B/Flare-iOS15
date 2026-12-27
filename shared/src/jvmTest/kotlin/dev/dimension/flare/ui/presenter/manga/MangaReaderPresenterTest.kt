@@ -214,7 +214,7 @@ class MangaReaderPresenterTest {
                         if (chapterId == "ch-3") {
                             return readyPages(count = 2, prefix = "ch3")
                         }
-                        return (0 until 8)
+                        return (0 until 12)
                             .map { idx ->
                                 UiMangaPage.Deferred(
                                     id = "p-$idx",
@@ -276,7 +276,7 @@ class MangaReaderPresenterTest {
             val unlockedJob = SupervisorJob()
             val unlockedScope = CoroutineScope(dispatcher + unlockedJob)
             val lockedPresenter = MangaReaderPresenter(accountType, mangaKey, initialChapterId = "ch-3")
-            val unlockedPresenter = MangaReaderPresenter(accountType, mangaKey, initialChapterId = "ch-2", initialPage = 2)
+            val unlockedPresenter = MangaReaderPresenter(accountType, mangaKey, initialChapterId = "ch-2", initialPage = 3)
             try {
                 // 1. Enter locked "ch-3" directly -> loadState shows locked gate with openUrl, chapterPages() is NEVER called.
                 val lockedStates = MutableStateFlow<MangaReaderPresenter.State?>(null)
@@ -313,8 +313,8 @@ class MangaReaderPresenterTest {
                 releaseResolveGate = CompletableDeferred()
                 threePermitsEntered = CompletableDeferred()
 
-                // 2. Enter unlocked "ch-2" directly at page 2 -> mangaDetail loads first, chapterPages() receives tokens,
-                //    deferred pages within [currentPage-1 .. currentPage+3] = [1..5] resolve with max concurrency <= 3.
+                // 2. Enter unlocked "ch-2" directly at page 3 -> mangaDetail loads first, chapterPages() receives tokens,
+                //    deferred pages within [currentPage-2 .. currentPage+6] = [1..9] resolve with max concurrency <= 3.
                 val unlockedStates = MutableStateFlow<MangaReaderPresenter.State?>(null)
                 unlockedScope.launch {
                     moleculeFlow(RecompositionMode.Immediate) { unlockedPresenter.body() }.collect { unlockedStates.value = it }
@@ -323,10 +323,10 @@ class MangaReaderPresenterTest {
                 withContext(Dispatchers.Default) {
                     withTimeout(5_000) { threePermitsEntered.await() }
                 }
-                val loadingWindowState = awaitReaderState(unlockedStates) { it.pages.size == 8 }
-                assertEquals(2, loadingWindowState.currentPageIndex)
+                val loadingWindowState = awaitReaderState(unlockedStates) { it.pages.size == 12 }
+                assertEquals(3, loadingWindowState.currentPageIndex)
                 assertTrue(maxObservedConcurrency.get() in 1..3, "Expected concurrency in 1..3, got ${maxObservedConcurrency.get()}")
-                // Verify outside-window pages (0, 6, 7) are Loading with bound ProxyRef.Account.
+                // Verify outside-window pages (0, 10, 11) are Loading with bound ProxyRef.Account.
                 val page0Loading = assertIs<PageMediaStatus.Loading>(loadingWindowState.pages[0].status)
                 assertEquals(ProxyRef.Account(accountKey), page0Loading.proxy)
 
@@ -334,19 +334,19 @@ class MangaReaderPresenterTest {
 
                 val readyWindowState =
                     awaitReaderState(unlockedStates) { state ->
-                        state.pages.size == 8 && (1..5).all { idx -> state.pages[idx].status is PageMediaStatus.Ready }
+                        state.pages.size == 12 && (1..9).all { idx -> state.pages[idx].status is PageMediaStatus.Ready }
                     }
                 assertTrue(maxObservedConcurrency.get() <= 3, "Max concurrency exceeded 3: ${maxObservedConcurrency.get()}")
-                assertEquals(setOf("p-1", "p-2", "p-3", "p-4", "p-5"), resolvedPageIds.toSet())
+                assertEquals(setOf("p-1", "p-2", "p-3", "p-4", "p-5", "p-6", "p-7", "p-8", "p-9"), resolvedPageIds.toSet())
                 assertIs<PageMediaStatus.Loading>(readyWindowState.pages[0].status)
-                assertIs<PageMediaStatus.Loading>(readyWindowState.pages[6].status)
-                assertIs<PageMediaStatus.Loading>(readyWindowState.pages[7].status)
-                // Verify prefetchMedia exposes [currentPageIndex + 1 .. currentPageIndex + 3] = [p-3, p-4, p-5] with bound proxy.
+                assertIs<PageMediaStatus.Loading>(readyWindowState.pages[10].status)
+                assertIs<PageMediaStatus.Loading>(readyWindowState.pages[11].status)
+                // Verify prefetchMedia exposes [currentPageIndex + 1 .. currentPageIndex + 3] = [p-4, p-5, p-6] with bound proxy.
                 assertEquals(
                     listOf(
-                        "https://manga.example/full/p-3.jpg",
                         "https://manga.example/full/p-4.jpg",
                         "https://manga.example/full/p-5.jpg",
+                        "https://manga.example/full/p-6.jpg",
                     ),
                     readyWindowState.prefetchMedia.map { it.url },
                 )

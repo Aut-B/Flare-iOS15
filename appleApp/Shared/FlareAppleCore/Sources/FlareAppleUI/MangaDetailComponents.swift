@@ -1090,17 +1090,41 @@ public struct MangaBoundaryCardView: View {
     }
 
     public var body: some View {
+        if boundary is ChapterBoundaryUnlocked || boundary is ChapterBoundaryLocked {
+            cardContent
+                .padding(20)
+                .frame(maxWidth: 360)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .strokeBorder(.white.opacity(0.12), lineWidth: 0.5)
+                }
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(
+                            key: MangaReaderInteractiveFramesPreferenceKey.self,
+                            value: ["boundary_\(actionIdentifier)": proxy.frame(in: .named("manga_reader_canvas"))]
+                        )
+                    }
+                }
+                .padding(.horizontal, 24)
+        }
+    }
+
+    @ViewBuilder
+    var cardContent: some View {
         if let unlocked = boundary as? ChapterBoundaryUnlocked {
             VStack(spacing: 12) {
-                Image(systemName: "book.fill")
-                    .font(.system(size: 26, weight: .semibold))
+                Image(systemName: "book.pages.fill")
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Color.accentColor)
+                    .frame(width: 48, height: 48)
+                    .background(Color.accentColor.opacity(0.18), in: Circle())
 
                 Text(
                     verbatim: FlareAppleUILocalization.string(
-                        isPrevious ? "manga_boundary_previous_chapter" : "manga_boundary_next_chapter",
-                        fallback: isPrevious ? "Previous chapter: %@" : "Next chapter: %@",
-                        arguments: [unlocked.chapter.title]
+                        isPrevious ? "manga_reader_previous_chapter" : "manga_reader_next_chapter",
+                        fallback: isPrevious ? "Previous chapter" : "Next chapter"
                     )
                 )
                 .font(.caption)
@@ -1124,26 +1148,34 @@ public struct MangaBoundaryCardView: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.large)
                 .accessibilityIdentifier(actionIdentifier)
             }
-            .padding(20)
-            .frame(maxWidth: 360)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 24)
         } else if let locked = boundary as? ChapterBoundaryLocked {
             VStack(spacing: 12) {
-                Image(fontAwesome: .lock)
-                    .font(.system(size: 24, weight: .semibold))
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(.secondary)
+                    .frame(width: 48, height: 48)
+                    .background(Color.secondary.opacity(0.16), in: Circle())
+
+                if !isStandaloneLocked {
+                    Text(
+                        verbatim: FlareAppleUILocalization.string(
+                            isPrevious ? "manga_reader_previous_chapter" : "manga_reader_next_chapter",
+                            fallback: isPrevious ? "Previous chapter" : "Next chapter"
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                }
 
                 Text(
                     verbatim: isStandaloneLocked
                         ? FlareAppleUILocalization.string("manga_locked_chapter_title", fallback: "Locked chapter")
-                        : FlareAppleUILocalization.string(
-                            isPrevious ? "manga_boundary_previous_chapter" : "manga_boundary_next_chapter",
-                            fallback: isPrevious ? "Previous chapter: %@" : "Next chapter: %@",
-                            arguments: [locked.chapter.title]
-                        )
+                        : locked.chapter.title
                 )
                 .font(.headline)
                 .fontWeight(.semibold)
@@ -1173,13 +1205,11 @@ public struct MangaBoundaryCardView: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.large)
                     .accessibilityIdentifier(actionIdentifier)
                 }
             }
-            .padding(20)
-            .frame(maxWidth: 360)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .padding(.horizontal, 24)
         }
     }
 }
@@ -1212,6 +1242,8 @@ public struct MangaReaderScrubberView: View {
     public let pageCount: Int
     public let currentPageIndex: Int
     public let isRtl: Bool
+    public let compactSpacing: Bool
+    public let onScrubbingChanged: ((Bool, Int) -> Void)?
     public let onPageSelected: (Int) -> Void
     public let onDraggingChanged: ((Bool) -> Void)?
 
@@ -1222,12 +1254,16 @@ public struct MangaReaderScrubberView: View {
         pageCount: Int,
         currentPageIndex: Int,
         isRtl: Bool,
+        compactSpacing: Bool = false,
+        onScrubbingChanged: ((Bool, Int) -> Void)? = nil,
         onPageSelected: @escaping (Int) -> Void,
         onDraggingChanged: ((Bool) -> Void)? = nil
     ) {
         self.pageCount = pageCount
         self.currentPageIndex = currentPageIndex
         self.isRtl = isRtl
+        self.compactSpacing = compactSpacing
+        self.onScrubbingChanged = onScrubbingChanged
         self.onPageSelected = onPageSelected
         self.onDraggingChanged = onDraggingChanged
         let initialMaxPage = max(pageCount - 1, 0)
@@ -1244,9 +1280,9 @@ public struct MangaReaderScrubberView: View {
     }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: compactSpacing ? 6 : 10) {
             Text(verbatim: "\(displayedPage + 1)")
-                .font(.caption.monospacedDigit())
+                .font(compactSpacing ? .caption2.monospacedDigit() : .caption.monospacedDigit())
                 .foregroundStyle(.white)
                 .background {
                     GeometryReader { proxy in
@@ -1267,7 +1303,9 @@ public struct MangaReaderScrubberView: View {
                         set: { newValue in
                             let clampedPage = min(max(Int(newValue.rounded()), 0), maxPage)
                             dragValue = Double(clampedPage)
-                            if !isDragging && clampedPage != currentPageIndex {
+                            if isDragging {
+                                onScrubbingChanged?(true, clampedPage)
+                            } else if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
                             }
                         }
@@ -1276,12 +1314,15 @@ public struct MangaReaderScrubberView: View {
                     step: 1,
                     onEditingChanged: { editing in
                         if editing {
+                            let clampedPage = min(max(Int(dragValue.rounded()), 0), maxPage)
                             isDragging = true
                             onDraggingChanged?(true)
+                            onScrubbingChanged?(true, clampedPage)
                         } else {
                             let clampedPage = min(max(Int(dragValue.rounded()), 0), maxPage)
                             isDragging = false
                             onDraggingChanged?(false)
+                            onScrubbingChanged?(false, clampedPage)
                             if clampedPage != currentPageIndex {
                                 onPageSelected(clampedPage)
                             }
@@ -1312,7 +1353,7 @@ public struct MangaReaderScrubberView: View {
             }
 
             Text(verbatim: "\(pageCount)")
-                .font(.caption.monospacedDigit())
+                .font(compactSpacing ? .caption2.monospacedDigit() : .caption.monospacedDigit())
                 .foregroundStyle(.white)
                 .background {
                     GeometryReader { proxy in
@@ -1335,11 +1376,13 @@ public struct MangaReaderScrubberView: View {
             }
         }
         .onChange(of: pageCount) { _, _ in
+            let resetPage = min(max(currentPageIndex, 0), maxPage)
             if isDragging {
                 isDragging = false
                 onDraggingChanged?(false)
+                onScrubbingChanged?(false, resetPage)
             }
-            dragValue = Double(min(max(currentPageIndex, 0), maxPage))
+            dragValue = Double(resetPage)
         }
         .onDisappear {
             if isDragging {

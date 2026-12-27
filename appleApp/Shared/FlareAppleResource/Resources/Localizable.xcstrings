@@ -229498,6 +229498,30 @@
       "zh-Hant": { "stringUnit": { "state": "translated", "value": "第 %lld 頁" } }
     }
   },
+  "manga_reader_chapter_status_current": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Current" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "現在" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前" } }
+    }
+  },
+  "manga_reader_chapter_status_read": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "既読" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "已读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "已讀" } }
+    }
+  },
+  "manga_reader_chapter_group_selector": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Chapter group" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "チャプターグループ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "章节分组" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "章節分組" } }
+    }
+  },
   "session_challenge_complete_verification": {
     "localizations": {
       "en": { "stringUnit": { "state": "translated", "value": "Complete Verification" } },

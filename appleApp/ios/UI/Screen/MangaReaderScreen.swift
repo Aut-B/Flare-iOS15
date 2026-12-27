@@ -284,6 +284,7 @@ struct MangaReaderScreen: View {
 struct MangaReaderContentView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let state: any MangaReaderPresenterState
     @Binding var hudVisible: Bool
@@ -292,9 +293,13 @@ struct MangaReaderContentView: View {
     let onSavePage: ((any UiMedia, any UiMedia, Int) -> Void)?
     let onSharePage: ((any UiMedia, any UiMedia, Int) -> Void)?
     let onOpenExternalURL: ((String) -> Void)?
+    let chromeActionBridge: IOSMangaReaderChromeActionBridge?
 
     @State private var showSettings = false
     @State private var showChapters = false
+    @State private var settingsMeasuredHeight: CGFloat = 0
+    @State private var isScrubbing = false
+    @State private var scrubbingPageIndex = 0
 
     init(
         state: any MangaReaderPresenterState,
@@ -303,7 +308,8 @@ struct MangaReaderContentView: View {
         controller: MangaReaderInteractionController? = nil,
         onSavePage: ((any UiMedia, any UiMedia, Int) -> Void)? = nil,
         onSharePage: ((any UiMedia, any UiMedia, Int) -> Void)? = nil,
-        onOpenExternalURL: ((String) -> Void)? = nil
+        onOpenExternalURL: ((String) -> Void)? = nil,
+        chromeActionBridge: IOSMangaReaderChromeActionBridge? = nil
     ) {
         self.state = state
         self._hudVisible = hudVisible
@@ -312,6 +318,7 @@ struct MangaReaderContentView: View {
         self.onSavePage = onSavePage
         self.onSharePage = onSharePage
         self.onOpenExternalURL = onOpenExternalURL
+        self.chromeActionBridge = chromeActionBridge
     }
 
     struct VisiblePageTarget {
@@ -389,6 +396,7 @@ struct MangaReaderContentView: View {
     var body: some View {
         GeometryReader { proxy in
             let isWideViewport = proxy.size.width >= 720
+            let hasChapterDirectory = state.chapterGroups.contains { !$0.chapters.isEmpty }
 
             ZStack {
                 Color.black.ignoresSafeArea()
@@ -397,7 +405,7 @@ struct MangaReaderContentView: View {
                     state: state,
                     hudVisible: hudVisible,
                     onToggleHud: {
-                        withAnimation(.smooth(duration: 0.2)) {
+                        withAnimation(reduceMotion ? .linear(duration: 0.12) : .smooth(duration: 0.2)) {
                             hudVisible.toggle()
                         }
                     },
@@ -417,53 +425,97 @@ struct MangaReaderContentView: View {
                 )
                 .ignoresSafeArea()
 
+                if hudVisible {
+                    IOSMangaReaderEdgeScrims()
+                        .transition(.opacity)
+                }
+
                 VStack(spacing: 0) {
                     if hudVisible {
-                        topHudBar(isWideViewport: isWideViewport)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                        IOSMangaReaderTopHudBar(
+                            state: state,
+                            currentReadyPage: currentReadyPage,
+                            hasChapterDirectory: hasChapterDirectory,
+                            hasMoreMenuActions: hasMoreMenuActions,
+                            onBack: goBack,
+                            onOpenChapters: { showChapters = true },
+                            actionBridge: chromeActionBridge,
+                            moreMenuContent: { moreMenuContent }
+                        )
+                        .preference(key: IOSMangaReaderShareButtonVisiblePreferenceKey.self, value: canShareAnyVisiblePage)
+                        .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                     }
 
                     Spacer(minLength: 0)
 
-                    if hudVisible && !state.pages.isEmpty {
-                        bottomHudBar
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    if hudVisible {
+                        IOSMangaReaderBottomDock(
+                            state: state,
+                            isWideViewport: isWideViewport,
+                            hasChapterDirectory: hasChapterDirectory,
+                            horizontalSizeClass: horizontalSizeClass,
+                            reduceMotion: reduceMotion,
+                            showChapters: $showChapters,
+                            showSettings: $showSettings,
+                            isScrubbing: $isScrubbing,
+                            scrubbingPageIndex: $scrubbingPageIndex,
+                            settingsMeasuredHeight: $settingsMeasuredHeight,
+                            onOpenExternalURL: onOpenExternalURL,
+                            actionBridge: chromeActionBridge
+                        )
+                        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     }
                 }
 
                 if !hudVisible && !state.pages.isEmpty {
-                    Text(verbatim: formatMangaReaderPageBadge(state: state))
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .backport
-                        .glassEffect(.regular, in: .capsule, fallbackBackground: .regularMaterial)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .padding(.trailing, 16)
-                        .padding(.bottom, 12)
-                        .accessibilityIdentifier("manga_reader_collapsed_page_badge")
-                        .allowsHitTesting(false)
+                    IOSMangaReaderCollapsedPageBadge(state: state)
+                        .transition(.opacity)
+                }
+            }
+            .onChange(of: hudVisible) { _, visible in
+                if !visible {
+                    isScrubbing = false
+                }
+            }
+            .onChange(of: state.pages.count) { _, count in
+                if count == 0 {
+                    isScrubbing = false
                 }
             }
             .sheet(isPresented: Binding(
                 get: { showSettings && horizontalSizeClass != .regular },
                 set: { if !$0 { showSettings = false } }
             )) {
-                MangaReaderSettingsView(state: state, isWideViewport: isWideViewport)
-                    .presentationDetents([.medium])
-                    .preferredColorScheme(.dark)
+                IOSMangaReaderSettingsSheet(
+                    state: state,
+                    isWideViewport: isWideViewport,
+                    showsCloseButton: true,
+                    onDismiss: { showSettings = false },
+                    onMeasuredHeightChange: { settingsMeasuredHeight = $0 }
+                )
+                .presentationDetents([
+                    .height(
+                        IOSMangaReaderSettingsSheet.clampedDetentHeight(
+                            measured: settingsMeasuredHeight,
+                            isWideViewport: isWideViewport
+                        )
+                    )
+                ])
+                .presentationDragIndicator(.visible)
+                .preferredColorScheme(.dark)
             }
             .sheet(isPresented: Binding(
                 get: { showChapters && horizontalSizeClass != .regular },
                 set: { if !$0 { showChapters = false } }
             )) {
-                MangaReaderChapterListView(
+                IOSMangaReaderChapterListSheet(
                     state: state,
+                    showsCloseButton: true,
                     onDismiss: { showChapters = false },
                     onOpenExternalURL: onOpenExternalURL
                 )
                 .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
                 .preferredColorScheme(.dark)
             }
         }
@@ -472,146 +524,6 @@ struct MangaReaderContentView: View {
             state: state.imageTranslation,
             media: activeTranslationErrorMedia
         )
-    }
-
-    private func topHudBar(isWideViewport: Bool) -> some View {
-        let hasChapterDirectory = state.chapterGroups.contains { !$0.chapters.isEmpty }
-        return HStack(spacing: 8) {
-            Button(action: goBack) {
-                Image(systemName: "chevron.backward")
-                    .font(.body.weight(.semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityIdentifier("manga_reader_back")
-            .backport
-            .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
-
-            Button {
-                if hasChapterDirectory {
-                    showChapters = true
-                }
-            } label: {
-                HStack(spacing: 6) {
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 4) {
-                            Text(verbatim: state.chapterTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .lineLimit(1)
-                            if hasChapterDirectory {
-                                Image(systemName: "chevron.down")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.white.opacity(0.75))
-                            }
-                        }
-                        if !state.mangaTitle.isEmpty {
-                            Text(verbatim: state.mangaTitle)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.72))
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-                .frame(minHeight: 44)
-                .contentShape(Capsule())
-            }
-            .disabled(!hasChapterDirectory)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .backport
-            .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
-            .accessibilityIdentifier("manga_reader_chapters_button")
-            .accessibilityLabel(
-                Text(
-                    verbatim: FlareAppleUILocalization.string(
-                        "manga_reader_chapters",
-                        fallback: "Chapters"
-                    )
-                )
-            )
-            .popover(isPresented: Binding(
-                get: { showChapters && horizontalSizeClass == .regular },
-                set: { if !$0 { showChapters = false } }
-            )) {
-                MangaReaderChapterListView(
-                    state: state,
-                    onDismiss: { showChapters = false },
-                    onOpenExternalURL: onOpenExternalURL
-                )
-                .frame(minWidth: 340, idealWidth: 380, minHeight: 420, maxHeight: 560)
-                .preferredColorScheme(.dark)
-            }
-
-            HStack(spacing: 0) {
-                if let ready = currentReadyPage {
-                    let item = state.imageTranslation.item(media: ready.original)
-                    if state.imageTranslation.canToggle(media: ready.original) {
-                        Button {
-                            state.imageTranslation.toggle(media: ready.original)
-                        } label: {
-                            Image(systemName: "translate")
-                                .font(.body)
-                                .imageScale(.large)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .disabled(item.loading)
-                    }
-                }
-
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.body)
-                        .imageScale(.large)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityIdentifier("manga_reader_settings_button")
-                .accessibilityLabel(
-                    Text(
-                        verbatim: FlareAppleUILocalization.string(
-                            "manga_reader_settings",
-                            fallback: "Reader settings"
-                        )
-                    )
-                )
-                .popover(isPresented: Binding(
-                    get: { showSettings && horizontalSizeClass == .regular },
-                    set: { if !$0 { showSettings = false } }
-                )) {
-                    MangaReaderSettingsView(state: state, isWideViewport: isWideViewport)
-                        .preferredColorScheme(.dark)
-                }
-
-                if hasMoreMenuActions {
-                    Menu {
-                        moreMenuContent
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
-                            .font(.body)
-                            .imageScale(.large)
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .accessibilityIdentifier("manga_reader_more_menu")
-                    .accessibilityLabel(
-                        Text(verbatim: FlareAppleUILocalization.string("more", fallback: "More"))
-                    )
-                }
-            }
-            .padding(.horizontal, 4)
-            .backport
-            .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
-        .safeAreaPadding([.top, .horizontal])
-        .preference(key: IOSMangaReaderShareButtonVisiblePreferenceKey.self, value: canShareAnyVisiblePage)
     }
 
     @ViewBuilder
@@ -725,67 +637,6 @@ struct MangaReaderContentView: View {
                 )
             }
             .disabled(item.loading)
-        }
-    }
-
-    private var bottomHudBar: some View {
-        bottomHudBarContent
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .backport
-            .glassEffect(
-                .tinted(.init(.systemGroupedBackground).opacity(0.5)),
-                in: .capsule,
-                fallbackBackground: .regularMaterial
-            )
-            .frame(maxWidth: 640)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 12)
-    }
-
-    private var bottomHudBarContent: some View {
-        let isRtl = state.direction == .rtl
-        let prevUnlocked = state.previousBoundary as? ChapterBoundaryUnlocked
-        let nextUnlocked = state.nextBoundary as? ChapterBoundaryUnlocked
-        let leftTarget = isRtl ? nextUnlocked : prevUnlocked
-        let rightTarget = isRtl ? prevUnlocked : nextUnlocked
-
-        return HStack(spacing: 10) {
-            Button {
-                if let leftTarget {
-                    state.openAdjacentChapter(boundary: leftTarget)
-                }
-            } label: {
-                Image(systemName: "backward.end.fill")
-                    .font(.subheadline)
-                    .frame(width: 32, height: 32)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(leftTarget == nil ? .white.opacity(0.35) : .white)
-            .disabled(leftTarget == nil)
-
-            MangaReaderScrubberView(
-                pageCount: state.pages.count,
-                currentPageIndex: Int(state.currentPageIndex),
-                isRtl: isRtl,
-                onPageSelected: { page in
-                    state.goToPage(pageIndex: Int32(page))
-                }
-            )
-            .id(state.activeChapterId)
-
-            Button {
-                if let rightTarget {
-                    state.openAdjacentChapter(boundary: rightTarget)
-                }
-            } label: {
-                Image(systemName: "forward.end.fill")
-                    .font(.subheadline)
-                    .frame(width: 32, height: 32)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(rightTarget == nil ? .white.opacity(0.35) : .white)
-            .disabled(rightTarget == nil)
         }
     }
 
