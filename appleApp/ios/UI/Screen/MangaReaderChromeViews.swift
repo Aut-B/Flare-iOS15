@@ -6,6 +6,13 @@ import SwiftUI
 import SwiftUIBackports
 import UIKit
 
+private extension BackportGlass {
+    // Untinted glass still picks up white manga pages even in dark mode.
+    static let readerTint = Color.black.opacity(0.55)
+    static let readerControl = BackportGlass.tintedAndInteractive(color: readerTint, isEnabled: true)
+    static let readerBadge = BackportGlass.tinted(readerTint)
+}
+
 struct IOSMangaReaderChromeFrames: Equatable {
     var edgeScrims: CGRect?
     var dock: CGRect?
@@ -155,7 +162,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
                 Text(verbatim: FlareAppleUILocalization.string("Back", fallback: "Back"))
             )
             .backport
-            .glassEffect(.regularInteractive, in: .circle, fallbackBackground: .regularMaterial)
+            .glassEffect(.readerControl, in: .circle, fallbackBackground: .regularMaterial)
 
             Button(action: openTitleChaptersAction) {
                 VStack(alignment: .center, spacing: 1) {
@@ -224,7 +231,7 @@ struct IOSMangaReaderTopHudBar<MoreMenuContent: View>: View {
                 }
                 .padding(.horizontal, translationTarget != nil && hasMoreMenuActions ? 2 : 0)
                 .backport
-                .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
+                .glassEffect(.readerControl, in: .capsule, fallbackBackground: .regularMaterial)
             } else {
                 Color.clear
                     .frame(width: 44, height: 44)
@@ -415,7 +422,7 @@ struct IOSMangaReaderBottomDock: View {
         .padding(.horizontal, isScrubbing && !reduceMotion ? 14 : 12)
         .padding(.vertical, 6)
         .backport
-        .glassEffect(.regular, in: .capsule, fallbackBackground: .regularMaterial)
+        .glassEffect(.readerBadge, in: .capsule, fallbackBackground: .regularMaterial)
         .scaleEffect(isScrubbing && !reduceMotion ? 1.08 : 1.0)
         .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.78), value: isScrubbing)
         .allowsHitTesting(false)
@@ -444,7 +451,7 @@ struct IOSMangaReaderBottomDock: View {
             .allowsHitTesting(false)
         }
         .backport
-        .glassEffect(.regularInteractive, in: .circle, fallbackBackground: .regularMaterial)
+        .glassEffect(.readerControl, in: .circle, fallbackBackground: .regularMaterial)
         .accessibilityIdentifier("manga_reader_chapters_button")
         .accessibilityLabel(
             Text(
@@ -556,7 +563,7 @@ struct IOSMangaReaderBottomDock: View {
             .allowsHitTesting(false)
         }
         .backport
-        .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
+        .glassEffect(.readerControl, in: .capsule, fallbackBackground: .regularMaterial)
     }
 
     private var settingsButton: some View {
@@ -579,7 +586,7 @@ struct IOSMangaReaderBottomDock: View {
             .allowsHitTesting(false)
         }
         .backport
-        .glassEffect(.regularInteractive, in: .circle, fallbackBackground: .regularMaterial)
+        .glassEffect(.readerControl, in: .circle, fallbackBackground: .regularMaterial)
         .accessibilityIdentifier("manga_reader_settings_button")
         .accessibilityLabel(
             Text(
@@ -623,7 +630,7 @@ struct IOSMangaReaderCollapsedPageBadge: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
             .backport
-            .glassEffect(.regular, in: .capsule, fallbackBackground: .ultraThinMaterial)
+            .glassEffect(.readerBadge, in: .capsule, fallbackBackground: .ultraThinMaterial)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, 16)
             .padding(.bottom, 12)

@@ -4286,48 +4286,99 @@ final class MangaReaderAndDetailTests: XCTestCase {
         try await assertScrubberLayout(size: CGSize(width: 1366, height: 1024))
     }
 
-    func testIOSReaderApproachATopBarTranslationStatesAndEmptyPagesDockPopovers() async throws {
+    func testReaderControlsStayDarkOverWhitePagesInLightAppearance() async throws {
+        let state = FakeMangaReaderState(
+            direction: .ltr,
+            pages: makeSamplePages(count: 2, whiteBackground: true),
+            slots: [ReaderSlotSingle(pageIndex: 0), ReaderSlotSingle(pageIndex: 1)],
+            imageTranslation: StatefulIOSImageTranslationState()
+        )
+        let model = ReaderTestHostModel(state: state, controller: MangaReaderInteractionController())
+        // Match the sample page's aspect ratio so both bars have white content behind them.
+        let window = try makeReaderWindow(size: CGSize(width: 400, height: 560))
+        window.overrideUserInterfaceStyle = .light
+        window.rootViewController = UIHostingController(
+            rootView: ReaderTestHostView(model: model).environment(\.colorScheme, .light)
+        )
+        window.makeKeyAndVisible()
+
+        let pageCenter = CGRect(x: window.bounds.midX, y: window.bounds.midY, width: 2, height: 2)
+        try await eventually(window: window) {
+            state.loadedPageIds.contains("p-0") &&
+                model.chromeFrames.translateButton != nil &&
+                model.chromeFrames.settingsButton != nil &&
+                model.chromeFrames.scrubberCapsule != nil &&
+                (self.capturePixels(in: pageCenter, from: window).min() ?? 0) > 240
+        }
+        let slider = try XCTUnwrap(visibleSubviews(ofType: UISlider.self, in: window).first)
+        let menu = try XCTUnwrap(visibleSubviews(ofType: UIButton.self, in: window).first(where: \.showsMenuAsPrimaryAction))
+        XCTAssertEqual(menu.traitCollection.userInterfaceStyle, .dark)
+        XCTAssertEqual(slider.traitCollection.userInterfaceStyle, .dark)
+        XCTAssertEqual(window.traitCollection.userInterfaceStyle, .light)
+
+        // Most of each control must be dark enough for its white symbols and labels.
+        for (name, frame) in [
+            ("Translate", model.chromeFrames.translateButton),
+            ("Settings", model.chromeFrames.settingsButton),
+            ("Scrubber", model.chromeFrames.scrubberCapsule),
+        ] {
+            let rect = try XCTUnwrap(frame).insetBy(dx: 6, dy: 6)
+            let rgba = capturePixels(in: rect, from: window)
+            let pixelCount = rgba.count / 4
+            let darkPixels = stride(from: 0, to: rgba.count, by: 4).filter {
+                max(rgba[$0], rgba[$0 + 1], rgba[$0 + 2]) < 150
+            }.count
+            XCTAssertGreaterThan(darkPixels, pixelCount / 2, "\(name) background is too bright on a white page")
+        }
+    }
+
+    private func makeReaderWindow(size: CGSize) throws -> UIWindow {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
-        window.frame = CGRect(x: 0, y: 0, width: 800, height: 600)
-        defer {
+        window.frame = CGRect(origin: .zero, size: size)
+        addTeardownBlock { @MainActor in
             window.isHidden = true
             window.rootViewController = nil
             previousKeyWindow?.makeKey()
         }
+        return window
+    }
 
-        func capturePixels(in rect: CGRect, from targetWindow: UIWindow) -> [UInt8] {
-            let renderer = UIGraphicsImageRenderer(bounds: targetWindow.bounds)
-            let snapshot = renderer.image { _ in
-                targetWindow.drawHierarchy(in: targetWindow.bounds, afterScreenUpdates: true)
-            }
-            guard let cgImage = snapshot.cgImage else { return [] }
-            let scale = snapshot.scale
-            let crop = CGRect(
-                x: max(0, (rect.minX * scale).rounded(.down)),
-                y: max(0, (rect.minY * scale).rounded(.down)),
-                width: max(1, (rect.width * scale).rounded(.up)),
-                height: max(1, (rect.height * scale).rounded(.up))
-            ).intersection(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
-            guard let cropped = cgImage.cropping(to: crop) else { return [] }
-            let width = cropped.width
-            let height = cropped.height
-            var bytes = [UInt8](repeating: 0, count: width * height * 4)
-            guard let context = CGContext(
-                data: &bytes,
-                width: width,
-                height: height,
-                bitsPerComponent: 8,
-                bytesPerRow: width * 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ) else {
-                return []
-            }
-            context.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return bytes
+    private func capturePixels(in rect: CGRect, from targetWindow: UIWindow) -> [UInt8] {
+        let renderer = UIGraphicsImageRenderer(bounds: targetWindow.bounds)
+        let snapshot = renderer.image { _ in
+            targetWindow.drawHierarchy(in: targetWindow.bounds, afterScreenUpdates: true)
         }
+        guard let cgImage = snapshot.cgImage else { return [] }
+        let scale = snapshot.scale
+        let crop = CGRect(
+            x: max(0, (rect.minX * scale).rounded(.down)),
+            y: max(0, (rect.minY * scale).rounded(.down)),
+            width: max(1, (rect.width * scale).rounded(.up)),
+            height: max(1, (rect.height * scale).rounded(.up))
+        ).intersection(CGRect(x: 0, y: 0, width: cgImage.width, height: cgImage.height))
+        guard let cropped = cgImage.cropping(to: crop) else { return [] }
+        let width = cropped.width
+        let height = cropped.height
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        guard let context = CGContext(
+            data: &bytes,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return []
+        }
+        context.draw(cropped, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return bytes
+    }
+
+    func testIOSReaderApproachATopBarTranslationStatesAndEmptyPagesDockPopovers() async throws {
+        let window = try makeReaderWindow(size: CGSize(width: 800, height: 600))
 
         // 1. Top bar: no loose non-Menu UIButtons, loading shows UIActivityIndicatorView in translate slot,
         //    and showingTranslated == true reflects active translated state.
@@ -6472,14 +6523,17 @@ private struct ReaderCanvasTestHostView: View {
 }
 
 @MainActor
-private func makeSamplePages(count: Int) -> [ReaderPageState] {
-    (0..<count).map { index in
+private func makeSamplePages(count: Int, whiteBackground: Bool = false) -> [ReaderPageState] {
+    let (prefix, fillColor) = whiteBackground
+        ? ("manga-test-white-page", UIColor.white)
+        : ("manga-test-page", UIColor.darkGray)
+    return (0..<count).map { index in
         let fileURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("manga-test-page-\(index).png")
+            .appendingPathComponent("\(prefix)-\(index).png")
         if !FileManager.default.fileExists(atPath: fileURL.path) {
             let renderer = UIGraphicsImageRenderer(size: CGSize(width: 100, height: 140))
             let png = renderer.pngData { ctx in
-                UIColor.darkGray.setFill()
+                fillColor.setFill()
                 ctx.fill(CGRect(x: 0, y: 0, width: 100, height: 140))
             }
             try? png.write(to: fileURL)
