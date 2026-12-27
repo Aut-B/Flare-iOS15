@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versione %1$s:</span>
             <ul>
-                <li>I video ricordano la velocità di riproduzione, con nuove opzioni fino a 16×.</li>
-                <li>Passa dal testo originale alla traduzione negli articoli, negli elementi RSS e nei dettagli della galleria.</li>
-                <li>Ricerca ed Esplora mostrano solo le sezioni supportate dall’account selezionato.</li>
-                <li>Risolti alcuni problemi di accesso via web.</li>
+                <li>Modifica il tuo profilo e condividi i profili come immagini.</li>
+                <li>Visualizza l’anteprima delle risposte nella cronologia. Nei dettagli del post trovi schede separate per risposte, citazioni, ricondivisioni e Mi piace.</li>
+                <li>Regola l’interlinea, disponi automaticamente i contenuti multimediali o nascondi il testo dei post nella galleria.</li>
+                <li>Aggiunti Index-Translate e la traduzione dei post citati e delle anteprime delle risposte.</li>
+                <li>Allega contenuti dal selettore di foto di sistema o dal gestore di file quando scrivi un post.</li>
+                <li>Corretti i problemi di caricamento delle immagini e degli a capo in alcuni articoli RSS e di visualizzazione dei risultati dei sondaggi su Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Bentornato!</string>

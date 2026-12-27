@@ -3,10 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Weergawe %1$s:</span>
             <ul>
-                <li>Video’s onthou jou afspeelspoed, met nuwe opsies tot 16×.</li>
-                <li>Wissel tussen die oorspronklike en vertaalde teks in artikels, RSS-inskrywings en galerybesonderhede.</li>
-                <li>Soek en Ontdek wys net afdelings wat die gekose rekening ondersteun.</li>
-                <li>Sommige probleme met webaanmelding is reggestel.</li>
+                <li>Wysig jou profiel en deel profiele as prente.</li>
+                <li>Sien voorskoue van antwoorde in die tydlyn. Bekyk antwoorde, aanhalings, herplasings en laaiks op aparte oortjies by die plasing.</li>
+                <li>Pas reëlspasiëring aan, rangskik media outomaties of versteek die teks in galerymodus.</li>
+                <li>Index-Translate is bygevoeg. Aangehaalde plasings en voorskoue van antwoorde kan ook vertaal word.</li>
+                <li>Kies media met die stelsel se fotokieser of die lêerbestuurder wanneer jy iets plaas.</li>
+                <li>Probleme met prente en reëlbreuke in sekere RSS-artikels en die vertoning van peilingsuitslae op Misskey is reggestel.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Welkom terug!</string>

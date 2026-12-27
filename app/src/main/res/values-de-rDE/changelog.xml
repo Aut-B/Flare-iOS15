@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Version %1$s:</span>
             <ul>
-                <li>Videos merken sich die gewählte Wiedergabegeschwindigkeit. Neue Optionen reichen bis 16×.</li>
-                <li>Wechsle bei Artikeln, RSS-Einträgen und Galeriedetails zwischen Originaltext und Übersetzung.</li>
-                <li>Suche und Entdecken zeigen nur Bereiche an, die das gewählte Konto unterstützt.</li>
-                <li>Einige Probleme bei der Web-Anmeldung wurden behoben.</li>
+                <li>Bearbeite dein Profil und teile Profile als Bild.</li>
+                <li>Sieh dir Antworten direkt in der Timeline an. Die Beitragsdetails zeigen Antworten, Zitate, Reposts und Likes in eigenen Tabs.</li>
+                <li>Passe den Zeilenabstand an, lasse Medien automatisch anordnen oder blende den Beitragstext in der Galerie aus.</li>
+                <li>Index-Translate hinzugefügt. Auch zitierte Beiträge und die Antwortvorschau lassen sich übersetzen.</li>
+                <li>Wähle beim Erstellen eines Beitrags Medien über die Fotoauswahl des Systems oder den Dateimanager aus.</li>
+                <li>Fehler beim Laden von Bildern und bei Zeilenumbrüchen in einigen RSS-Artikeln sowie bei der Anzeige von Misskey-Umfrageergebnissen behoben.</li>
             </ul>
         ]]></string>
 </resources>

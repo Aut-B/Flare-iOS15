@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versjon %1$s:</span>
             <ul>
-                <li>Videoer husker avspillingshastigheten, med nye valg opptil 16×.</li>
-                <li>Bytt mellom originaltekst og oversettelse i artikler, RSS-oppføringer og galleridetaljer.</li>
-                <li>Søk og Utforsk viser bare seksjoner som den valgte kontoen støtter.</li>
-                <li>Rettet noen problemer med innlogging via nettet.</li>
+                <li>Rediger profilen din og del profiler som bilder.</li>
+                <li>Forhåndsvis svar på tidslinjen. Åpne et innlegg for å se svar, sitater, republiseringer og likerklikk i egne faner.</li>
+                <li>Juster linjeavstanden, plasser medier automatisk eller skjul teksten i gallerivisning.</li>
+                <li>Lagt til Index-Translate og oversettelse av siterte innlegg og forhåndsvisninger av svar.</li>
+                <li>Velg medier fra systemets bildevelger eller filbehandler når du skriver et innlegg.</li>
+                <li>Rettet feil med bilder og linjeskift i enkelte RSS-artikler og visning av avstemningsresultater på Misskey.</li>
             </ul>
         ]]></string>
 </resources>

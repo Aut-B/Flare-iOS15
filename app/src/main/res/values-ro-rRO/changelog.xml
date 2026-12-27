@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versiunea %1$s:</span>
             <ul>
-                <li>Videoclipurile rețin viteza de redare, cu opțiuni noi de până la 16×.</li>
-                <li>Comută între textul original și traducere în articole, elemente RSS și detaliile din galerie.</li>
-                <li>Căutarea și descoperirea afișează doar secțiunile acceptate de contul selectat.</li>
-                <li>Au fost remediate unele probleme de autentificare pe web.</li>
+                <li>Editează-ți profilul și distribuie profiluri ca imagini.</li>
+                <li>Previzualizează răspunsurile în cronologie. În detaliile postării găsești file separate pentru răspunsuri, citate, redistribuiri și aprecieri.</li>
+                <li>Reglează spațierea dintre rânduri, aranjează automat conținutul media sau ascunde textul în modul galerie.</li>
+                <li>Am adăugat Index-Translate și traducerea postărilor citate și a previzualizărilor răspunsurilor.</li>
+                <li>Când scrii o postare, alege fișiere media din selectorul foto al sistemului sau din managerul de fișiere.</li>
+                <li>Am corectat încărcarea imaginilor și întreruperile de rând din unele articole RSS și afișarea rezultatelor sondajelor pe Misskey.</li>
             </ul>
         ]]></string>
 </resources>

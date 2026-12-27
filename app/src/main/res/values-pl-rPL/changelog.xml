@@ -5,10 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Wersja %1$s:</span>
             <ul>
-                <li>Filmy zapamiętują szybkość odtwarzania, a nowe opcje sięgają 16×.</li>
-                <li>Przełączaj między oryginałem a tłumaczeniem w artykułach, wpisach RSS i szczegółach galerii.</li>
-                <li>Wyszukiwanie i odkrywanie pokazują tylko sekcje obsługiwane przez wybrane konto.</li>
-                <li>Naprawiono niektóre problemy z logowaniem przez przeglądarkę.</li>
+                <li>Edytuj swój profil i udostępniaj profile jako obrazy.</li>
+                <li>Zobacz podgląd odpowiedzi na osi czasu. W szczegółach wpisu znajdziesz osobne karty odpowiedzi, cytowań, udostępnień i polubień.</li>
+                <li>Dostosuj odstępy między wierszami, włącz automatyczny układ multimediów lub ukryj tekst wpisów w galerii.</li>
+                <li>Dodano Index-Translate oraz tłumaczenie cytowanych wpisów i podglądów odpowiedzi.</li>
+                <li>Podczas pisania wpisu wybierz multimedia z systemowego selektora zdjęć lub menedżera plików.</li>
+                <li>Naprawiono wczytywanie obrazów i podziały wierszy w niektórych artykułach RSS oraz wyświetlanie wyników ankiet w Misskey.</li>
             </ul>
         ]]></string>
 </resources>
