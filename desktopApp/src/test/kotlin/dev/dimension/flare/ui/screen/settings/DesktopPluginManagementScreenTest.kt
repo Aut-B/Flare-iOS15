@@ -49,6 +49,9 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import dev.dimension.flare.common.FileSystemUtilsExt
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.collectPagingState
@@ -673,20 +676,31 @@ class DesktopPluginManagementScreenTest {
     @Composable
     private fun WithComposeMain(content: @Composable () -> Unit) {
         val dispatcher = rememberCoroutineScope().coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher
-        // Keep PreCompose Molecule's Dispatchers.Main on the desktop Compose test thread.
+        val owner =
+            remember {
+                object : ViewModelStoreOwner {
+                    override val viewModelStore = ViewModelStore()
+                }
+            }
+        // Keep PreCompose Molecule's Dispatchers.Main on the desktop Compose test thread
+        // and clear its ViewModelStore before resetting Main so Molecule's global write
+        // observer does not leak onto AWT-EventQueue-0 in subsequent tests.
         remember(dispatcher) {
             if (dispatcher != null) {
                 Dispatchers.setMain(dispatcher)
             }
         }
-        DisposableEffect(dispatcher) {
+        DisposableEffect(dispatcher, owner) {
             onDispose {
+                owner.viewModelStore.clear()
                 if (dispatcher != null) {
                     Dispatchers.resetMain()
                 }
             }
         }
-        content()
+        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+            content()
+        }
     }
 
     private fun fakeMarketplaceState(

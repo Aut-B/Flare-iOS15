@@ -112,7 +112,7 @@ class GalleryContentDisplaySettingsTest {
 
         val layoutOverrideSwitch =
             hasAnyAncestor(hasText("Layout")) and
-                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+                SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 
         compose
             .onAllNodes(layoutOverrideSwitch)
