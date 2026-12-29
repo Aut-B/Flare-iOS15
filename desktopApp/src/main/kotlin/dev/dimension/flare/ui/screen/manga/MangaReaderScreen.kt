@@ -51,7 +51,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -1139,9 +1138,7 @@ private fun DesktopMangaPageSlider(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .graphicsLayer {
-                                scaleX = if (isRtl) -1f else 1f
-                            }.semantics {
+                            .semantics {
                                 contentDescription = positionLabel
                                 stateDescription = pageDescription
                             }.testTag("manga_reader_page_slider"),
