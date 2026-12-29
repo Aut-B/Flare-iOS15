@@ -2,6 +2,7 @@ package dev.dimension.flare.data.network.bluesky
 
 import app.bsky.actor.ProfileViewBasic
 import app.bsky.embed.VideoView
+import app.bsky.feed.GetFeedQueryParams
 import app.bsky.feed.PostView
 import app.bsky.feed.PostViewEmbedUnion
 import dev.dimension.flare.data.model.ProxyMode
@@ -100,6 +101,38 @@ class BlueskyProxyRoutingTest {
             fixture { connections ->
                 val credential = BlueskyCredential.OAuthCredential("https://bsky.social", token(), pdsUrlVerified = true)
                 runCatching { repairTranquilDelegationScopes(credential, "did:plc:controller", proxy) }
+                assertEquals(listOf("account:bsky.social:443"), connections.toList())
+            }
+        }
+
+    @Test
+    fun blueskyOwnedFeedGeolocationUsesTheServiceAccount(): Unit =
+        runBlocking {
+            fixture { connections ->
+                val service = BlueskyService("https://bsky.social", account, BlueskyGeolocationResolver())
+                runCatching {
+                    service.getFeed(
+                        GetFeedQueryParams(
+                            feed = AtUri("at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.feed.generator/thevids"),
+                        ),
+                    )
+                }
+                assertEquals(listOf("account:ip.bsky.app:443", "account:bsky.social:443"), connections.toList())
+            }
+        }
+
+    @Test
+    fun thirdPartyFeedDoesNotResolveGeolocation(): Unit =
+        runBlocking {
+            fixture { connections ->
+                val service = BlueskyService("https://bsky.social", account, BlueskyGeolocationResolver())
+                runCatching {
+                    service.getFeed(
+                        GetFeedQueryParams(
+                            feed = AtUri("at://did:plc:thirdparty/app.bsky.feed.generator/custom"),
+                        ),
+                    )
+                }
                 assertEquals(listOf("account:bsky.social:443"), connections.toList())
             }
         }
