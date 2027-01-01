@@ -22,12 +22,14 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.native.HiddenFromObjC
 
 private const val LOGIN_ACTION = "login"
 
 /** 网页登录入口。桌面 UA 才能走完整的账号密码 / 验证码流程。 */
 private const val INSTAGRAM_LOGIN_URL = "https://www.instagram.com/accounts/login/"
 
+@HiddenFromObjC
 public data object InstagramLoginProvider : LoginPlatformProvider {
     override val platformId: String = INSTAGRAM_PLATFORM_ID
 

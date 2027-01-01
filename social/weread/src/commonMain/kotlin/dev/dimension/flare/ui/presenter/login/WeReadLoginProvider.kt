@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.native.HiddenFromObjC
 
 private const val LOGIN_ACTION = "login"
 
@@ -30,6 +31,7 @@ private const val LOGIN_ACTION = "login"
  * 1. 把 cookie 交给宿主（Swift 侧 `WereadStore`），书架页立刻可用；
  * 2. 写入一个账号壳（`WeReadDataSource`），账号列表和侧边栏才有入口。
  */
+@HiddenFromObjC
 public data object WeReadLoginProvider : LoginPlatformProvider {
     override val platformId: String = WEREAD_PLATFORM_ID
 
