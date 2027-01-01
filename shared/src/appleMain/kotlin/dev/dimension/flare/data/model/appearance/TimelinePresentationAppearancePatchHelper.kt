@@ -1,6 +1,7 @@
 package dev.dimension.flare.data.model.appearance
 
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout
@@ -16,6 +17,7 @@ public object TimelinePresentationAppearancePatchHelper {
 
     public fun layoutOverridesEnabled(patch: AppearancePatch): Boolean =
         patch.contains(AppearanceKeys.TimelineDisplayMode) ||
+            patch.contains(AppearanceKeys.GalleryContentDisplay) ||
             patch.contains(AppearanceKeys.FullWidthPost) ||
             patch.contains(AppearanceKeys.PostActionStyle) ||
             patch.contains(AppearanceKeys.PostActionFixedWidth) ||
@@ -46,6 +48,7 @@ public object TimelinePresentationAppearancePatchHelper {
     ): AppearancePatch =
         patch
             .set(AppearanceKeys.TimelineDisplayMode, appearance.timelineDisplayMode)
+            .set(AppearanceKeys.GalleryContentDisplay, appearance.galleryContentDisplay)
             .set(AppearanceKeys.FullWidthPost, appearance.fullWidthPost)
             .set(AppearanceKeys.PostActionStyle, appearance.postActionStyle)
             .set(AppearanceKeys.PostActionFixedWidth, appearance.postActionFixedWidth)
@@ -54,6 +57,7 @@ public object TimelinePresentationAppearancePatchHelper {
     public fun disableLayoutOverrides(patch: AppearancePatch): AppearancePatch =
         patch
             .clear(AppearanceKeys.TimelineDisplayMode)
+            .clear(AppearanceKeys.GalleryContentDisplay)
             .clear(AppearanceKeys.FullWidthPost)
             .clear(AppearanceKeys.PostActionStyle)
             .clear(AppearanceKeys.PostActionFixedWidth)
@@ -114,6 +118,11 @@ public object TimelinePresentationAppearancePatchHelper {
         patch: AppearancePatch,
         value: TimelineDisplayMode,
     ): AppearancePatch = patch.set(AppearanceKeys.TimelineDisplayMode, value)
+
+    public fun setGalleryContentDisplay(
+        patch: AppearancePatch,
+        value: GalleryContentDisplay,
+    ): AppearancePatch = patch.set(AppearanceKeys.GalleryContentDisplay, value)
 
     public fun setFullWidthPost(
         patch: AppearancePatch,

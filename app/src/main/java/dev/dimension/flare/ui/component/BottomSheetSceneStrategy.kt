@@ -1,5 +1,11 @@
 package dev.dimension.flare.ui.component
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -7,11 +13,26 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.SheetValue
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.scene.OverlayScene
 import androidx.navigation3.scene.Scene
 import androidx.navigation3.scene.SceneStrategy
 import androidx.navigation3.scene.SceneStrategyScope
+import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
+import dev.dimension.flare.ui.component.platform.WindowSizeClass
+import kotlinx.coroutines.launch
+
+internal val LocalBottomSheetExpandRequest: ProvidableCompositionLocal<() -> Unit> =
+    compositionLocalOf { {} }
 
 @OptIn(ExperimentalMaterial3Api::class)
 private class BottomSheetScene<T : Any>(
@@ -23,31 +44,65 @@ private class BottomSheetScene<T : Any>(
     private val onBack: () -> Unit,
 ) : OverlayScene<T> {
     override val entries: List<NavEntry<T>> = listOf(entry)
-    lateinit var sheetState: SheetState
+    private var activeSheetState: SheetState? = null
 
     override val content: @Composable (() -> Unit) = {
-        sheetState =
-            rememberBottomSheetState(
-                initialValue =
-                    if (properties.expandFully) SheetValue.Expanded else SheetValue.PartiallyExpanded,
-                enabledValues =
-                    if (properties.expandFully) {
-                        setOf(SheetValue.Hidden, SheetValue.Expanded)
+        val useDialog =
+            properties.adaptiveDialog && LocalWindowSizeClass.current != WindowSizeClass.Compact
+        if (useDialog) {
+            Dialog(
+                onDismissRequest = { onBack() },
+                properties = properties.dialogProperties,
+            ) {
+                Box(modifier = Modifier.padding(24.dp).imePadding()) {
+                    entry.Content()
+                }
+            }
+        } else {
+            val scope = rememberCoroutineScope()
+            val sheetState =
+                rememberBottomSheetState(
+                    initialValue = SheetValue.Hidden,
+                    enabledValues =
+                        if (properties.expandFully) {
+                            setOf(SheetValue.Hidden, SheetValue.Expanded)
+                        } else {
+                            setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+                        },
+                )
+            DisposableEffect(sheetState) {
+                activeSheetState = sheetState
+                onDispose {
+                    if (activeSheetState === sheetState) {
+                        activeSheetState = null
+                    }
+                }
+            }
+            ModalBottomSheet(
+                onDismissRequest = { onBack() },
+                properties = properties.properties,
+                sheetState = sheetState,
+                contentWindowInsets = {
+                    if (properties.adaptiveDialog) {
+                        BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top)
                     } else {
-                        setOf(SheetValue.Hidden, SheetValue.PartiallyExpanded, SheetValue.Expanded)
+                        BottomSheetDefaults.modalWindowInsets
+                    }
+                },
+            ) {
+                CompositionLocalProvider(
+                    LocalBottomSheetExpandRequest provides {
+                        scope.launch { sheetState.expand() }
                     },
-            )
-        ModalBottomSheet(
-            onDismissRequest = { onBack() },
-            properties = properties.properties,
-            sheetState = sheetState,
-        ) {
-            entry.Content()
+                ) {
+                    entry.Content()
+                }
+            }
         }
     }
 
     override suspend fun onRemove() {
-        sheetState.hide()
+        activeSheetState?.hide()
     }
 
     override fun equals(other: Any?): Boolean {
@@ -101,12 +156,16 @@ internal class BottomSheetSceneStrategy<T : Any> : SceneStrategy<T> {
         fun bottomSheet(
             properties: ModalBottomSheetProperties = ModalBottomSheetProperties(),
             expandFully: Boolean = false,
+            adaptiveDialog: Boolean = false,
+            dialogProperties: DialogProperties = DialogProperties(usePlatformDefaultWidth = false),
         ): Map<String, Any> =
             mapOf(
                 BOTTOMSHEET_KEY to
                     BottomSheetProperties(
                         properties = properties,
                         expandFully = expandFully,
+                        adaptiveDialog = adaptiveDialog,
+                        dialogProperties = dialogProperties,
                     ),
             )
     }
@@ -116,4 +175,6 @@ internal class BottomSheetSceneStrategy<T : Any> : SceneStrategy<T> {
 private data class BottomSheetProperties(
     val properties: ModalBottomSheetProperties,
     val expandFully: Boolean,
+    val adaptiveDialog: Boolean,
+    val dialogProperties: DialogProperties,
 )

@@ -18,12 +18,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
@@ -209,6 +211,38 @@ class AdaptiveGridTest {
                         .fetchSemanticsNode()
                         .layoutInfo.height,
                 )
+            }
+        }
+    }
+
+    @Test
+    fun tilesReachTheGridEdgesWhenCellSizesHaveARemainder() {
+        var width by mutableStateOf(365.dp)
+        var count by mutableIntStateOf(2)
+        composeRule.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                AdaptiveGrid(
+                    itemCount = count,
+                    itemContent = { Box(Modifier.fillMaxSize().testTag("media-$it")) },
+                    modifier = Modifier.width(width).testTag("grid"),
+                )
+            }
+        }
+
+        for (gridWidth in listOf(364.dp, 365.dp)) {
+            for (mediaCount in 2..9) {
+                composeRule.runOnIdle {
+                    width = gridWidth
+                    count = mediaCount
+                }
+                val grid = composeRule.onNodeWithTag("grid").fetchSemanticsNode().boundsInRoot
+                val last = composeRule.onNodeWithTag("media-${mediaCount - 1}").fetchSemanticsNode().boundsInRoot
+                assertEquals(grid.right, last.right, "Trailing edge with $mediaCount images at $gridWidth")
+                assertEquals(grid.bottom, last.bottom, "Bottom edge with $mediaCount images at $gridWidth")
+                if (mediaCount > 4) {
+                    val upperTrailing = composeRule.onNodeWithTag("media-2").fetchSemanticsNode().boundsInRoot
+                    assertEquals(grid.right, upperTrailing.right, "Upper trailing edge at $gridWidth")
+                }
             }
         }
     }

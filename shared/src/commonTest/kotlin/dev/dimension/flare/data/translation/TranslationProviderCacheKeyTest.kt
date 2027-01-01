@@ -8,6 +8,11 @@ class TranslationProviderCacheKeyTest {
     @Test
     fun cacheKeyDifferentiatesDedicatedProviders() {
         assertEquals(
+            "index-translate",
+            AppSettings.TranslateConfig.Provider.IndexTranslate
+                .cacheKey(),
+        )
+        assertEquals(
             "google-web",
             AppSettings.TranslateConfig.Provider.GoogleWeb
                 .cacheKey(),

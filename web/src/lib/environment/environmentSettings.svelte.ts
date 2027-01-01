@@ -16,6 +16,7 @@ export type {
 	AvatarShape,
 	BottomBarBehavior,
 	BottomBarStyle,
+	GalleryContentDisplay,
 	GlobalAppearance,
 	PostActionStyle,
 	Theme,

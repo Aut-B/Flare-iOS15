@@ -1,6 +1,8 @@
+@testable import FlareAppleUI
 import XCTest
 import CoreGraphics
 
+@MainActor
 final class TimelineAutoplayPolicyTests: XCTestCase {
     private func video(_ id: String, group: String? = nil, visible: Bool = true,
                        selected: Bool = true, canStart: Bool = true, distance: Double = 0)

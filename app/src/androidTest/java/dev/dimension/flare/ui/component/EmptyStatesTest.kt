@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.luminance
@@ -31,7 +32,11 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.R
+import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.collectPagingState
+import dev.dimension.flare.common.isEmpty
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
+import dev.dimension.flare.data.datasource.microblog.SearchTabKind
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
@@ -43,10 +48,14 @@ import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiHandle
+import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.presenter.home.SearchState
+import dev.dimension.flare.ui.presenter.home.SearchTabDescriptor
 import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.screen.media.MediaViewerScreen
 import dev.dimension.flare.ui.screen.rss.OPMLImportSheet
@@ -81,23 +90,28 @@ class EmptyStatesTest {
     @get:Rule val compose = createComposeRule()
 
     @Test
-    fun searchWaitsForBothResultsAndRemovesEmptyWhenAUserAppears() {
+    fun searchWaitsForActiveTabResultsAndRemovesEmptyWhenAUserAppears() {
         val users = MutableSharedFlow<List<UiProfile>>(replay = 1)
-        val posts = MutableSharedFlow<List<UiTimelineV2>>(replay = 1)
         compose.setContent {
             val userState by users.collectPagingState()
-            val postState by posts.collectPagingState()
+            val emptyTimeline by remember { flowOf(emptyList<UiTimelineV2>()) }.collectPagingState()
+            val emptyHashtags by remember { flowOf(emptyList<UiHashtag>()) }.collectPagingState()
             TestTheme {
                 LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2)) {
-                    searchContent(userState, postState, {})
+                    searchContent(
+                        searchState(
+                            selectedTabKind = SearchTabKind.Users,
+                            timeline = emptyTimeline,
+                            users = userState,
+                            hashtags = emptyHashtags,
+                        ),
+                    )
                 }
             }
         }
         val empty = compose.onNodeWithText(label(R.string.empty_search_results))
         empty.assertDoesNotExist()
         compose.runOnIdle { users.tryEmit(emptyList()) }
-        empty.assertDoesNotExist()
-        compose.runOnIdle { posts.tryEmit(emptyList()) }
         empty.assertIsDisplayed()
         compose.runOnIdle { users.tryEmit(listOf(profile())) }
         empty.assertDoesNotExist()
@@ -106,14 +120,21 @@ class EmptyStatesTest {
 
     @Test
     fun failedSearchIsNotReportedAsNoResults() {
-        val users = flow<List<UiProfile>> { error("Search failed") }
-        val posts = flowOf(emptyList<UiTimelineV2>())
+        val posts = flow<List<UiTimelineV2>> { error("Search failed") }
         compose.setContent {
-            val userState by users.collectPagingState()
             val postState by posts.collectPagingState()
+            val emptyUsers by remember { flowOf(emptyList<UiProfile>()) }.collectPagingState()
+            val emptyHashtags by remember { flowOf(emptyList<UiHashtag>()) }.collectPagingState()
             TestTheme {
                 LazyVerticalStaggeredGrid(columns = StaggeredGridCells.Fixed(2)) {
-                    searchContent(userState, postState, {})
+                    searchContent(
+                        searchState(
+                            selectedTabKind = SearchTabKind.Timeline,
+                            timeline = postState,
+                            users = emptyUsers,
+                            hashtags = emptyHashtags,
+                        ),
+                    )
                 }
             }
         }
@@ -258,6 +279,60 @@ class EmptyStatesTest {
         empty.assertIsDisplayed()
         compose.runOnIdle { loaded = false }
         empty.assertDoesNotExist()
+    }
+
+    private fun searchState(
+        selectedTabKind: SearchTabKind,
+        timeline: PagingState<UiTimelineV2>,
+        users: PagingState<UiProfile>,
+        hashtags: PagingState<UiHashtag>,
+    ): SearchState {
+        val activeEmpty =
+            when (selectedTabKind) {
+                SearchTabKind.Timeline, SearchTabKind.Gallery -> timeline.isEmpty
+                SearchTabKind.Users -> users.isEmpty
+                SearchTabKind.Hashtags -> hashtags.isEmpty
+            }
+        return object : SearchState {
+            override val query = "query"
+            override val searching = true
+            override val tabs =
+                persistentListOf(
+                    SearchTabDescriptor(
+                        id = selectedTabKind.name.lowercase(),
+                        title = UiText.Raw(selectedTabKind.name),
+                        kind = selectedTabKind,
+                    ),
+                )
+            override val selectedTabId = selectedTabKind.name.lowercase()
+            override val selectedTabKind = selectedTabKind
+            override val selectedTabFilters = persistentListOf<SearchTabFilterOption>()
+            override val selectedFilterId: String? = null
+            override val selectedTimeline = timeline
+            override val selectedUsers = users
+            override val selectedHashtags = hashtags
+            override val isSearchUnavailable = false
+            override val isSelectedTabEmpty = activeEmpty
+            override val isRefreshing = false
+            override val accounts = UiState.Success<ImmutableList<UiProfile>>(persistentListOf())
+            override val defaultAccountType = UiState.Success<AccountType>(AccountType.Guest)
+            override val selectedAccount: UiProfile? = null
+            override val selectedAccountType: AccountType = AccountType.Guest
+
+            override fun search(query: String) {}
+
+            override fun selectTab(tabId: String) {}
+
+            override fun selectFilter(filterId: String) {}
+
+            override suspend fun refreshSuspend() {}
+
+            override fun setAccount(profile: UiProfile) {}
+
+            override fun setAccountKey(key: MicroBlogKey) {}
+
+            override fun recordSelectedUserByKey(userKey: MicroBlogKey) {}
+        }
     }
 
     @Composable

@@ -549,7 +549,12 @@ class TimelineGapTest : RobolectricTest() {
     fun legacyJoinedSingleSourceClosesWithoutFetchingOlderHistory() =
         runTest {
             val accounts =
-                listOf(AccountType.Guest, AccountType.GuestHost("guest:host"), AccountType.Specific(MicroBlogKey("a:@,b", "host")))
+                listOf(
+                    AccountType.Guest,
+                    AccountType.GuestHost("guest:host"),
+                    AccountType.GuestPlugin("manga.example", "guest:host"),
+                    AccountType.Specific(MicroBlogKey("a:@,b", "host")),
+                )
             for ((account, feed) in accounts.flatMap { listOf(it to false, it to true) }) {
                 for (alreadyFilled in listOf(false, true)) {
                     fun item(id: Int): UiTimelineV2 =
@@ -1510,6 +1515,7 @@ class TimelineGapTest : RobolectricTest() {
         runTest {
             for (cancel in listOf(false, true)) {
                 var reject = true
+                var enqueuedCount = 0
                 var refreshJob: Job? = null
                 var response = PagingResult<UiTimelineV2>(listOf(datedPost(10)), nextKey = "tail")
                 val featured = source("featured-$cancel", ordered = false, refreshGapOncePerSession = true) { response }
@@ -1527,22 +1533,28 @@ class TimelineGapTest : RobolectricTest() {
                                     statuses: List<DbStatus>,
                                     allowLongText: Boolean,
                                 ) {
-                                    if (reject) {
-                                        if (cancel) checkNotNull(refreshJob).cancel() else error("Reject transaction")
-                                    }
+                                    enqueuedCount += 1
                                 }
                             },
+                        beforeCommitInTransaction = {
+                            if (reject) {
+                                if (cancel) checkNotNull(refreshJob).cancel() else error("Reject transaction")
+                            }
+                        },
                     )
                 response = PagingResult(listOf(datedPost(20)), nextKey = "gap")
                 refreshJob = launch(start = CoroutineStart.LAZY) { home.load(LoadType.REFRESH, state) }
                 refreshJob.start()
                 refreshJob.join()
                 assertEquals(listOf("10"), contents(home).map { it.statusKey.id })
+                assertEquals(0, enqueuedCount)
                 reject = false
                 home.load(LoadType.REFRESH, state)
+                assertEquals(1, enqueuedCount)
                 assertEquals(1, contents(home).filterIsInstance<UiTimelineV2.Gap>().size)
                 response = PagingResult(listOf(datedPost(30)), nextKey = "unused")
                 home.load(LoadType.REFRESH, state)
+                assertEquals(2, enqueuedCount)
                 assertEquals(1, contents(home).filterIsInstance<UiTimelineV2.Gap>().size)
             }
         }

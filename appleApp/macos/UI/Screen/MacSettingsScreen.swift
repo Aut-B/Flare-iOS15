@@ -9,13 +9,16 @@ import WebKit
 
 struct MacSettingsScreen: View {
     @Environment(\.openWindow) private var openWindow
-    @State private var selectedPane: MacSettingsPane = .accountManagement
+    @Binding var selectedPane: MacSettingsPane
 
     var body: some View {
         TabView(selection: $selectedPane) {
             ForEach(MacSettingsPane.allCases) { pane in
                 NavigationStack {
-                    pane.detail(selectedPane: $selectedPane) {
+                    pane.detail(
+                        selectedPane: $selectedPane,
+                        onOpenMarketplace: { openWindow(id: MacWindowID.pluginMarketplace) }
+                    ) {
                         MacMainWindowCoordinator.shared.open(route: .agentChat(Route.newGenericChatConversationId(), nil), openWindow: openWindow)
                     }
                 }
@@ -33,7 +36,7 @@ struct MacSettingsScreen: View {
     }
 }
 
-private enum MacSettingsPane: String, CaseIterable, Identifiable, Hashable {
+enum MacSettingsPane: String, CaseIterable, Identifiable, Hashable {
     case accountManagement
     case appearance
     case behavior
@@ -120,7 +123,11 @@ private enum MacSettingsPane: String, CaseIterable, Identifiable, Hashable {
     }
 
     @ViewBuilder
-    func detail(selectedPane: Binding<MacSettingsPane>, onCreateWithAI: @escaping () -> Void) -> some View {
+    func detail(
+        selectedPane: Binding<MacSettingsPane>,
+        onOpenMarketplace: @escaping () -> Void,
+        onCreateWithAI: @escaping () -> Void
+    ) -> some View {
         switch self {
         case .accountManagement:
             MacAccountManagementSettingsPane {
@@ -131,7 +138,7 @@ private enum MacSettingsPane: String, CaseIterable, Identifiable, Hashable {
         case .behavior:
             MacBehaviorSettingsPane()
         case .plugins:
-            PluginManagementView(onCreateWithAI: onCreateWithAI)
+            PluginManagementView(onOpenMarketplace: onOpenMarketplace, onCreateWithAI: onCreateWithAI)
         case .localFilter:
             MacLocalFilterSettingsPane()
         case .proxy: ProxySettingsView()
@@ -329,6 +336,7 @@ private struct MacAccountManagementSettingsPane: View {
     @State private var accounts: [AccountsStateAccountItem] = []
     @State private var isLoginSheetPresented = false
     @State private var reloginTarget: ReloginTarget?
+    @State private var editingAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountKey: MicroBlogKey?
     @State private var pendingLogoutAccountName: String?
 
@@ -396,6 +404,20 @@ private struct MacAccountManagementSettingsPane: View {
             }
             .frame(width: 420, height: 540)
         }
+        .sheet(
+            isPresented: Binding(
+                get: { editingAccountKey != nil },
+                set: { if !$0 { editingAccountKey = nil } }
+            )
+        ) {
+            if let editingAccountKey {
+                NavigationStack {
+                    MacAccountEditSheetView(accountKey: editingAccountKey) {
+                        self.editingAccountKey = nil
+                    }
+                }
+            }
+        }
         .alert("logout_title", isPresented: Binding(get: {
             pendingLogoutAccountKey != nil
         }, set: { value in
@@ -431,6 +453,8 @@ private struct MacAccountManagementSettingsPane: View {
                         moveUp: { move(item: item, by: -1) },
                         moveDown: { move(item: item, by: 1) }
                     )
+
+                    accountActionMenuButton(item: item, accountName: user.handle.display)
                 }
             }
             .contentShape(Rectangle())
@@ -443,16 +467,20 @@ private struct MacAccountManagementSettingsPane: View {
         } errorContent: { error in
             Group {
                 if item.account.platformAvailable {
-                    if let target = loginTarget(for: error) {
-                        Button {
-                            reloginTarget = target
-                            isLoginSheetPresented = true
-                        } label: {
+                    HStack(spacing: 8) {
+                        if let target = loginTarget(for: error) {
+                            Button {
+                                reloginTarget = target
+                                isLoginSheetPresented = true
+                            } label: {
+                                UserErrorView(error: error)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
                             UserErrorView(error: error)
                         }
-                        .buttonStyle(.plain)
-                    } else {
-                        UserErrorView(error: error)
+                        Spacer(minLength: 0)
+                        accountActionMenuButton(item: item, accountName: item.account.accountKey.id)
                     }
                 } else {
                     unavailableAccountRow(item.account)
@@ -464,6 +492,19 @@ private struct MacAccountManagementSettingsPane: View {
         } loadingContent: {
             UserLoadingView()
         }
+    }
+
+    private func accountActionMenuButton(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        Menu {
+            accountMenu(item: item, accountName: accountName)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(AccountEditEntryPolicy.accountManagementMenuAction(item: item)?.title.text ?? "Account actions")
     }
 
     private func unavailableAccountRow(_ account: UiAccount) -> some View {
@@ -496,6 +537,17 @@ private struct MacAccountManagementSettingsPane: View {
 
     @ViewBuilder
     private func accountMenu(item: AccountsStateAccountItem, accountName: String?) -> some View {
+        if let action = AccountEditEntryPolicy.accountManagementMenuAction(item: item) {
+            Button {
+                editingAccountKey = item.account.accountKey
+            } label: {
+                Label {
+                    Text(action.title.text)
+                } icon: {
+                    action.icon.image
+                }
+            }
+        }
         Button(role: .destructive) {
             requestLogoutConfirmation(
                 accountKey: item.account.accountKey,
@@ -1054,10 +1106,16 @@ private struct MacStorageSettingsPane: View {
 
     private func clearDatabaseCache() {
         isClearingDatabaseCache = true
-        presenter.state.clearCache()
         Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            isClearingDatabaseCache = false
+            defer { isClearingDatabaseCache = false }
+            do {
+                let reclaimed = try await storagePresenter.clearCacheSuspend()
+                if !reclaimed.boolValue {
+                    notice = MacStorageNotice(title: "storage_title", message: String(localized: "storage_clear_database_cache_busy"))
+                }
+            } catch {
+                notice = MacStorageNotice(title: "error", message: error.localizedDescription)
+            }
         }
     }
 
@@ -1349,13 +1407,6 @@ private struct MacAboutLink: Identifiable {
             subtitle: String(localized: "settings_about_discord_description"),
             icon: .discord,
             url: URL(string: "https://discord.gg/De9NhXBryT")!
-        ),
-        MacAboutLink(
-            id: "localization",
-            titleKey: "settings_about_localization",
-            subtitle: String(localized: "settings_about_localization_description"),
-            icon: .language,
-            url: URL(string: "https://crowdin.com/project/flareapp")!
         ),
         MacAboutLink(
             id: "privacy-policy",

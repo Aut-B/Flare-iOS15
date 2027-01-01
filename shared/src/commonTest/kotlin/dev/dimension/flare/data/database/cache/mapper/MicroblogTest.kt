@@ -4,6 +4,8 @@ import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
 import androidx.paging.testing.TestPager
 import androidx.room3.Room
+import androidx.room3.useReaderConnection
+import androidx.sqlite.async.step
 import dev.dimension.flare.RobolectricTest
 import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.TestFormatter
@@ -141,8 +143,9 @@ class MicroblogTest : RobolectricTest() {
             assertNotNull(savedStatus)
             assertEquals(post.statusKey, savedStatus.content.statusKey)
             assertEquals("发布于 北京", assertIs<UiTimelineV2.Post>(savedStatus.content).authorSubtitle)
-            requireNotNull(savedStatus.text)
-            kotlin.test.assertTrue(savedStatus.text.contains("status text"))
+            val savedSearchText = db.statusSearchText(savedStatus.id)
+            requireNotNull(savedSearchText)
+            kotlin.test.assertTrue(savedSearchText.contains("status text"))
         }
 
     @Test
@@ -233,8 +236,9 @@ class MicroblogTest : RobolectricTest() {
             val savedStatus =
                 db.statusDao().get(statusKey, AccountType.Specific(accountKey)).first()
             assertNotNull(savedStatus)
-            requireNotNull(savedStatus.text)
-            assertTrue(savedStatus.text.contains("new status text"))
+            val savedSearchText = db.statusSearchText(savedStatus.id)
+            requireNotNull(savedSearchText)
+            assertTrue(savedSearchText.contains("new status text"))
         }
 
     @Test
@@ -634,6 +638,45 @@ class MicroblogTest : RobolectricTest() {
 
             assertEquals(expected, projected)
             assertEquals(expected.renderHash, projected.renderHash)
+        }
+
+    @Test
+    fun replyPreviewSurvivesPagingAndUpdatesIndependentlyOfQuotes() =
+        runTest {
+            val accountKey = MicroBlogKey(id = "preview-account", host = "test.com")
+            val user = createUser(MicroBlogKey(id = "preview-user", host = "test.com"), "Preview User")
+
+            fun post(id: String) = createPost(accountKey, user, MicroBlogKey(id = id, host = "test.com"), text = id)
+
+            val root = post("preview-root")
+            val quote = post("original-post")
+            val replies = persistentListOf(post("reply-2"), post("reply-1"))
+            val target = ClickEvent.Deeplink("https://test.com/replies")
+            val loader = TimelineDbPageLoader(db, "reply-preview", TimelineDbPageCache())
+            val options = translationDisplayOptions()
+
+            suspend fun assertRoundTrip(preview: UiTimelineV2.ReplyPreview?) {
+                val item =
+                    UiTimelineV2.TimelinePostItem(
+                        post = root,
+                        presentation = UiTimelineV2.PostPresentation(quotes = persistentListOf(quote), replyPreview = preview),
+                    )
+                saveToDatabase(db, listOf(TimelinePagingMapper.toDb(item, "reply-preview", sortId = 0)))
+                val hydrated = db.pagingTimelineDao().getTimelinePage("reply-preview", offset = 0, limit = 1).single()
+                val expected = TimelinePagingMapper.toUi(hydrated, "reply-preview", options)
+                val projected = assertIs<UiTimelineV2.TimelinePostItem>(loader.load(offset = 0, limit = 1).single().toUi(options))
+                assertEquals(expected, projected)
+                assertEquals(listOf(quote.statusKey), projected.presentation.quotes.map { it.statusKey })
+                val actual = projected.presentation.replyPreview
+                assertEquals(preview?.items?.map { it.statusKey }, actual?.items?.map { it.statusKey })
+                assertEquals(preview?.target, actual?.target)
+                assertEquals(preview?.totalCount, actual?.totalCount)
+            }
+
+            assertRoundTrip(UiTimelineV2.ReplyPreview(replies, target, 4))
+            assertRoundTrip(UiTimelineV2.ReplyPreview(replies, target, 5))
+            assertRoundTrip(UiTimelineV2.ReplyPreview(persistentListOf(), target, 5))
+            assertRoundTrip(null)
         }
 
     @Test
@@ -2539,4 +2582,12 @@ class MicroblogTest : RobolectricTest() {
                 ),
         )
     }
+
+    private suspend fun CacheDatabase.statusSearchText(statusId: String): String? =
+        useReaderConnection { transactor ->
+            transactor.usePrepared("SELECT text FROM DbStatusSearch WHERE statusId = ?") { statement ->
+                statement.bindText(1, statusId)
+                if (statement.step()) statement.getText(0) else null
+            }
+        }
 }

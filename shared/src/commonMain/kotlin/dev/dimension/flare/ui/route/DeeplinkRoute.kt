@@ -3,6 +3,7 @@ package dev.dimension.flare.ui.route
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.UiText
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -15,6 +16,12 @@ import okio.ByteString.Companion.toByteString
 import kotlin.uuid.Uuid
 
 public const val APPSCHEMA: String = "flare"
+
+@Serializable
+public enum class TimelinePageDisplay {
+    List,
+    Grid,
+}
 
 @Serializable
 public sealed class DeeplinkRoute {
@@ -31,6 +38,19 @@ public sealed class DeeplinkRoute {
     @Serializable
     public sealed class Timeline : DeeplinkRoute() {
         @Serializable
+        public data class Page(
+            val accountType: AccountType,
+            val pluginId: String,
+            val platformId: String,
+            val packageHash: String,
+            val pageId: String,
+            val title: UiText,
+            val parameters: Map<String, String> = emptyMap(),
+            val detailStatusKey: MicroBlogKey? = null,
+            val display: TimelinePageDisplay = TimelinePageDisplay.List,
+        ) : Timeline()
+
+        @Serializable
         public data class Source(
             val loaderKey: String,
         ) : Timeline()
@@ -45,18 +65,6 @@ public sealed class DeeplinkRoute {
     public sealed class Status : DeeplinkRoute() {
         @Serializable
         public data class Detail(
-            val statusKey: MicroBlogKey,
-            val accountType: AccountType,
-        ) : Status()
-
-        @Serializable
-        public data class VVOComment(
-            val commentKey: MicroBlogKey,
-            val accountType: AccountType,
-        ) : Status()
-
-        @Serializable
-        public data class VVOStatus(
             val statusKey: MicroBlogKey,
             val accountType: AccountType,
         ) : Status()
@@ -121,6 +129,23 @@ public sealed class DeeplinkRoute {
             val statusKey: MicroBlogKey,
             val accountType: AccountType,
         ) : Gallery()
+    }
+
+    @Serializable
+    public sealed class Manga : DeeplinkRoute() {
+        @Serializable
+        public data class Detail(
+            val mangaKey: MicroBlogKey,
+            val accountType: AccountType,
+        ) : Manga()
+
+        @Serializable
+        public data class Reader(
+            val mangaKey: MicroBlogKey,
+            val chapterId: String,
+            val initialPage: Int? = null,
+            val accountType: AccountType,
+        ) : Manga()
     }
 
     @Serializable

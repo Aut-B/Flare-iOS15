@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.datasource.microblog.handler
 
+import androidx.collection.LruCache
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
 import androidx.paging.PagingData
@@ -7,6 +8,7 @@ import androidx.paging.cachedIn
 import androidx.paging.map
 import dev.dimension.flare.common.CacheData
 import dev.dimension.flare.common.Cacheable
+import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.mapper.toDbUser
@@ -15,6 +17,7 @@ import dev.dimension.flare.data.database.cache.model.DbDirectMessageTimeline
 import dev.dimension.flare.data.database.cache.model.DbMessageItem
 import dev.dimension.flare.data.database.cache.model.DbMessageRoom
 import dev.dimension.flare.data.database.cache.model.DbMessageRoomReference
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.data.datasource.microblog.createSendingDirectMessage
 import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageDelta
 import dev.dimension.flare.data.datasource.microblog.loader.DirectMessageLoader
@@ -35,12 +38,13 @@ import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.withProxy
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlin.native.HiddenFromObjC
@@ -55,6 +59,7 @@ public class DirectMessageHandler(
     private val database: CacheDatabase by koinInject()
     private val accountType = AccountType.Specific(accountKey)
     private val inMemoryBadgeCount = MutableStateFlow<Int?>(null)
+    private val canSendCache = LruCache<MicroBlogKey, Boolean>(maxSize = 128)
 
     public fun list(scope: CoroutineScope): Flow<PagingData<UiDMRoom>> =
         Pager(
@@ -138,16 +143,16 @@ public class DirectMessageHandler(
     public fun roomInfo(roomKey: MicroBlogKey): CacheData<UiDMRoom> =
         Cacheable(
             fetchSource = {
-                saveRooms(listOf(loader.fetchRoomInfo(roomKey)))
+                loader.fetchRoomInfo(roomKey)?.let { saveRooms(listOf(it)) }
             },
             cacheSource = {
                 database
-                    .messageDao()
-                    .getRoomInfo(
-                        roomKey = roomKey,
-                        accountType = accountType,
-                    ).distinctUntilChanged()
-                    .map { room -> room?.content?.copy(unreadCount = room.unreadCount)?.withProxy(ProxyRef.forAccount(accountKey)) }
+                    .observeReaderFirst("DbDirectMessageTimeline") {
+                        database.messageDao().getRoomInfoSync(
+                            roomKey = roomKey,
+                            accountType = accountType,
+                        )
+                    }.map { room -> room?.content?.copy(unreadCount = room.unreadCount)?.withProxy(ProxyRef.forAccount(accountKey)) }
                     .filterNotNull()
                     .combine(loader.runtimeTransformer) { room, transformer ->
                         transformer.room(room)
@@ -215,6 +220,17 @@ public class DirectMessageHandler(
         }
     }
 
+    public suspend fun sendImage(
+        roomKey: MicroBlogKey,
+        image: FileItem,
+    ) {
+        coroutineScope
+            .async {
+                val sentMessage = loader.sendImage(roomKey, image.uploadMedia())
+                saveMessagesAndUpdateRoom(roomKey, listOf(sentMessage))
+            }.await()
+    }
+
     public fun delete(
         roomKey: MicroBlogKey,
         messageKey: MicroBlogKey,
@@ -238,7 +254,11 @@ public class DirectMessageHandler(
     }
 
     public suspend fun fetchNew(roomKey: MicroBlogKey) {
-        val cursor = database.messageDao().getLatestMessage(roomKey)?.remoteCursor
+        val cursor =
+            database.messageDao().getLatestRemoteCursor(
+                roomKey,
+                requireNonNull = loader.useLatestNonNullRemoteCursor,
+            )
         saveDelta(
             roomKey = roomKey,
             delta = loader.fetchNewMessages(roomKey, cursor),
@@ -289,7 +309,13 @@ public class DirectMessageHandler(
             }
         }
 
-    public suspend fun canSend(userKey: MicroBlogKey): Boolean = loader.canSend(userKey)
+    public fun cachedCanSend(userKey: MicroBlogKey): Boolean? = canSendCache[userKey]
+
+    public suspend fun canSend(userKey: MicroBlogKey): Boolean =
+        loader.canSend(userKey).also { result ->
+            currentCoroutineContext().ensureActive()
+            canSendCache.put(userKey, result)
+        }
 
     private suspend fun saveDelta(
         roomKey: MicroBlogKey,
@@ -318,15 +344,16 @@ public class DirectMessageHandler(
         if (rooms.isEmpty()) {
             return
         }
-        val lastMessages = rooms.mapNotNull { it.lastMessage }
+        val lastMessages = rooms.filterNot { it.isGroup && it.users.isEmpty() }.mapNotNull { it.lastMessage }
         val users = rooms.flatMap { it.users } + lastMessages.map { it.user }
-        database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
-        val lastMessageItems =
-            rooms.mapNotNull { room ->
-                room.lastMessage?.toDbMessageItem(room.key)
+        if (users.isNotEmpty()) {
+            database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
+        }
+        if (loader.persistRoomLastMessage) {
+            val lastMessageItems = rooms.mapNotNull { room -> room.lastMessage?.toDbMessageItem(room.key) }
+            if (lastMessageItems.isNotEmpty()) {
+                database.messageDao().insertMessages(lastMessageItems)
             }
-        if (lastMessageItems.isNotEmpty()) {
-            database.messageDao().insertMessages(lastMessageItems)
         }
         database.messageDao().insertReferences(
             rooms.flatMap { room ->
@@ -343,7 +370,7 @@ public class DirectMessageHandler(
                 DbMessageRoom(
                     roomKey = room.key,
                     platformId = loader.platformId,
-                    messageKey = room.lastMessage?.key,
+                    messageKey = room.lastMessage?.key?.takeIf { loader.persistRoomLastMessage },
                 )
             },
         )
@@ -372,7 +399,10 @@ public class DirectMessageHandler(
             return
         }
         val resolvedMessages = messages.withCachedUsers()
-        database.upsertUsers(resolvedMessages.map { it.user.toDbUser(host = accountKey.host) })
+        val users = resolvedMessages.map { it.user }.filter { it.name.raw.isNotBlank() || it.handle.raw.isNotBlank() }
+        if (users.isNotEmpty()) {
+            database.upsertUsers(users.map { it.toDbUser(host = accountKey.host) })
+        }
         database.messageDao().insertMessages(resolvedMessages.map { it.toDbMessageItem(roomKey) })
     }
 
@@ -383,10 +413,10 @@ public class DirectMessageHandler(
         val current =
             database
                 .messageDao()
-                .getRoomInfo(
+                .getRoomInfoSync(
                     roomKey = roomKey,
                     accountType = accountType,
-                ).first()
+                )
                 ?: return
         val latest = database.messageDao().getLatestMessage(roomKey)
         val nextUnreadCount = unreadCount ?: current.unreadCount
@@ -418,8 +448,7 @@ public class DirectMessageHandler(
         val cachedUsers =
             database
                 .userDao()
-                .findByKeys(map { it.user.key })
-                .first()
+                .getByKeys(map { it.user.key })
                 .associateBy { it.userKey }
         return map { item ->
             cachedUsers[item.user.key]?.content?.let { cachedUser ->

@@ -1,13 +1,9 @@
 <script lang="ts">
-	import { createHomeTimelineWithTabsPresenterController } from '@flare/web-presenters/homeTimelineWithTabs.svelte';
+	import { createHomeTimelineWithTabsPresenterController, type UiText } from '@flare/web-presenters/homeTimelineWithTabs.svelte';
 	import { tick } from 'svelte';
-	import type {
-		IconType,
-		UiTimelineTabItem,
-		UiText,
-	} from '@flare/web-presenters/homeTimelineWithTabs.svelte';
 	import AppTopBar from '$lib/components/AppTopBar.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
+	import { tabIconName, tabImageSource } from '$lib/components/tabIcon';
 	import HomeTimelineTabPanel from '$lib/components/home/HomeTimelineTabPanel.svelte';
 	import { localizedUiText } from '$lib/i18n/uiStrings';
 	import { m } from '$lib/paraglide/messages.js';
@@ -105,28 +101,6 @@
 		return localizedUiText(title);
 	}
 
-	function tabIconName(tab: UiTimelineTabItem): string {
-		switch (tab.icon.type) {
-			case 'Material':
-				return tab.icon.icon;
-			case 'Mixed':
-				return tab.icon.icon;
-			default:
-				return 'List';
-		}
-	}
-
-	function tabImageSource(icon: IconType): string | null {
-		switch (icon.type) {
-			case 'Url':
-				return icon.url;
-			case 'FavIcon':
-				return `https://icons.duckduckgo.com/ip3/${icon.host}.ico`;
-			default:
-				return null;
-		}
-	}
-
 	function refreshSelectedTimeline(): void {
 		refreshRequestId += 1;
 	}
@@ -162,7 +136,7 @@
 							{#if imageSource}
 								<img class="home-tab-icon" src={imageSource} alt="" loading="lazy" />
 							{:else}
-								<FaIcon name={tabIconName(tab)} size={15} />
+								<FaIcon name={tabIconName(tab.icon)} size={15} />
 							{/if}
 							<span>{tabTitle(tab.title)}</span>
 						</button>

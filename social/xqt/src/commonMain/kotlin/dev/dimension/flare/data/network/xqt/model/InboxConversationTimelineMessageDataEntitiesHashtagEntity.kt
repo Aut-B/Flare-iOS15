@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param indices
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataEntitiesHashtagEntity(
+internal class InboxConversationTimelineMessageDataEntitiesHashtagEntity(
     @SerialName(value = "text")
     val text: kotlin.String? = null,
     @SerialName(value = "indices")

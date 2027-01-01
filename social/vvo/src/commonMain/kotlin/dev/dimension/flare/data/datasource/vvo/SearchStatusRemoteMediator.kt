@@ -16,16 +16,19 @@ internal class SearchStatusRemoteMediator(
     private val service: VVOService,
     private val accountKey: MicroBlogKey,
     private val query: String,
+    private val searchType: String = "1",
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey: String =
         buildString {
             append("search_")
+            append(searchType)
+            append("_")
             append(query)
             append(accountKey.toString())
         }
 
     private val containerId by lazy {
-        "100103type=1&q=$query&t="
+        "100103type=$searchType&q=$query&t="
     }
 
     override suspend fun load(

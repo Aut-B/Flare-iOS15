@@ -1,6 +1,6 @@
 package dev.dimension.flare.ui.humanizer
 
-import dev.dimension.flare.di.koinInject
+import dev.dimension.flare.di.koinGet
 import kotlin.math.round
 import kotlin.native.HiddenFromObjC
 import kotlin.time.Instant
@@ -11,7 +11,8 @@ internal fun Float.humanizePercentage(): String {
 }
 
 internal object Formatter {
-    val platformFormatter: PlatformFormatter by koinInject()
+    val platformFormatter: PlatformFormatter
+        get() = koinGet()
 
     internal fun Long.humanize(): String = platformFormatter.formatNumber(number = this)
 

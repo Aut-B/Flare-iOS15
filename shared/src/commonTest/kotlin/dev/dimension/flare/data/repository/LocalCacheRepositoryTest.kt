@@ -166,6 +166,41 @@ class LocalCacheRepositoryTest : RobolectricTest() {
             assertEquals(listOf(user.key), repository.listViewedUsers(limit = 10).map { it.key })
         }
 
+    @Test
+    fun searchPostsAndUsersHandleShortQueriesAndSpecialCharacters() =
+        runTest {
+            val accountKey = MicroBlogKey("viewer", "example.social")
+            val user = createUser(MicroBlogKey("special", "example.social"), "AI 100% User")
+            val decoyUser = createUser(MicroBlogKey("decoy", "example.social"), "1000 User")
+            val match =
+                createPost(
+                    accountKey = accountKey,
+                    user = user,
+                    statusKey = MicroBlogKey("match-special", "example.social"),
+                    text = "AI đạt 100% foo_bar",
+                )
+            val decoy =
+                createPost(
+                    accountKey = accountKey,
+                    user = decoyUser,
+                    statusKey = MicroBlogKey("decoy-special", "example.social"),
+                    text = "1000 fooxbar",
+                )
+            saveToDatabase(
+                db,
+                listOf(
+                    TimelinePagingMapper.toDb(match, pagingKey = "home", sortId = 1),
+                    TimelinePagingMapper.toDb(decoy, pagingKey = "home", sortId = 2),
+                ),
+            )
+
+            assertEquals(listOf(match.statusKey), repository.searchPosts(query = "AI", limit = 10).map { it.statusKey })
+            assertEquals(listOf(match.statusKey), repository.searchPosts(query = "100%", limit = 10).map { it.statusKey })
+            assertEquals(listOf(match.statusKey), repository.searchPosts(query = "foo_bar", limit = 10).map { it.statusKey })
+            assertEquals(listOf(user.key), repository.searchUsers(query = "AI", limit = 10).map { it.key })
+            assertEquals(listOf(user.key), repository.searchUsers(query = "100%", limit = 10).map { it.key })
+        }
+
     private fun createPost(
         accountKey: MicroBlogKey,
         user: UiProfile,

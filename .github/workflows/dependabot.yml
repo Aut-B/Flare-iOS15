@@ -17,7 +17,20 @@ jobs:
           github-token: "${{ secrets.GITHUB_TOKEN }}"
 
       - name: Approve a PR
-        run: gh pr review --approve "$PR_URL"
+        run: |
+          set +e
+          output=$(gh pr review --approve "$PR_URL" 2>&1)
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          if printf '%s' "$output" | grep -q "GitHub Actions is not permitted to approve pull requests"; then
+            echo "::warning::$output (Enable 'Allow GitHub Actions to create and approve pull requests' in Repository Settings -> Actions -> General -> Workflow permissions to approve automatically.)"
+            exit 0
+          fi
+          printf '%s\n' "$output" >&2
+          exit "$status"
         env:
           PR_URL: ${{github.event.pull_request.html_url}}
           GH_TOKEN: ${{secrets.GITHUB_TOKEN}}

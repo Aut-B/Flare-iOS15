@@ -1,16 +1,19 @@
 package dev.dimension.flare.buildlogic
 
 import org.gradle.api.DefaultTask
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
-import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import java.util.zip.ZipFile
 
-@CacheableTask
 abstract class GenerateGraphemePropertiesTask : DefaultTask() {
+    init {
+        group = "codegen"
+        description = "Regenerates tracked Unicode grapheme cluster property data from the pinned UCD archive."
+        outputs.upToDateWhen { false }
+    }
+
     @get:Input
     val sourceUrl = "https://www.unicode.org/Public/16.0.0/ucd/UCD.zip"
 
@@ -20,8 +23,8 @@ abstract class GenerateGraphemePropertiesTask : DefaultTask() {
     @get:Internal
     val offline = project.gradle.startParameter.isOffline
 
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
+    @get:Internal
+    abstract val outputFile: RegularFileProperty
 
     @TaskAction
     fun generate() {
@@ -89,6 +92,7 @@ abstract class GenerateGraphemePropertiesTask : DefaultTask() {
             }
         val source =
             buildString {
+                append("@file:Suppress(\"ktlint:standard:argument-list-wrapping\")\n\n")
                 append("package dev.dimension.flare.common\n\n")
                 append("// Generated from Unicode 16.0.0 UCD by generateGraphemeProperties.\n")
                 append("// Copyright © 2024 Unicode, Inc. License: https://www.unicode.org/license.txt\n")
@@ -96,7 +100,7 @@ abstract class GenerateGraphemePropertiesTask : DefaultTask() {
                 boundaries.chunked(10).forEach { row -> append("        " + row.joinToString(", ") { "0x%08X".format(it) } + ",\n") }
                 append("    )\n")
             }
-        val output = outputDirectory.file("dev/dimension/flare/common/GraphemePropertyData.kt").get().asFile
+        val output = outputFile.get().asFile
         output.parentFile.mkdirs()
         output.writeText(source)
     }

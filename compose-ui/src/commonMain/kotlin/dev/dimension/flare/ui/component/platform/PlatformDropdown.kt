@@ -10,6 +10,7 @@ internal expect fun PlatformDropdownMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    focusable: Boolean = true,
     content: @Composable PlatformDropdownMenuScope.() -> Unit,
 )
 

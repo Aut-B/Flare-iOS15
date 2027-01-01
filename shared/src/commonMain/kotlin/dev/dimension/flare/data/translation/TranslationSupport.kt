@@ -1,17 +1,22 @@
 package dev.dimension.flare.data.translation
 
+import dev.dimension.flare.common.Locale
 import dev.dimension.flare.data.database.cache.model.TranslationDisplayOptions
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.model.AiPromptDefaults
 import dev.dimension.flare.data.datastore.model.AppSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 internal object TranslationSettingsSupport {
     fun displayOptionsFlow(appDataStore: AppDataStore): Flow<TranslationDisplayOptions> =
-        appDataStore.appSettingsStore.data
-            .map(::displayOptions)
+        combine(
+            appDataStore.appSettingsStore.data,
+            pluginTranslationServiceOrNull()?.providers ?: flowOf(emptyList()),
+        ) { settings, _ -> displayOptions(settings) }
             .distinctUntilChanged()
 
     fun displayOptions(settings: AppSettings): TranslationDisplayOptions =
@@ -21,6 +26,8 @@ internal object TranslationSettingsSupport {
             providerCacheKey = settings.translationProviderCacheKey(),
             preferPlatformTranslation =
                 settings.translateConfig.preTranslate && settings.translateConfig.preferPlatformTranslation,
+            targetLanguage = Locale.language,
+            showOriginalWithTranslation = settings.translateConfig.showOriginalWithTranslation,
         )
 }
 
@@ -29,12 +36,17 @@ internal object TranslationPromptFormatter {
         settings: AppSettings,
         targetLanguage: String,
         sourceTemplate: String,
-    ): String =
-        settings.aiConfig.translatePrompt
-            .ifBlank {
+    ): String {
+        val prompt =
+            if (settings.translateConfig.provider == AppSettings.TranslateConfig.Provider.IndexTranslate) {
                 AiPromptDefaults.TRANSLATE_PROMPT
-            }.replace("{target_language}", targetLanguage)
+            } else {
+                settings.aiConfig.translatePrompt.ifBlank { AiPromptDefaults.TRANSLATE_PROMPT }
+            }
+        return prompt
+            .replace("{target_language}", targetLanguage)
             .replace("{source_text}", sourceTemplate)
+    }
 }
 
 internal object TranslationResponseSanitizer {

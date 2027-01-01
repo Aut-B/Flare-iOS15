@@ -8,17 +8,20 @@ import androidx.room3.Embedded
 import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
+import androidx.room3.RawQuery
 import androidx.room3.RewriteQueriesToDropUnusedColumns
+import androidx.room3.RoomRawQuery
 import androidx.room3.Transaction
 import androidx.room3.Update
 import androidx.room3.Upsert
-import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbPagingKey
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
 import dev.dimension.flare.data.database.cache.model.DbStatusReferenceWithStatus
+import dev.dimension.flare.data.database.cache.model.DbStatusSearch
 import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
 import dev.dimension.flare.data.database.cache.model.DbStatusWithUser
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationReference
@@ -44,8 +47,8 @@ internal data class DbPagingTimelineVersion(
     val statusId: String,
     val sortId: Long,
     val messageRenderHash: Int?,
-    val semanticReferenceSignature: String,
-    val presentationReferenceSignature: String,
+    val semanticReferenceSignature: Long,
+    val presentationReferenceSignature: Long,
     val contentRevision: Long,
     val _id: String,
 )
@@ -64,20 +67,23 @@ private const val TIMELINE_WITH_STATUS_QUERY =
         "DbPagingTimeline.statusId AS statusId, " +
         "DbPagingTimeline.sortId AS sortId, " +
         "DbPagingTimeline.isGap AS isGap, " +
-        "DbPagingTimeline.message AS message, " +
-        "DbPagingTimeline.notificationKey AS notificationKey, " +
         "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
         "DbPagingTimeline.semanticReferenceSignature AS semanticReferenceSignature, " +
         "DbPagingTimeline.presentationReferenceSignature AS presentationReferenceSignature, " +
         "DbPagingTimeline.contentRevision AS contentRevision, " +
+        "DbPagingTimeline.notificationKey AS notificationKey, " +
+        "DbPagingTimeline.messageUserKey AS messageUserKey, " +
         "DbPagingTimeline._id AS _id, " +
+        "DbPagingTimeline.message AS message, " +
+        "DbPagingTimeline.replyPreview AS replyPreview, " +
+        "DbStatus.id AS status_id, " +
         "DbStatus.statusKey AS status_statusKey, " +
         "DbStatus.accountType AS status_accountType, " +
-        "DbStatus.content AS status_content, " +
         "DbStatus.contentFingerprint AS status_contentFingerprint, " +
         "DbStatus.renderHash AS status_renderHash, " +
-        "DbStatus.text AS status_text, " +
-        "DbStatus.id AS status_id " +
+        "DbStatus.authorUserKey AS status_authorUserKey, " +
+        "DbStatus.hasMultiUser AS status_hasMultiUser, " +
+        "DbStatus.content AS status_content " +
         "FROM DbPagingTimeline " +
         "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId "
 
@@ -109,7 +115,7 @@ internal suspend fun PagingTimelineDao.getTimelineItemsInCurrentTransaction(
     return hydrateTimelineRows(pagingKey, orderedRoots)
 }
 
-private suspend fun PagingTimelineDao.hydrateTimelineRows(
+internal suspend fun PagingTimelineDao.hydrateTimelineRows(
     pagingKey: String,
     roots: List<DbTimelineRootRow>,
 ): List<DbPagingTimelineWithStatus> {
@@ -234,8 +240,27 @@ private suspend fun PagingTimelineDao.hydrateTimelineRows(
     }
 }
 
+internal suspend fun PagingTimelineDao.getHydratedItemInCurrentTransaction(
+    pagingKey: String,
+    accountType: DbAccountType,
+): DbPagingTimelineWithStatus? {
+    val root = getTimelineRootRow(pagingKey, accountType) ?: return null
+    return hydrateTimelineRows(pagingKey, listOf(root)).firstOrNull()
+}
+
+internal data class DbTimelineRootMeta(
+    val timelineId: String,
+    val statusId: String,
+    val sortId: Long,
+    val isGap: Boolean,
+    val messageRenderHash: Int?,
+    val semanticReferenceSignature: Long,
+    val presentationReferenceSignature: Long,
+    val contentRevision: Long,
+)
+
 @Dao
-@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
+@DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface PagingTimelineDao {
     @Transaction
     @Query(
@@ -259,7 +284,7 @@ internal interface PagingTimelineDao {
     @Query(
         TIMELINE_WITH_STATUS_QUERY +
             "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
-            "ORDER BY DbPagingTimeline.sortId " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
             "LIMIT :limit OFFSET :offset",
     )
     suspend fun getTimelineRootRows(
@@ -267,6 +292,53 @@ internal interface PagingTimelineDao {
         offset: Int,
         limit: Int,
     ): List<DbTimelineRootRow>
+
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId >= :afterSortId " +
+            "AND (DbPagingTimeline.sortId > :afterSortId OR DbPagingTimeline._id > :afterTimelineId) " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getTimelineRootRowsAfter(
+        pagingKey: String,
+        afterSortId: Long,
+        afterTimelineId: String,
+        limit: Int,
+    ): List<DbTimelineRootRow>
+
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getTimelineRootRow(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbTimelineRootRow?
+
+    @Query(
+        "SELECT " +
+            "DbPagingTimeline._id AS timelineId, " +
+            "DbPagingTimeline.statusId AS statusId, " +
+            "DbPagingTimeline.sortId AS sortId, " +
+            "DbPagingTimeline.isGap AS isGap, " +
+            "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
+            "DbPagingTimeline.semanticReferenceSignature AS semanticReferenceSignature, " +
+            "DbPagingTimeline.presentationReferenceSignature AS presentationReferenceSignature, " +
+            "DbPagingTimeline.contentRevision AS contentRevision " +
+            "FROM DbPagingTimeline " +
+            "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getTimelineRootMeta(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbTimelineRootMeta?
 
     // An additional pagingKey predicate can make SQLite scan the whole timeline instead of seeking its primary keys.
     @Query(TIMELINE_WITH_STATUS_QUERY + "WHERE DbPagingTimeline._id IN (:timelineIds)")
@@ -318,7 +390,7 @@ internal interface PagingTimelineDao {
             "FROM DbPagingTimeline " +
             "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
             "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
-            "ORDER BY DbPagingTimeline.sortId " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
             "LIMIT :limit OFFSET :offset",
     )
     suspend fun getTimelinePageIdentities(
@@ -328,12 +400,44 @@ internal interface PagingTimelineDao {
     ): List<DbTimelinePageIdentity>
 
     @Query(
+        "SELECT " +
+            "DbPagingTimeline.statusId AS statusId, " +
+            "DbPagingTimeline._id AS timelineId, " +
+            "DbPagingTimeline.sortId AS sortId, " +
+            "DbPagingTimeline.messageRenderHash AS messageRenderHash, " +
+            "DbPagingTimeline.contentRevision AS contentRevision " +
+            "FROM DbPagingTimeline " +
+            "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId >= :afterSortId " +
+            "AND (DbPagingTimeline.sortId > :afterSortId OR DbPagingTimeline._id > :afterTimelineId) " +
+            "ORDER BY DbPagingTimeline.sortId, DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getTimelinePageIdentitiesAfter(
+        pagingKey: String,
+        afterSortId: Long,
+        afterTimelineId: String,
+        limit: Int,
+    ): List<DbTimelinePageIdentity>
+
+    @Query("SELECT revision FROM DbTimelineRevision WHERE pagingKey = :pagingKey")
+    suspend fun getTimelineRevision(pagingKey: String): Long?
+
+    @Query(
         "SELECT COUNT(*) FROM DbPagingTimeline " +
             "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
-            "WHERE DbPagingTimeline.pagingKey = :pagingKey AND DbPagingTimeline.sortId <= (" +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbPagingTimeline.sortId <= (" +
             "SELECT anchor.sortId FROM DbPagingTimeline AS anchor " +
             "INNER JOIN DbStatus AS status ON status.id = anchor.statusId " +
-            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId)",
+            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId) " +
+            "AND (" +
+            "DbPagingTimeline.sortId < (" +
+            "SELECT anchor.sortId FROM DbPagingTimeline AS anchor " +
+            "INNER JOIN DbStatus AS status ON status.id = anchor.statusId " +
+            "WHERE anchor.pagingKey = :pagingKey AND anchor._id = :timelineId) " +
+            "OR DbPagingTimeline._id <= :timelineId)",
     )
     suspend fun getTimelineSizeThrough(
         pagingKey: String,
@@ -343,22 +447,98 @@ internal interface PagingTimelineDao {
     @Transaction
     @RewriteQueriesToDropUnusedColumns
     @Query(
-        "SELECT * FROM DbStatus " +
-            "WHERE DbStatus.text like :query",
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :query",
     )
     fun searchHistoryPagingSource(query: String): PagingSource<Int, DbStatusWithReference>
 
     @Transaction
     @RewriteQueriesToDropUnusedColumns
     @Query(
-        "SELECT * FROM DbStatus " +
-            "WHERE DbStatus.text LIKE :query ESCAPE '\\' " +
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :query ESCAPE '\\' " +
             "LIMIT :limit",
     )
     suspend fun searchCachedStatuses(
         query: String,
         limit: Int,
     ): List<DbStatusWithReference>
+
+    suspend fun searchCachedStatusesLike(
+        likePattern: String,
+        limit: Int,
+    ): List<DbStatusWithReference> = searchCachedStatuses(query = likePattern, limit = limit)
+
+    @Transaction
+    @RewriteQueriesToDropUnusedColumns
+    @Query(
+        "SELECT DbStatus.* FROM DbStatus " +
+            "INNER JOIN DbStatusSearch ON DbStatusSearch.statusId = DbStatus.id " +
+            "WHERE DbStatusSearch.text LIKE :likePattern ESCAPE '\\' " +
+            "ORDER BY DbStatusSearch.rowid " +
+            "LIMIT :limit OFFSET :offset",
+    )
+    suspend fun searchCachedStatusesLikePage(
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbStatusWithReference>
+
+    @Transaction
+    @RawQuery(observedEntities = [DbStatus::class, DbStatusSearch::class])
+    suspend fun searchCachedStatusesRaw(query: RoomRawQuery): List<DbStatusWithReference>
+
+    suspend fun searchCachedStatusesFts(
+        ftsPhrase: String,
+        likePattern: String,
+        limit: Int,
+    ): List<DbStatusWithReference> =
+        searchCachedStatusesRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbStatus.* " +
+                        "FROM DbStatusSearchFts " +
+                        "INNER JOIN DbStatusSearch ON DbStatusSearch.rowid = DbStatusSearchFts.rowid " +
+                        "INNER JOIN DbStatus ON DbStatus.id = DbStatusSearch.statusId " +
+                        "WHERE DbStatusSearchFts MATCH ? " +
+                        "AND DbStatusSearch.text LIKE ? ESCAPE '\\' " +
+                        "ORDER BY DbStatusSearchFts.rowid " +
+                        "LIMIT ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindLong(3, limit.toLong())
+                },
+            ),
+        )
+
+    suspend fun searchCachedStatusesFtsPage(
+        ftsPhrase: String,
+        likePattern: String,
+        offset: Int,
+        limit: Int,
+    ): List<DbStatusWithReference> =
+        searchCachedStatusesRaw(
+            RoomRawQuery(
+                sql =
+                    "SELECT DbStatus.* " +
+                        "FROM DbStatusSearchFts " +
+                        "INNER JOIN DbStatusSearch ON DbStatusSearch.rowid = DbStatusSearchFts.rowid " +
+                        "INNER JOIN DbStatus ON DbStatus.id = DbStatusSearch.statusId " +
+                        "WHERE DbStatusSearchFts MATCH ? " +
+                        "AND DbStatusSearch.text LIKE ? ESCAPE '\\' " +
+                        "ORDER BY DbStatusSearchFts.rowid " +
+                        "LIMIT ? OFFSET ?",
+                onBindStatement = { statement ->
+                    statement.bindText(1, ftsPhrase)
+                    statement.bindText(2, likePattern)
+                    statement.bindLong(3, limit.toLong())
+                    statement.bindLong(4, offset.toLong())
+                },
+            ),
+        )
 
     @Transaction
     @Query(
@@ -371,6 +551,18 @@ internal interface PagingTimelineDao {
         pagingKey: String,
         accountType: DbAccountType,
     ): Flow<DbPagingTimelineWithStatus?>
+
+    @Transaction
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbPagingTimeline.pagingKey = :pagingKey " +
+            "AND DbStatus.accountType = :accountType " +
+            "LIMIT 1",
+    )
+    suspend fun getSync(
+        pagingKey: String,
+        accountType: DbAccountType,
+    ): DbPagingTimelineWithStatus?
 
     @Transaction
     @Query(
@@ -469,6 +661,95 @@ internal interface PagingTimelineDao {
     )
     suspend fun getByPagingKey(pagingKey: String): List<DbPagingTimeline>
 
+    @Query("SELECT _id FROM DbPagingTimeline WHERE pagingKey = :pagingKey")
+    suspend fun getIdsByPagingKey(pagingKey: String): List<String>
+
+    @Query("DELETE FROM DbPagingTimeline WHERE _id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
+    @Query(
+        "SELECT statusId FROM DbPagingTimeline " +
+            "WHERE pagingKey = :pagingKey AND statusId IN (:statusIds) " +
+            "UNION " +
+            "SELECT presentation.referenceStatusId FROM timeline_item_presentation_reference AS presentation " +
+            "INNER JOIN DbPagingTimeline AS timeline " +
+            "ON timeline.pagingKey = presentation.pagingKey AND timeline._id = presentation.timelineId " +
+            "WHERE timeline.pagingKey = :pagingKey " +
+            "AND presentation.presentationType = 'InlineParent' " +
+            "AND presentation.referenceStatusId IN (:statusIds)",
+    )
+    suspend fun getExistingStatusOrInlineParentIdsChunk(
+        pagingKey: String,
+        statusIds: List<String>,
+    ): List<String>
+
+    // :statusIds appears twice in the UNION query, so cap each chunk at 400 (802 bind params < 999 limit).
+    suspend fun getExistingStatusOrInlineParentIds(
+        pagingKey: String,
+        statusIds: List<String>,
+    ): List<String> =
+        when {
+            statusIds.isEmpty() -> emptyList()
+            statusIds.size <= DUAL_IN_CHUNK_SIZE -> getExistingStatusOrInlineParentIdsChunk(pagingKey, statusIds)
+            else ->
+                statusIds
+                    .chunked(DUAL_IN_CHUNK_SIZE)
+                    .flatMap { chunk -> getExistingStatusOrInlineParentIdsChunk(pagingKey, chunk) }
+                    .distinct()
+        }
+
+    @Query(
+        "SELECT t.pagingKey, t._id FROM DbPagingTimeline AS t " +
+            "INNER JOIN DbStatus AS s ON s.id = t.statusId " +
+            "WHERE s.accountType = :accountType AND s.authorUserKey = :userKey " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbPagingTimeline AS t " +
+            "INNER JOIN DbStatus AS s ON s.id = t.statusId " +
+            "WHERE s.accountType = :accountType AND t.messageUserKey = :userKey " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN status_reference AS sr ON sr.referenceStatusId = ref.id " +
+            "INNER JOIN DbPagingTimeline AS t ON t.statusId = sr.statusId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN timeline_item_presentation_reference AS p ON p.referenceStatusId = ref.id " +
+            "INNER JOIN DbPagingTimeline AS t ON t.pagingKey = p.pagingKey AND t._id = p.timelineId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType " +
+            "UNION " +
+            "SELECT t.pagingKey, t._id FROM DbStatus AS ref " +
+            "INNER JOIN status_reference AS nested ON nested.referenceStatusId = ref.id " +
+            "INNER JOIN timeline_item_presentation_reference AS p " +
+            "ON p.referenceStatusId = nested.statusId AND p.presentationType = 'InlineParent' " +
+            "INNER JOIN DbPagingTimeline AS t ON t.pagingKey = p.pagingKey AND t._id = p.timelineId " +
+            "INNER JOIN DbStatus AS root ON root.id = t.statusId " +
+            "WHERE ref.accountType = :accountType AND ref.authorUserKey = :userKey " +
+            "AND root.accountType = :accountType",
+    )
+    suspend fun findTimelineIdsByUserCandidate(
+        accountType: DbAccountType,
+        userKey: MicroBlogKey,
+    ): List<DbTimelineRowKey>
+
+    @Transaction
+    @Query(
+        TIMELINE_WITH_STATUS_QUERY +
+            "WHERE DbStatus.accountType = :accountType " +
+            "AND DbStatus.hasMultiUser = 1 " +
+            "AND (:afterId IS NULL OR DbPagingTimeline._id > :afterId) " +
+            "ORDER BY DbPagingTimeline._id " +
+            "LIMIT :limit",
+    )
+    suspend fun getMultiUserByAccountTypeWithStatus(
+        accountType: DbAccountType,
+        afterId: String?,
+        limit: Int,
+    ): List<DbPagingTimelineWithStatus>
+
     @Query(
         "SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey " +
             "UNION " +
@@ -512,8 +793,17 @@ internal interface PagingTimelineDao {
     @Query("SELECT accountKeys FROM DbPagingKey WHERE pagingKey = :pagingKey")
     suspend fun getAccountKeys(pagingKey: String): String?
 
+    @Query("DELETE FROM DbStatusSearch WHERE statusId IN (SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey AND isGap = 1)")
+    suspend fun deleteGapSearch(pagingKey: String)
+
     @Query("DELETE FROM DbStatus WHERE id IN (SELECT statusId FROM DbPagingTimeline WHERE pagingKey = :pagingKey AND isGap = 1)")
-    suspend fun deleteGaps(pagingKey: String)
+    suspend fun deleteGapStatuses(pagingKey: String)
+
+    @Transaction
+    suspend fun deleteGaps(pagingKey: String) {
+        deleteGapSearch(pagingKey)
+        deleteGapStatuses(pagingKey)
+    }
 
     @Transaction
     suspend fun clearHomeTimeline(pagingKey: String) {
@@ -615,6 +905,16 @@ internal interface PagingTimelineDao {
             paging_key = paging_key,
         )
 
+    @Query(
+        "SELECT DISTINCT DbPagingTimeline.pagingKey FROM DbPagingTimeline " +
+            "INNER JOIN DbStatus ON DbStatus.id = DbPagingTimeline.statusId " +
+            "WHERE DbStatus.accountType = :accountType",
+    )
+    suspend fun getPagingKeysByAccountType(accountType: DbAccountType): List<String>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM DbPagingTimeline WHERE pagingKey = :pagingKey AND isGap = 0)")
+    suspend fun anyNonGapPaging(pagingKey: String): Boolean
+
     @Query("DELETE FROM DbPagingTimeline")
     suspend fun clear()
 
@@ -664,3 +964,10 @@ internal interface PagingTimelineDao {
         prevKey: String,
     )
 }
+
+internal data class DbTimelineRowKey(
+    val pagingKey: String,
+    val _id: String,
+)
+
+private const val DUAL_IN_CHUNK_SIZE = 400

@@ -5,35 +5,139 @@ import SwiftUI
 public func loginCookieSnapshot(
     cookies: [HTTPCookie],
     probes: [LoginCookieProbe],
-    fallbackUrl: String
+    fallbackUrl: String,
+    userAgent: String? = nil
 ) -> LoginCookieSnapshot {
     let fallbackURL = URL(string: fallbackUrl)
     let rawHeader =
         cookies
-            .filter { $0.matchesLogin(url: fallbackURL) }
+            .filter { $0.matchesRequest(url: fallbackURL) }
             .map { "\($0.name)=\($0.value)" }
             .joined(separator: "; ")
-    let preferredCookies = cookies.sorted {
-        if $0.path.count != $1.path.count { return $0.path.count > $1.path.count }
-        let domains = [$0.domain, $1.domain].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
-        if domains[0].count != domains[1].count { return domains[0].count > domains[1].count }
-        return !$0.domain.hasPrefix(".") && $1.domain.hasPrefix(".")
-    }
+    let preferredCookies = cookies.sortedByRequestSpecificity()
+    var seen = Set<[String]>()
     let values = probes.flatMap { probe -> [LoginCookieValue] in
         let url = URL(string: probe.url)
-        var names = Set(probe.names)
+        let names = Set(probe.names)
         return preferredCookies.compactMap { cookie in
-            guard cookie.matchesLogin(url: url), names.remove(cookie.name) != nil else { return nil }
-            return LoginCookieValue(sourceUrl: probe.url, name: cookie.name, value: cookie.value)
+            guard cookie.matchesRequest(url: url), probe.captureAll || names.contains(cookie.name),
+                seen.insert([probe.url, cookie.name, cookie.domain, cookie.path]).inserted else { return nil }
+            let attributes = LoginCookieAttributes(
+                domain: cookie.domain,
+                hostOnly: nil,
+                path: cookie.path,
+                expiresAt: cookie.expiresDate.map { KotlinLong(longLong: Int64($0.timeIntervalSince1970 * 1000)) },
+                session: KotlinBoolean(bool: cookie.isSessionOnly),
+                secure: KotlinBoolean(bool: cookie.isSecure),
+                httpOnly: KotlinBoolean(bool: cookie.isHTTPOnly),
+                sameSite: nil
+            )
+            return LoginCookieValue(sourceUrl: probe.url, name: cookie.name, value: cookie.value, attributes: attributes)
         }
     }
-    var capturedNames: [String: Set<String>] = [:]
-    let uniqueValues = values.filter { capturedNames[$0.sourceUrl, default: []].insert($0.name).inserted }
-    return LoginCookieSnapshot(values: uniqueValues, rawHeader: rawHeader.isEmpty ? nil : rawHeader)
+    return LoginCookieSnapshot(
+        values: values,
+        rawHeader: rawHeader.isEmpty ? nil : rawHeader,
+        userAgent: userAgent
+    )
 }
 
-private extension HTTPCookie {
-    func matchesLogin(url: URL?) -> Bool {
+/// Builds strict host-only HTTPS session cookies scoped solely to `challengeURL`.
+public func sessionChallengeSeedCookies(
+    _ seedCookies: [SessionChallengeSeedCookie],
+    challengeURL: URL
+) -> [HTTPCookie] {
+    guard challengeURL.scheme?.lowercased() == "https",
+          let host = challengeURL.host,
+          !host.isEmpty,
+          challengeURL.user == nil,
+          challengeURL.password == nil
+    else {
+        return []
+    }
+    return seedCookies.compactMap { seed in
+        guard !seed.name.isEmpty else { return nil }
+        return HTTPCookie(properties: [
+            .originURL: challengeURL,
+            .path: "/",
+            .name: seed.name,
+            .value: seed.value,
+            .secure: "TRUE",
+        ])
+    }
+}
+
+/// Collects cookies matching the declared challenge probe URLs and cookie names.
+public func sessionChallengeCookieSnapshot(
+    cookies: [HTTPCookie],
+    probes: [SessionChallengeCookieProbe],
+    userAgent: String? = nil
+) -> SessionChallengeCookieSnapshot {
+    let preferredCookies = cookies.sortedByRequestSpecificity()
+    var seen = Set<[String]>()
+    let values = probes.flatMap { probe -> [SessionChallengeCookieValue] in
+        let url = URL(string: probe.url)
+        let names = Set(probe.cookies.map(\.name))
+        return preferredCookies.compactMap { cookie in
+            guard cookie.matchesRequest(url: url),
+                  names.contains(cookie.name),
+                  seen.insert([probe.url, cookie.name, cookie.domain, cookie.path]).inserted
+            else {
+                return nil
+            }
+            let validDomain = cookie.domain.count <= 253 && !cookie.domain.containsISOControl
+                ? cookie.domain
+                : nil
+            let validPath = cookie.path.hasPrefix("/") && cookie.path.count <= 8_192 && !cookie.path.containsISOControl
+                ? cookie.path
+                : nil
+            let rawSameSite = cookie.sameSitePolicy?.rawValue.lowercased()
+            let sameSite = (rawSameSite == "strict" || rawSameSite == "lax" || rawSameSite == "none")
+                ? rawSameSite
+                : nil
+            let attributes = SessionChallengeCookieAttributes(
+                domain: validDomain,
+                hostOnly: nil,
+                path: validPath,
+                expiresAt: cookie.expiresDate.map { KotlinLong(longLong: Int64($0.timeIntervalSince1970 * 1000)) },
+                session: KotlinBoolean(bool: cookie.isSessionOnly),
+                secure: KotlinBoolean(bool: cookie.isSecure),
+                httpOnly: KotlinBoolean(bool: cookie.isHTTPOnly),
+                sameSite: sameSite
+            )
+            return SessionChallengeCookieValue(
+                sourceUrl: probe.url,
+                name: cookie.name,
+                value: cookie.value,
+                attributes: attributes
+            )
+        }
+    }
+    return SessionChallengeCookieSnapshot(
+        cookies: values,
+        userAgent: userAgent
+    )
+}
+
+private extension String {
+    var containsISOControl: Bool {
+        unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+}
+
+private extension Array where Element == HTTPCookie {
+    func sortedByRequestSpecificity() -> [HTTPCookie] {
+        sorted {
+            if $0.path.count != $1.path.count { return $0.path.count > $1.path.count }
+            let domains = [$0.domain, $1.domain].map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".")) }
+            if domains[0].count != domains[1].count { return domains[0].count > domains[1].count }
+            return !$0.domain.hasPrefix(".") && $1.domain.hasPrefix(".")
+        }
+    }
+}
+
+extension HTTPCookie {
+    func matchesRequest(url: URL?) -> Bool {
         guard let url, let host = url.host?.lowercased() else { return false }
         if isSecure && url.scheme?.lowercased() != "https" { return false }
 
@@ -182,6 +286,10 @@ public extension UiStrings {
             localizedPresentationString("bluesky_login_use_password_button", fallback: "Password Login")
         case .qrConnect:
             localizedPresentationString("nostr_login_qr_button", fallback: "QR Connect")
+        case .qrLoginNewCode:
+            localizedPresentationString("plugin_login_qr_new_code", fallback: "Generate a new code")
+        case .qrLoginRetrySave:
+            localizedPresentationString("plugin_login_qr_retry_save", fallback: "Retry saving account")
         case .credentialImport:
             localizedPresentationString("nostr_login_title", fallback: "Credential Import")
         case .externalSigner:
@@ -195,15 +303,23 @@ public extension UiStrings {
         case .pixivRankingMonth:
             localizedPresentationString("pixiv_ranking_month_title", fallback: "Monthly Ranking")
         case .pixivRankingDayMale:
-            localizedPresentationString("pixiv_ranking_day_male_title", fallback: "Male Ranking")
+            localizedPresentationString("pixiv_ranking_day_male_title", fallback: "Popular with men")
         case .pixivRankingDayFemale:
-            localizedPresentationString("pixiv_ranking_day_female_title", fallback: "Female Ranking")
+            localizedPresentationString("pixiv_ranking_day_female_title", fallback: "Popular with women")
         case .pixivRankingWeekOriginal:
             localizedPresentationString("pixiv_ranking_week_original_title", fallback: "Original Ranking")
         case .pixivRankingWeekRookie:
             localizedPresentationString("pixiv_ranking_week_rookie_title", fallback: "Rookie Ranking")
         case .pixivRankingDayManga:
             localizedPresentationString("pixiv_ranking_day_manga_title", fallback: "Manga Ranking")
+        case .pixivRankingDayAi:
+            localizedPresentationString("pixiv_ranking_day_ai_title", fallback: "AI Daily Ranking")
+        case .pixivRankingDayR18:
+            localizedPresentationString("pixiv_ranking_day_r18_title", fallback: "R-18 Daily Ranking")
+        case .pixivRankingWeekR18:
+            localizedPresentationString("pixiv_ranking_week_r18_title", fallback: "R-18 Weekly Ranking")
+        case .pixivRankingDayR18Ai:
+            localizedPresentationString("pixiv_ranking_day_r18_ai_title", fallback: "R-18 AI Daily Ranking")
         case .pixivPrivateFollowing:
             localizedPresentationString("pixiv_private_following_title", fallback: "Private Following")
         case .pixivPrivateBookmarks, .pixivPrivateFavourites:
@@ -222,6 +338,44 @@ public extension UiStrings {
             localizedPresentationString("posts_with_replies_title", fallback: "Posts and replies")
         case .highlights:
             localizedPresentationString("profile_tab_highlights", fallback: "Highlights")
+        case .comments:
+            localizedPresentationString("status_detail_comments", fallback: "Comments")
+        case .byPopularity:
+            localizedPresentationString("status_detail_by_popularity", fallback: "By popularity")
+        case .byTime:
+            localizedPresentationString("status_detail_by_time", fallback: "By time")
+        case .replies:
+            localizedPresentationString("status_detail_replies", fallback: "Replies")
+        case .quotes:
+            localizedPresentationString("status_detail_quotes", fallback: "Quotes")
+        case .relevance:
+            localizedPresentationString("status_detail_relevance", fallback: "Most relevant")
+        case .recency:
+            localizedPresentationString("status_detail_recency", fallback: "Latest")
+        case .likes:
+            localizedPresentationString("status_detail_likes", fallback: "Most liked")
+        case .oldest:
+            localizedPresentationString("status_detail_oldest", fallback: "Oldest")
+        case .repostedBy:
+            localizedPresentationString("status_detail_reposted_by", fallback: "Reposted by")
+        case .likedBy:
+            localizedPresentationString("status_detail_liked_by", fallback: "Liked by")
+        case .reactions:
+            localizedPresentationString("status_detail_reactions", fallback: "Reactions")
+        case .allReactions:
+            localizedPresentationString("status_detail_all_reactions", fallback: "All reactions")
+        case .users:
+            localizedPresentationString("search_tab_users", fallback: "Users")
+        case .hashtags:
+            localizedPresentationString("search_tab_hashtags", fallback: "Hashtags")
+        case .top:
+            localizedPresentationString("search_filter_top", fallback: "Top")
+        case .latest:
+            localizedPresentationString("search_filter_latest", fallback: "Latest")
+        case .creators:
+            localizedPresentationString("search_tab_creators", fallback: "Creators")
+        case .realtime:
+            localizedPresentationString("search_filter_realtime", fallback: "Realtime")
         case .reposts:
             localizedPresentationString("vvo_status_reposts", fallback: "Reposts")
         case .articles:
@@ -232,6 +386,130 @@ public extension UiStrings {
             localizedPresentationString("weibo_private_following_title", fallback: "Private Following")
         case .media:
             localizedPresentationString("appearance_media_group_title", fallback: "Media")
+        case .accountEditTitle:
+            localizedPresentationString("account_edit_title", fallback: "Edit account")
+        case .accountSettingsTitle:
+            localizedPresentationString("account_settings_title", fallback: "Account settings")
+        case .accountEditProfile:
+            localizedPresentationString("account_edit_profile", fallback: "Edit profile")
+        case .accountEditSave:
+            localizedPresentationString("account_edit_save", fallback: "Save")
+        case .accountEditDiscardTitle:
+            localizedPresentationString("account_edit_discard_title", fallback: "Discard changes?")
+        case .accountEditDiscardMessage:
+            localizedPresentationString("account_edit_discard_message", fallback: "You have unsaved changes. Discard them?")
+        case .accountEditDiscardConfirm:
+            localizedPresentationString("account_edit_discard_confirm", fallback: "Discard")
+        case .accountEditDisplayName:
+            localizedPresentationString("account_edit_display_name", fallback: "Display name")
+        case .accountEditBio:
+            localizedPresentationString("account_edit_bio", fallback: "Bio")
+        case .accountEditAvatar:
+            localizedPresentationString("account_edit_avatar", fallback: "Avatar")
+        case .accountEditBanner:
+            localizedPresentationString("account_edit_banner", fallback: "Banner")
+        case .accountEditChooseImage:
+            localizedPresentationString("account_edit_choose_image", fallback: "Choose image")
+        case .accountEditEnterImageUrl:
+            localizedPresentationString("account_edit_enter_image_url", fallback: "Enter image URL")
+        case .accountEditRemoveImage:
+            localizedPresentationString("account_edit_remove_image", fallback: "Remove image")
+        case .accountEditSectionProfileInfo:
+            localizedPresentationString("account_edit_section_profile_info", fallback: "Profile info")
+        case .accountEditSectionProfileFields:
+            localizedPresentationString("account_edit_section_profile_fields", fallback: "Profile fields")
+        case .accountEditSectionIdentityLinks:
+            localizedPresentationString("account_edit_section_identity_links", fallback: "Identity & links")
+        case .accountEditSectionAccountOptions:
+            localizedPresentationString("account_edit_section_account_options", fallback: "Account options")
+        case .accountEditSectionPostingDefaults:
+            localizedPresentationString("account_edit_section_posting_defaults", fallback: "Posting defaults")
+        case .accountEditSectionPrivacy:
+            localizedPresentationString("account_edit_section_privacy", fallback: "Privacy")
+        case .accountEditSectionAccountSettings:
+            localizedPresentationString("account_edit_section_account_settings", fallback: "Account settings")
+        case .accountEditFieldLocation:
+            localizedPresentationString("account_edit_field_location", fallback: "Location")
+        case .accountEditFieldWebsite:
+            localizedPresentationString("account_edit_field_website", fallback: "Website")
+        case .accountEditFieldBirthday:
+            localizedPresentationString("account_edit_field_birthday", fallback: "Birthday")
+        case .accountEditFieldName:
+            localizedPresentationString("account_edit_field_name", fallback: "Name")
+        case .accountEditFieldNip05:
+            localizedPresentationString("account_edit_field_nip05", fallback: "NIP-05 address")
+        case .accountEditFieldLud16:
+            localizedPresentationString("account_edit_field_lud16", fallback: "Lightning address")
+        case .accountEditFieldPronouns:
+            localizedPresentationString("account_edit_field_pronouns", fallback: "Pronouns")
+        case .accountEditFieldLocked:
+            localizedPresentationString("account_edit_field_locked", fallback: "Require follow approval")
+        case .accountEditFieldBot:
+            localizedPresentationString("account_edit_field_bot", fallback: "Bot account")
+        case .accountEditFieldCat:
+            localizedPresentationString("account_edit_field_cat", fallback: "Cat account")
+        case .accountEditFieldDiscoverable:
+            localizedPresentationString("account_edit_field_discoverable", fallback: "Discoverable")
+        case .accountEditFieldExplorable:
+            localizedPresentationString("account_edit_field_explorable", fallback: "Show in explore")
+        case .accountEditFieldHideOnlineStatus:
+            localizedPresentationString("account_edit_field_hide_online_status", fallback: "Hide online status")
+        case .accountEditFieldAlwaysMarkNsfw:
+            localizedPresentationString("account_edit_field_always_mark_nsfw", fallback: "Always mark media as sensitive")
+        case .accountEditFieldDefaultPrivacy:
+            localizedPresentationString("account_edit_field_default_privacy", fallback: "Default post privacy")
+        case .accountEditFieldDefaultSensitive:
+            localizedPresentationString("account_edit_field_default_sensitive", fallback: "Mark media as sensitive by default")
+        case .accountEditFieldProtected:
+            localizedPresentationString("account_edit_field_protected", fallback: "Protect your posts")
+        case .accountEditFieldCustomFields:
+            localizedPresentationString("account_edit_field_custom_fields", fallback: "Custom fields")
+        case .accountEditFieldKeyPlaceholder:
+            localizedPresentationString("account_edit_field_key_placeholder", fallback: "Label")
+        case .accountEditFieldValuePlaceholder:
+            localizedPresentationString("account_edit_field_value_placeholder", fallback: "Value")
+        case .accountEditAddField:
+            localizedPresentationString("account_edit_add_field", fallback: "Add field")
+        case .accountEditPrivacyPublic:
+            localizedPresentationString("account_edit_privacy_public", fallback: "Public")
+        case .accountEditPrivacyUnlisted:
+            localizedPresentationString("account_edit_privacy_unlisted", fallback: "Unlisted")
+        case .accountEditPrivacyPrivate:
+            localizedPresentationString("account_edit_privacy_private", fallback: "Followers only")
+        case .nostrManageRelays:
+            localizedPresentationString("nostr_manage_relays", fallback: "Manage relays")
+        case .accountEditErrorTooLong:
+            localizedPresentationString("account_edit_error_too_long", fallback: "Too long")
+        case .accountEditErrorBlank:
+            localizedPresentationString("account_edit_error_blank", fallback: "Cannot be blank")
+        case .accountEditErrorInvalidUrl:
+            localizedPresentationString("account_edit_error_invalid_url", fallback: "Invalid URL")
+        case .accountEditErrorInvalidDate:
+            localizedPresentationString("account_edit_error_invalid_date", fallback: "Invalid date (YYYY-MM-DD)")
+        case .accountEditReset:
+            localizedPresentationString("account_edit_reset", fallback: "Reset")
+        case .accountEditNone:
+            localizedPresentationString("account_edit_none", fallback: "None")
+        case .accountEditRetry:
+            localizedPresentationString("account_edit_retry", fallback: "Retry")
+        case .accountEditSaveFailed:
+            localizedPresentationString("account_edit_save_failed", fallback: "Failed to save profile")
+        case .videos:
+            localizedPresentationString("profile_tab_videos", fallback: "Videos")
+        case .original:
+            localizedPresentationString("profile_tab_original", fallback: "Original")
+        case .gallery:
+            localizedPresentationString("profile_tab_gallery", fallback: "Gallery")
+        case .novels:
+            localizedPresentationString("profile_tab_novels", fallback: "Novels")
+        case .starterPacks:
+            localizedPresentationString("profile_tab_starter_packs", fallback: "Starter Packs")
+        case .clips:
+            localizedPresentationString("profile_tab_clips", fallback: "Clips")
+        case .pages:
+            localizedPresentationString("profile_tab_pages", fallback: "Pages")
+        case .plans:
+            localizedPresentationString("profile_tab_plans", fallback: "Plans")
         }
     }
 }
@@ -421,6 +699,34 @@ public extension UiIcon {
             .language
         case .screenshot:
             .image
+        }
+    }
+}
+
+public extension UiMangaStatus {
+    var localizedLabel: String {
+        switch self {
+        case .ongoing:
+            localizedPresentationString("manga_status_ongoing", fallback: "Ongoing")
+        case .completed:
+            localizedPresentationString("manga_status_completed", fallback: "Completed")
+        case .hiatus:
+            localizedPresentationString("manga_status_hiatus", fallback: "Hiatus")
+        case .cancelled:
+            localizedPresentationString("manga_status_cancelled", fallback: "Cancelled")
+        }
+    }
+}
+
+public extension MangaReadingDirection {
+    var localizedLabel: String {
+        switch self {
+        case .rtl:
+            localizedPresentationString("manga_reader_direction_rtl", fallback: "Right to Left")
+        case .ltr:
+            localizedPresentationString("manga_reader_direction_ltr", fallback: "Left to Right")
+        case .webtoon:
+            localizedPresentationString("manga_reader_direction_webtoon", fallback: "Webtoon")
         }
     }
 }

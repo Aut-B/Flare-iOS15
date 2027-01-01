@@ -1,10 +1,12 @@
 package dev.dimension.flare.data.datasource.xqt
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.LoadState
 import androidx.paging.map
 import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.data.datasource.microblog.ComposeDataSource
@@ -13,9 +15,19 @@ import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.DirectMessageDataSource
 import dev.dimension.flare.data.datasource.microblog.NotificationFilter
 import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSource
+import dev.dimension.flare.data.datasource.microblog.PostDetailFilter
+import dev.dimension.flare.data.datasource.microblog.PostDetailFilterOption
+import dev.dimension.flare.data.datasource.microblog.PostDetailTab
+import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
@@ -40,6 +52,11 @@ import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.xqt.XQTMediaUploader
 import dev.dimension.flare.data.network.xqt.XQTService
+import dev.dimension.flare.data.network.xqt.api.UserApi
+import dev.dimension.flare.data.network.xqt.api.V11GetApi
+import dev.dimension.flare.data.network.xqt.api.XQT_POLL_CONFIG
+import dev.dimension.flare.data.network.xqt.api.createPoll
+import dev.dimension.flare.data.network.xqt.api.publishTweet
 import dev.dimension.flare.data.network.xqt.model.CreateBookmarkRequest
 import dev.dimension.flare.data.network.xqt.model.CreateBookmarkRequestVariables
 import dev.dimension.flare.data.network.xqt.model.DeleteBookmarkRequest
@@ -58,8 +75,12 @@ import dev.dimension.flare.data.network.xqt.model.PostDeleteRetweetRequestVariab
 import dev.dimension.flare.data.network.xqt.model.PostFavoriteTweetRequest
 import dev.dimension.flare.data.network.xqt.model.PostMediaMetadataCreateRequest
 import dev.dimension.flare.data.network.xqt.model.PostUnfavoriteTweetRequest
+import dev.dimension.flare.data.network.xqt.model.SearchTypeaheadResponse
+import dev.dimension.flare.data.network.xqt.model.SearchTypeaheadUser
 import dev.dimension.flare.data.network.xqt.model.TweetUnion
 import dev.dimension.flare.data.network.xqt.model.User
+import dev.dimension.flare.data.network.xqt.model.UserLegacy
+import dev.dimension.flare.data.network.xqt.model.toXqtConversationControl
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.XQTCredential
 import dev.dimension.flare.data.platform.XqtPlatformSpec
@@ -70,12 +91,14 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.shared.image.ImageCompressor
 import dev.dimension.flare.ui.model.UiArticle
+import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.UiPodcast
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.contentPostOrNull
 import dev.dimension.flare.ui.model.mapper.render
 import dev.dimension.flare.ui.model.mapper.renderArticle
@@ -85,11 +108,15 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+
+private const val MAX_SEARCH_SUGGESTIONS = 5
 
 private const val BULK_SIZE: Long = 512 * 1024L // 512 Kib
 
@@ -104,6 +131,8 @@ private val MEDIA_COMPRESSION =
 internal class XQTDataSource(
     override val accountKey: MicroBlogKey,
     sourceCredentialFlow: Flow<XQTCredential>,
+    profileTabApi: UserApi? = null,
+    typeaheadApi: V11GetApi? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
     ComposeDataSource,
@@ -111,11 +140,13 @@ internal class XQTDataSource(
     UserDataSource,
     PostDataSource,
     ArticleDataSource,
+    DynamicProfileTabsDataSource,
     ListDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     DirectMessageDataSource,
     RelationDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler {
     private val coroutineScope: CoroutineScope by koinInject()
     private val imageCompressor: ImageCompressor by koinInject()
@@ -130,6 +161,9 @@ internal class XQTDataSource(
                     .map { it.chocolate },
         )
     }
+    private val seenTweetTracker = XQTSeenTweetTracker(accountKey)
+    private val profileTabApi = profileTabApi ?: service
+    private val typeaheadApi by lazy { typeaheadApi ?: service }
     private val loader by lazy {
         XQTLoader(
             accountKey = accountKey,
@@ -201,6 +235,29 @@ internal class XQTDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        XQTAccountSettingsCapability(
+            profileEditorFactory = {
+                XQTAccountProfileEditor(
+                    accountKey = accountKey,
+                    userApi = service,
+                    v11PostApi = service,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = {
+                        val state =
+                            userHandler
+                                .userById(accountKey.id)
+                                .refreshState
+                                .first { it !is LoadState.Loading }
+                        if (state is LoadState.Error && state.error is CancellationException) {
+                            throw state.error
+                        }
+                    },
+                )
+            },
         )
     }
 
@@ -440,12 +497,14 @@ internal class XQTDataSource(
         HomeTimelineRemoteMediator(
             service,
             accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun featuredTimelineLoader() =
         FeaturedTimelineRemoteMediator(
             service,
             accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun popularTimelineLoader() =
@@ -453,6 +512,7 @@ internal class XQTDataSource(
             service,
             accountKey,
             enableRanking = true,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun tagTimelineLoader(tag: String) =
@@ -460,6 +520,7 @@ internal class XQTDataSource(
             tag = tag,
             service = service,
             accountKey = accountKey,
+            seenTweetTracker = seenTweetTracker,
         )
 
     fun bookmarkTimelineLoader() =
@@ -525,6 +586,42 @@ internal class XQTDataSource(
             statusOnly = false,
         )
 
+    override suspend fun postDetailTabs(statusKey: MicroBlogKey): PostDetailTabs =
+        PostDetailTabs(
+            tabs =
+                listOf(
+                    PostDetailTab(
+                        id = "replies",
+                        title = UiStrings.Replies.asText(),
+                        filter =
+                            PostDetailFilter(
+                                options = ReplyRanking.entries.map { PostDetailFilterOption(it.name, it.title.asText()) },
+                                defaultOptionId = ReplyRanking.Relevance.name,
+                            ),
+                        includesPostContext = true,
+                        loader = { optionId ->
+                            RankedStatusDetailLoader(
+                                statusKey = statusKey,
+                                service = service,
+                                accountKey = accountKey,
+                                rankingMode = ReplyRanking.entries.firstOrNull { it.name == optionId } ?: ReplyRanking.Relevance,
+                            )
+                        },
+                    ),
+                    PostDetailTab(
+                        id = "quotes",
+                        title = UiStrings.Quotes.asText(),
+                        loader = { SearchStatusPagingSource(service, accountKey, quotedPost = statusKey) },
+                    ),
+                    PostDetailTab(
+                        id = "reposted-by",
+                        title = UiStrings.RepostedBy.asText(),
+                        loader = { RepostedByLoader(service, accountKey, statusKey) },
+                    ),
+                ),
+            replyTabId = "replies",
+        )
+
     override suspend fun publish(
         data: ComposeData,
         progress: () -> Unit,
@@ -536,6 +633,14 @@ internal class XQTDataSource(
                     it as? ComposeStatus.Reply
                 }?.statusKey
                 ?.id
+        val conversationControl = data.replyRestriction.toXqtConversationControl()
+        require(inReplyToID == null || conversationControl == null) { "X replies inherit the conversation's reply settings." }
+        val cardUri =
+            data.poll?.let {
+                require(data.content.isNotBlank()) { "X polls require a question." }
+                require(data.medias.isEmpty()) { "X polls cannot include media attachments." }
+                service.createPoll(it)
+            }
         val quoteId =
             data.referenceStatus
                 ?.composeStatus
@@ -550,36 +655,31 @@ internal class XQTDataSource(
                 ?.handle
                 ?.normalizedRaw
         val mediaIds =
-            data.medias.mapIndexed { index, (item, altText) ->
+            data.medias.map { (item, altText) ->
                 val upload = item.uploadMedia().compressImage(imageCompressor, MEDIA_COMPRESSION)
                 XQTMediaUploader(service).upload(upload).also {
                     if (data.sensitive || !altText.isNullOrEmpty()) {
-                        service.postMediaMetadataCreate(
-                            body =
-                                PostMediaMetadataCreateRequest(
-                                    mediaId = it,
-                                    sensitiveMediaWarning =
-                                        if (data.sensitive) {
-                                            listOf(
-                                                PostMediaMetadataCreateRequest.SensitiveMediaWarning.Other,
-                                            )
-                                        } else {
-                                            null
-                                        },
-                                    altText =
-                                        if (!altText.isNullOrEmpty()) {
-                                            PostMediaMetadataCreateRequest.AltText(altText)
-                                        } else {
-                                            null
-                                        },
-                                ),
-                        )
+                        val response =
+                            service.postMediaMetadataCreate(
+                                body =
+                                    PostMediaMetadataCreateRequest(
+                                        mediaId = it,
+                                        sensitiveMediaWarning =
+                                            if (data.sensitive) {
+                                                listOf(PostMediaMetadataCreateRequest.SensitiveMediaWarning.Other)
+                                            } else {
+                                                null
+                                            },
+                                        altText = altText?.takeIf(String::isNotEmpty)?.let { PostMediaMetadataCreateRequest.AltText(it) },
+                                    ),
+                            )
+                        check(response.isSuccessful) { "X could not save media settings (HTTP ${response.code})." }
                     }
                     progress()
                 }
             }
-        service.postCreateTweet(
-            postCreateTweetRequest =
+        service.publishTweet(
+            request =
                 PostCreateTweetRequest(
                     features = PostCreateTweetRequestFeatures(),
                     variables =
@@ -595,6 +695,8 @@ internal class XQTDataSource(
                                         },
                                 ),
                             tweetText = data.content,
+                            conversationControl = conversationControl,
+                            cardUri = cardUri,
                             reply =
                                 inReplyToID?.let {
                                     PostCreateTweetRequestVariablesReply(
@@ -610,6 +712,63 @@ internal class XQTDataSource(
                         ),
                 ),
         )
+    }
+
+    override val searchOperations: Set<SearchOperation> = SearchOperation.entries.toSet() - SearchOperation.DiscoverPosts
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "top",
+                title = UiStrings.Top.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Top",
+                )
+            },
+            SearchTab.timeline(
+                id = "latest",
+                title = UiStrings.Latest.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Latest",
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+            SearchTab.gallery(
+                id = "media",
+                title = UiStrings.Media.asText(),
+            ) {
+                SearchStatusPagingSource(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    product = "Media",
+                )
+            },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions {
+        if (query.isBlank()) return SearchSuggestions()
+        return try {
+            val response = typeaheadApi.getSearchTypeahead(q = query)
+            if (!response.isSuccessful) return SearchSuggestions()
+            val body = response.body() ?: return SearchSuggestions()
+            body.toSearchSuggestions(accountKey)
+        } catch (cause: CancellationException) {
+            throw cause
+        } catch (_: Exception) {
+            SearchSuggestions()
+        }
     }
 
     override fun searchStatus(query: String) =
@@ -642,9 +801,11 @@ internal class XQTDataSource(
     override fun composeConfig(type: ComposeType): ComposeConfig =
         ComposeConfig(
             text = ComposeConfig.Text.withLength(280, String::xWeightedLength),
+            poll = XQT_POLL_CONFIG,
+            canRestrictReplies = type != ComposeType.Reply,
             media =
                 ComposeConfig.Media(
-                    maxCount = 4,
+                    maxCount = 20,
                     canSensitive = true,
                     altTextMaxLength = 1000,
                     allowMediaOnly = true,
@@ -667,15 +828,47 @@ internal class XQTDataSource(
         )
 
     override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
-        val user =
-            service
-                .userById(userKey.id)
-                .body()
-                ?.data
-                ?.user
-                ?.result as? User
+        val response = profileTabApi.userById(userKey.id)
+        check(response.isSuccessful) { "Could not load X profile tabs (HTTP ${response.code})" }
+        val body = checkNotNull(response.body()) { "X returned no profile data" }
+        check(body.errors.isNullOrEmpty()) { "Could not load X profile tabs: ${body.errors?.firstOrNull()?.message}" }
+        val user = checkNotNull(body.data.user.result) { "X returned no user for profile tabs" } as? User
 
-        return listOfNotNull(
+        return buildProfileTabs(
+            userKey = userKey,
+            includeHighlights = user?.hasHighlightsTab == true,
+            includeArticles = user?.hasArticlesTab == true,
+        )
+    }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includeHighlights = true,
+            includeArticles = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includeHighlights = false,
+            includeArticles = false,
+        ).all { it.id in cachedIds }
+    }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includeHighlights: Boolean,
+        includeArticles: Boolean,
+    ): ImmutableList<ProfileTab> =
+        listOfNotNull(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader = userTimeline(userKey, false),
@@ -699,7 +892,7 @@ internal class XQTDataSource(
                         userKey = userKey,
                     ),
             ),
-            if (user?.hasHighlightsTab == true) {
+            if (includeHighlights) {
                 ProfileTab(
                     name = UiStrings.Highlights,
                     loader =
@@ -718,7 +911,7 @@ internal class XQTDataSource(
                 displayType = ProfileTab.DisplayType.Gallery,
                 loader = userTimeline(userKey, mediaOnly = true),
             ),
-            if (user?.hasArticlesTab == true) {
+            if (includeArticles) {
                 ProfileTab(
                     name = UiStrings.Articles,
                     loader =
@@ -745,8 +938,15 @@ internal class XQTDataSource(
             } else {
                 null
             },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.Bookmark,
+                    loader = bookmarkTimelineLoader(),
+                )
+            } else {
+                null
+            },
         ).toPersistentList()
-    }
 
     override fun listTimeline(listId: String) =
         ListTimelineRemoteMediator(
@@ -843,7 +1043,8 @@ internal class XQTDataSource(
                                     ?.render(accountKey = accountKey)
                             }.toImmutableList()
                     UiPodcast(
-                        proxy = ProxyRef.forAccount(accountKey),                        id = id,
+                        proxy = ProxyRef.forAccount(accountKey),
+                        id = id,
                         title = title ?: "",
                         playbackUrl = null,
                         ended = ended,
@@ -855,4 +1056,56 @@ internal class XQTDataSource(
                 }.toImmutableList()
         }
     }
+}
+
+private fun SearchTypeaheadResponse.toSearchSuggestions(accountKey: MicroBlogKey): SearchSuggestions =
+    SearchSuggestions(
+        users =
+            users
+                .asSequence()
+                .mapNotNull { it.toUiProfileOrNull(accountKey) }
+                .take(MAX_SEARCH_SUGGESTIONS)
+                .toImmutableList(),
+        hashtags =
+            topics
+                .asSequence()
+                .mapNotNull { it.topic?.takeIf(String::isNotBlank) }
+                .take(MAX_SEARCH_SUGGESTIONS)
+                .map { topic ->
+                    UiHashtag(
+                        hashtag = topic,
+                        description = null,
+                        searchContent = topic,
+                    )
+                }.toImmutableList(),
+    )
+
+private fun SearchTypeaheadUser.toUiProfileOrNull(accountKey: MicroBlogKey): dev.dimension.flare.ui.model.UiProfile? {
+    val id = idStr?.takeIf { it.isNotBlank() } ?: id?.toString()?.takeIf { it.isNotBlank() } ?: return null
+    val handle = screenName?.takeIf { it.isNotBlank() } ?: return null
+    return User(
+        legacy =
+            UserLegacy(
+                name = name.orEmpty(),
+                screenName = handle,
+                location = location,
+                description = null,
+                url = null,
+                entities = null,
+                `protected` = isProtected,
+                followersCount = 0,
+                friendsCount = 0,
+                listedCount = 0,
+                createdAt = "",
+                favouritesCount = 0,
+                verified = verified,
+                statusesCount = 0,
+                isTranslator = false,
+                profileImageUrlHttps = profileImageUrlHttps ?: profileImageUrl,
+                profileBannerUrl = null,
+                translatorType = "",
+            ),
+        isBlueVerified = isBlueVerified,
+        restId = id,
+    ).render(accountKey)
 }

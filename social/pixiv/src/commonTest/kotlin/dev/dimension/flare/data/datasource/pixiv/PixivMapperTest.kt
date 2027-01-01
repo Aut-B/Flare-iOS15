@@ -1,17 +1,30 @@
 package dev.dimension.flare.data.datasource.pixiv
 
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.model.PostMediaLayout
+import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
 import dev.dimension.flare.data.network.pixiv.model.PixivImageUrls
 import dev.dimension.flare.data.network.pixiv.model.PixivMetaPage
 import dev.dimension.flare.data.network.pixiv.model.PixivMetaSinglePage
 import dev.dimension.flare.data.network.pixiv.model.PixivUser
+import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
+import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.TranslationBarState
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiTranslatableText
+import dev.dimension.flare.ui.render.toUiPlainText
+import kotlinx.collections.immutable.persistentListOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
 
 class PixivMapperTest {
     @Test
@@ -27,6 +40,25 @@ class PixivMapperTest {
         assertEquals("poster.jpg", animation.previewUrl)
         assertEquals("https://i.pximg.net/img-original/123_ugoira0.png", animation.originalFrameUrl)
         assertEquals("https://www.pixiv.net/artworks/146347478", animation.url)
+    }
+
+    @Test
+    fun mappedIllustAndCommentSetCarouselPreferredMediaLayout() {
+        val account = MicroBlogKey("viewer", "pixiv.net")
+        val illust = pixivIllust(imageUrls = PixivImageUrls(medium = "poster.jpg"))
+        val comment =
+            PixivComment(
+                id = 99L,
+                comment = "Nice artwork",
+                date = "2026-06-22T22:10:00+00:00",
+                user = PixivUser(id = 42L, name = "Viewer", account = "viewer"),
+            )
+
+        assertEquals(PostMediaLayout.Carousel, illust.toUiTimeline(account).preferredMediaLayout)
+        assertEquals(
+            PostMediaLayout.Carousel,
+            comment.toUiTimeline(accountKey = account, illustKey = pixivIllustKey(illust.id)).preferredMediaLayout,
+        )
     }
 
     @Test
@@ -92,6 +124,90 @@ class PixivMapperTest {
         val image = assertIs<UiMedia.Image>(post.single())
         assertEquals("https://example.com/page-0-original.png", image.url)
         assertEquals("https://example.com/page-0-medium.jpg", image.previewUrl)
+    }
+
+    @Test
+    fun galleryDetailPreservesBothTextsAndTheCachedDisplayChoice() {
+        val account = MicroBlogKey("viewer", "pixiv.net")
+        val post =
+            pixivIllust(PixivImageUrls(medium = "poster.jpg")).toUiTimeline(account).copy(
+                contentWarning = UiTranslatableText("Original title".toUiPlainText(), "Translated title".toUiPlainText()),
+                content = UiTranslatableText("Original caption".toUiPlainText(), "Translated caption".toUiPlainText()),
+                translationDisplayState = TranslationDisplayState.Translated,
+                sourceLanguages = persistentListOf("ja"),
+                detectedSourceLanguage = "ja",
+            )
+        val detail = post.toGalleryDetail(account)
+        assertEquals("Original title", detail.title)
+        assertEquals("Original caption", detail.content?.raw)
+        assertEquals("Translated title", detail.translation?.title)
+        assertEquals("Translated caption", detail.translation?.content?.raw)
+        assertEquals(TranslationDisplayState.Translated, detail.translation?.state)
+        assertEquals("ja", detail.translation?.detectedSourceLanguage)
+        assertEquals(persistentListOf("ja"), detail.sourceLanguages)
+        assertSame(post.images, detail.images)
+        val original = post.copy(translationDisplayState = TranslationDisplayState.Hidden).toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, original.translation?.state)
+        assertEquals("Translated caption", original.translation?.content?.raw)
+    }
+
+    @Test
+    fun untranslatedGalleryStillExposesManualTranslation() {
+        val account = MicroBlogKey("viewer", "pixiv.net")
+        val base = pixivIllust(PixivImageUrls(medium = "poster.jpg")).toUiTimeline(account)
+
+        // Fresh/unapplied post with translationBar == null must NOT be misclassified as suppressed.
+        val unapplied = base.toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, unapplied.translation?.state)
+        assertEquals(null, unapplied.translation?.content)
+        assertEquals(base.contentWarning?.original?.raw, unapplied.title)
+        assertFalse(unapplied.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertTrue(unapplied.translation!!.canTriggerTranslation)
+
+        val idle =
+            base
+                .copy(
+                    translationBar =
+                        TranslationBarState(
+                            status = TranslationBarState.Status.Idle,
+                            sourceLanguageCode = "en",
+                            clickEvent = ClickEvent.Noop,
+                        ),
+                    translationSuppressed = false,
+                    canTriggerTranslation = true,
+                ).toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, idle.translation?.state)
+        assertFalse(idle.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertTrue(idle.translation!!.canTriggerTranslation)
+
+        val suppressed =
+            base
+                .copy(
+                    translationBar = null,
+                    translationSuppressed = true,
+                    canTriggerTranslation = false,
+                ).toGalleryDetail(account)
+        assertEquals(TranslationDisplayState.Hidden, suppressed.translation?.state)
+        assertTrue(suppressed.translation!!.suppressedAsUnchangedOrSameLanguage)
+        assertFalse(suppressed.translation!!.canTriggerTranslation)
+    }
+
+    @Test
+    fun profileMappersPopulateCanonicalPixivUrl() {
+        val user = PixivUser(id = 42L, name = "Artist", account = "artist")
+        val credential =
+            PixivCredential(
+                accessToken = "token",
+                refreshToken = "refresh",
+                expiresAtEpochSeconds = 1L,
+                userId = 42L,
+                userAccount = "artist",
+            )
+        val detail = PixivUserDetailResponse(user = user)
+
+        assertEquals("https://www.pixiv.net/users/42", user.toUiProfile().url)
+        assertEquals("https://www.pixiv.net/users/42", credential.toUiProfile().url)
+        assertEquals("https://www.pixiv.net/users/42", detail.toUiProfile().url)
     }
 
     private fun pixivIllust(

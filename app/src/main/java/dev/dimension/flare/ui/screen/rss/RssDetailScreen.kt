@@ -37,15 +37,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Brands
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.brands.Chrome
-import compose.icons.fontawesomeicons.solid.Language
 import compose.icons.fontawesomeicons.solid.ShareNodes
 import dev.dimension.flare.R
 import dev.dimension.flare.common.encodeJson
@@ -58,6 +57,7 @@ import dev.dimension.flare.ui.component.FavIcon
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.RssRichText
+import dev.dimension.flare.ui.component.TranslationBar
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.model.UiState
@@ -67,6 +67,7 @@ import dev.dimension.flare.ui.model.isSuccess
 import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.takeSuccessOr
 import dev.dimension.flare.ui.presenter.home.rss.RssDetailPresenter
 import dev.dimension.flare.ui.presenter.home.rss.RssDetailTranslatePresenter
@@ -154,18 +155,6 @@ internal fun RssDetailScreen(
                             contentDescription = stringResource(R.string.rss_detail_share),
                         )
                     }
-                    AnimatedVisibility(state.data.isSuccess && !state.isAutoTranslate && !state.enableTranslate) {
-                        IconButton(
-                            onClick = {
-                                state.setEnableTranslate(true)
-                            },
-                        ) {
-                            FAIcon(
-                                FontAwesomeIcons.Solid.Language,
-                                contentDescription = stringResource(R.string.rss_detail_translate),
-                            )
-                        }
-                    }
                     AnimatedVisibility(state.data.isSuccess && state.enableTldr.takeSuccessOr(false)) {
                         TextButton(
                             onClick = {
@@ -197,17 +186,15 @@ internal fun RssDetailScreen(
             ) {
                 state.data
                     .onSuccess { documentData ->
-                        // Show translated title if available, otherwise original
-                        val displayTitle =
-                            state.translateState?.translatedTitle?.let { titleState ->
-                                when (titleState) {
-                                    is UiState.Success -> titleState.data
-                                    else -> documentData.title
-                                }
-                            } ?: documentData.title
+                        val translation = state.translateState
+                        if (translation?.showOriginalWithTranslation == true && translation.translatedTitle != null) {
+                            SelectionContainer {
+                                Text(documentData.title, style = MaterialTheme.typography.titleLarge)
+                            }
+                        }
                         SelectionContainer {
                             Text(
-                                text = displayTitle,
+                                text = translation?.translatedTitle ?: documentData.title,
                                 style = MaterialTheme.typography.titleLarge,
                             )
                         }
@@ -326,39 +313,20 @@ internal fun RssDetailScreen(
                                 }
                             }
                         }
-                        // Show translation loading indicator
-                        state.translateState?.translatedHtml?.onLoading {
-                            LinearWavyProgressIndicator(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth(),
-                            )
+                        state.translateState?.let { translation ->
+                            translation.translationBar?.let { bar ->
+                                TranslationBar(
+                                    state = bar,
+                                    onClick = translation::onTranslationBarClick,
+                                    modifier = Modifier.align(Alignment.Start),
+                                )
+                            }
                         }
-                        SelectionContainer(
-                            modifier =
-                            Modifier,
-                        ) {
-                            val displayData =
-                                state.translateState?.translatedHtml?.let { htmlState ->
-                                    when (htmlState) {
-                                        is UiState.Success -> data.copy(content = htmlState.data)
-                                        else -> data
-                                    }
-                                } ?: data
+                        SelectionContainer {
+                            val html = state.translateState?.displayHtml ?: data.content
                             RssRichText(
-                                element = remember(displayData.content, url) { parseHtml(displayData.content, baseUri = url) },
+                                element = remember(html, url) { parseHtml(html, baseUri = url) },
                                 imageHeader = state.headers,
-                            )
-                        }
-                        // Show translation error if any
-                        state.translateState?.translatedHtml?.onError {
-                            Text(
-                                text = stringResource(R.string.rss_detail_translate_error),
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier =
-                                    Modifier
-                                        .clickable { state.refreshTranslate() },
                             )
                         }
                     }.onLoading {
@@ -397,61 +365,37 @@ private fun presenter(
     val enableTldr by remember {
         settingsRepository.appSettings.map { it.aiConfig.tldr }
     }.collectAsUiState()
-    val preTranslate by remember {
-        settingsRepository.appSettings.map { it.translateConfig.preTranslate }
-    }.collectAsUiState()
     var showTldr by remember { mutableStateOf(false) }
     var tldrRefreshKey by remember { mutableIntStateOf(0) }
-    var enableTranslate by remember { mutableStateOf(false) }
-    var translateRefreshKey by remember { mutableIntStateOf(0) }
     val tldrState =
         if (showTldr) {
             key(tldrRefreshKey, state.data) {
                 state.data.flatMap {
                     AiTLDRPresenter(
                         it.encodeJson(DocumentData.serializer()),
-                        Locale.current.toLanguageTag(),
+                        LocalLocale.current.toLanguageTag(),
                     ).invoke()
                 }
             }
         } else {
             null
         }
-    // Determine if translation should be active:
-    // auto-translate (preTranslate=true) or manually triggered
-    val isAutoTranslate = preTranslate is UiState.Success && (preTranslate as UiState.Success<Boolean>).data
-    val shouldTranslate = isAutoTranslate || enableTranslate
-    val translateState: RssDetailTranslatePresenter.State? =
-        if (shouldTranslate) {
-            when (val dataState = state.data) {
-                is UiState.Success -> {
-                    key(translateRefreshKey) {
-                        remember(dataState.data.content, dataState.data.title) {
-                            RssDetailTranslatePresenter(
-                                htmlContent = dataState.data.content,
-                                title = dataState.data.title,
-                                targetLanguage = Locale.current.toLanguageTag(),
-                            )
-                        }.invoke()
-                    }
-                }
-
-                else -> {
-                    null
-                }
-            }
-        } else {
-            null
+    val translateState =
+        state.data.takeSuccess()?.let { document ->
+            remember(document.content, document.title, document.lang) {
+                RssDetailTranslatePresenter(
+                    htmlContent = document.content,
+                    title = document.title,
+                    sourceLanguage = document.lang,
+                )
+            }.invoke()
         }
     object : RssDetailPresenter.State by state {
         val headers = headers
         val enableTldr = enableTldr
-        val preTranslate = preTranslate
-        val isAutoTranslate = isAutoTranslate
         val tldrState = tldrState
         val showTldr = showTldr
         val translateState = translateState
-        val enableTranslate = enableTranslate
 
         fun setShowTldr(value: Boolean) {
             showTldr = value
@@ -459,14 +403,6 @@ private fun presenter(
 
         fun refreshTldr() {
             tldrRefreshKey++
-        }
-
-        fun setEnableTranslate(value: Boolean) {
-            enableTranslate = value
-        }
-
-        fun refreshTranslate() {
-            translateRefreshKey++
         }
     }
 }

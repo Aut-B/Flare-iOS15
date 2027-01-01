@@ -19,4 +19,5 @@ public enum class Message {
     Compose,
     LoginExpired,
     Plugin,
+    AccountEdit,
 }

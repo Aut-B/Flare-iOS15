@@ -917,6 +917,110 @@ final class TimelineCollectionViewTests: XCTestCase {
         XCTAssertEqual(view.contentOffset.y, -restingInset, accuracy: 0.5)
     }
 
+    func testUnrevealedBeginRefreshingAtTopDoesNotShiftContentWhenEnding() async throws {
+        let fixture = Fixture(width: 390, columns: 1)
+        let window = fixture.showInWindow()
+        defer { window.isHidden = true }
+        let view = fixture.collectionView
+        view.alwaysBounceVertical = true
+        view.contentInsetAdjustmentBehavior = .automatic
+        window.rootViewController?.additionalSafeAreaInsets.top = 100
+        view.setTopContentInset(52)
+        window.layoutIfNeeded()
+        fixture.settle()
+        let restingInset = view.adjustedContentInset.top
+        fixture.scroll(to: -restingInset)
+        let control = UIRefreshControl()
+        view.refreshControl = control
+
+        view.beginRefreshing(revealingIndicator: false)
+        try await Task.sleep(for: .milliseconds(300))
+        fixture.settle()
+        XCTAssertTrue(control.isRefreshing)
+        XCTAssertGreaterThan(view.adjustedContentInset.top, restingInset + 10)
+        XCTAssertEqual(view.contentOffset.y, -restingInset, accuracy: 0.5)
+
+        view.endRefreshing()
+        try await Task.sleep(for: .milliseconds(400))
+        fixture.settle()
+        XCTAssertEqual(view.adjustedContentInset.top, restingInset, accuracy: 0.5)
+        XCTAssertEqual(view.contentOffset.y, -restingInset, accuracy: 0.5,
+                       "Ending a refresh that never revealed a spinner gap must not scroll content upward")
+        XCTAssertFalse(view.isPresentingRefresh)
+        XCTAssertFalse(view.hasReadingPosition)
+    }
+
+    func testSlightTopOverscrollBeginRefreshingDoesNotShiftContentWhenEnding() async throws {
+        let fixture = Fixture(width: 390, columns: 1)
+        let window = fixture.showInWindow()
+        defer { window.isHidden = true }
+        let view = fixture.collectionView
+        view.alwaysBounceVertical = true
+        view.contentInsetAdjustmentBehavior = .automatic
+        window.rootViewController?.additionalSafeAreaInsets.top = 100
+        view.setTopContentInset(52)
+        window.layoutIfNeeded()
+        fixture.settle()
+        let restingInset = view.adjustedContentInset.top
+        fixture.scroll(to: -restingInset - 5)
+        let control = UIRefreshControl()
+        view.refreshControl = control
+
+        view.beginRefreshing(revealingIndicator: false)
+        try await Task.sleep(for: .milliseconds(300))
+        fixture.settle()
+        XCTAssertTrue(control.isRefreshing)
+        XCTAssertGreaterThan(view.adjustedContentInset.top, restingInset + 10)
+
+        view.endRefreshing()
+        try await Task.sleep(for: .milliseconds(400))
+        fixture.settle()
+        // Bookmark cleanup is dispatched outside the collection's layout pass.
+        try await Task.sleep(for: .milliseconds(10))
+        XCTAssertEqual(view.adjustedContentInset.top, restingInset, accuracy: 0.5)
+        XCTAssertEqual(view.contentOffset.y, -restingInset, accuracy: 0.5,
+                       "A small overscroll below the refresh threshold must not collapse a full refresh gap")
+        XCTAssertFalse(view.isPresentingRefresh)
+        XCTAssertFalse(view.hasReadingPosition)
+    }
+
+    func testSnapshotDeferralEndedFiresWhenNonAnimatingRefreshEndCompletes() async throws {
+        let fixture = Fixture(width: 390, columns: 1)
+        let window = fixture.showInWindow()
+        defer { window.isHidden = true }
+        let view = fixture.collectionView
+        view.alwaysBounceVertical = true
+        view.contentInsetAdjustmentBehavior = .automatic
+        window.rootViewController?.additionalSafeAreaInsets.top = 100
+        view.setTopContentInset(52)
+        window.layoutIfNeeded()
+        fixture.settle()
+        fixture.scroll(to: 600)
+        let control = UIRefreshControl()
+        view.refreshControl = control
+
+        var deferralEndedCount = 0
+        view.onSnapshotDeferralEnded = { deferralEndedCount += 1 }
+
+        view.beginRefreshing(revealingIndicator: true)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertTrue(control.isRefreshing)
+        XCTAssertFalse(view.shouldDeferSnapshotChanges)
+
+        view.endRefreshing()
+        if view.shouldDeferSnapshotChanges {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(2))
+            while view.shouldDeferSnapshotChanges && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(view.shouldDeferSnapshotChanges)
+            XCTAssertGreaterThanOrEqual(deferralEndedCount, 1,
+                                        "Clearing snapshot deferral without scroll animation must notify the owner")
+        } else {
+            XCTAssertFalse(view.isPresentingRefresh)
+        }
+    }
+
     func testNativeRefreshStartsWithAnimationsEnabled() async throws {
         final class RefreshControl: UIRefreshControl {
             var animationStates: [Bool] = []
@@ -1085,6 +1189,126 @@ final class TimelineCollectionViewTests: XCTestCase {
         header.setNeedsLayout()
         header.layoutIfNeeded()
         XCTAssertGreaterThan(changes, 0)
+    }
+
+    func testTabReselectionExpandsMinimizedNavigationBarToTop() async throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Navigation bar minimization requires iOS 27") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let hostController = HostedCollectionController()
+        let fixedHostController = HostedCollectionController()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previousKeyWindow?.makeKey()
+        }
+
+        let host = UIHostingController(
+            rootView: MinimizingTabBarHost(controller: hostController, minimizes: true)
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await Task.sleep(for: .milliseconds(600))
+
+        let view = try XCTUnwrap(hostController.collectionView)
+        let expandedTopInset = view.safeAreaInsets.top
+        view.setContentOffset(CGPoint(x: 0, y: 1_500), animated: true)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertGreaterThan(expandedTopInset - view.safeAreaInsets.top, 20)
+
+        view.setContentOffset(CGPoint(x: 0, y: -view.adjustedContentInset.top), animated: true)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(view.safeAreaInsets.top, expandedTopInset, accuracy: 1)
+        XCTAssertEqual(view.contentOffset.y, -expandedTopInset, accuracy: 1)
+        XCTAssertFalse(hostController.refreshControl.isRefreshing)
+        XCTAssertFalse(view.isProgrammaticScrolling)
+
+        // Downward scroll must not alter the target offset, and non-minimizing bars keep standard target.
+        let fixedHost = UIHostingController(
+            rootView: MinimizingTabBarHost(controller: fixedHostController, minimizes: false)
+        )
+        window.rootViewController = fixedHost
+        try await Task.sleep(for: .milliseconds(600))
+        let fixedView = try XCTUnwrap(fixedHostController.collectionView)
+        let fixedTopInset = fixedView.adjustedContentInset.top
+        fixedView.setContentOffset(CGPoint(x: 0, y: 1_200), animated: true)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(fixedView.contentOffset.y, 1_200, accuracy: 1)
+        XCTAssertEqual(fixedView.adjustedContentInset.top, fixedTopInset, accuracy: 1)
+
+        fixedView.setContentOffset(CGPoint(x: 0, y: -fixedView.adjustedContentInset.top), animated: true)
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(fixedView.contentOffset.y, -fixedTopInset, accuracy: 1)
+        XCTAssertFalse(fixedView.isProgrammaticScrolling)
+    }
+
+    @available(iOS 27.0, *)
+    private struct MinimizingTabBarHost: View {
+        let controller: HostedCollectionController
+        let minimizes: Bool
+
+        var body: some View {
+            TabView {
+                Tab("Home", systemImage: "house") {
+                    NavigationStack {
+                        HostedCollectionRepresentable(controller: controller)
+                            .ignoresSafeArea(edges: .vertical)
+                            .navigationTitle("Home")
+                            .navigationBarTitleDisplayMode(.inline)
+                            .toolbarMinimizationBehavior(minimizes ? .onScrollDown : .never, for: .navigationBar)
+                    }
+                }
+                Tab("Other", systemImage: "person") {
+                    Text("Other")
+                }
+            }
+            .tabViewStyle(.sidebarAdaptable)
+            .tabBarMinimizeBehavior(.onScrollDown)
+        }
+    }
+
+    private struct HostedCollectionRepresentable: UIViewControllerRepresentable {
+        let controller: HostedCollectionController
+        func makeUIViewController(context: Context) -> HostedCollectionController { controller }
+        func updateUIViewController(_ uiViewController: HostedCollectionController, context: Context) {}
+    }
+
+    @MainActor
+    private final class HostedCollectionController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate {
+        var collectionView: TimelineCollectionView?
+        let refreshControl = UIRefreshControl()
+
+        override func viewDidLoad() {
+            super.viewDidLoad()
+            let layout = UICollectionViewFlowLayout()
+            layout.itemSize = CGSize(width: 350, height: 180)
+            layout.minimumLineSpacing = 8
+            let list = TimelineCollectionView(frame: .zero, collectionViewLayout: layout)
+            list.backgroundColor = .systemBackground
+            list.dataSource = self
+            list.delegate = self
+            list.refreshControl = refreshControl
+            list.register(UICollectionViewCell.self, forCellWithReuseIdentifier: "c")
+            list.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(list)
+            NSLayoutConstraint.activate([
+                list.topAnchor.constraint(equalTo: view.topAnchor),
+                list.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+                list.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+                list.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            ])
+            collectionView = list
+        }
+
+        func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int { 120 }
+        func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+            collectionView.dequeueReusableCell(withReuseIdentifier: "c", for: indexPath)
+        }
+
+        func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+            collectionView?.endProgrammaticScrolling()
+        }
     }
 
     private struct Position {

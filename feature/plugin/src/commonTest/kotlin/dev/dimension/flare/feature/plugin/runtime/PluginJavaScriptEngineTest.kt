@@ -2,7 +2,20 @@ package dev.dimension.flare.feature.plugin.runtime
 
 import dev.dimension.flare.feature.plugin.abi.DISABLE_DYNAMIC_CODE_PRELUDE
 import dev.dimension.flare.feature.plugin.abi.PluginJsonV1
+import dev.dimension.flare.feature.plugin.host.PluginCallTimeoutV1
+import dev.dimension.flare.feature.plugin.host.PluginHostGateway
+import dev.dimension.flare.feature.plugin.host.PluginHttpTransport
+import dev.dimension.flare.feature.plugin.host.PluginInvocationContextV1
+import dev.dimension.flare.feature.plugin.host.PluginTransportRequestV1
+import dev.dimension.flare.feature.plugin.host.PluginTransportResponseV1
 import dev.dimension.flare.feature.plugin.installer.PluginRegistrationInspector
+import dev.dimension.flare.feature.plugin.lifecycle.InstalledPluginV1
+import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
+import dev.dimension.flare.feature.plugin.manifest.CapabilityManifestV1
+import dev.dimension.flare.feature.plugin.manifest.CapabilityOperationManifestV1
+import dev.dimension.flare.feature.plugin.manifest.PluginManifestV1
+import dev.dimension.flare.feature.plugin.manifest.PluginPlatformManifestV1
+import dev.dimension.flare.feature.plugin.manifest.PluginTextV1
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -10,9 +23,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okio.FileSystem
+import okio.SYSTEM
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -307,11 +325,14 @@ class PluginJavaScriptEngineTest {
         withEngine { engine ->
             engine.evaluate(RUNTIME_PRELUDE + "''", "runtime.js")
             assertEquals(
-                "function,undefined",
-                engine.evaluate("[typeof defineFlareSocialPlugin, typeof definePlugin].join(',')", "globals.js"),
+                "function,function,undefined,undefined",
+                engine.evaluate(
+                    "[typeof defineFlareSocialPlugin, typeof defineFlareTranslatePlugin, typeof defineFlarePlugin, typeof definePlugin].join(',')",
+                    "globals.js",
+                ),
             )
             val missing = assertFails { engine.evaluate("__flareValidateRegistrationV1()", "missing.js") }
-            assertTrue(missing.message.orEmpty().contains("plugin.js did not call defineFlareSocialPlugin"), missing.message)
+            assertTrue(missing.message.orEmpty().contains("plugin.js did not register a plugin capability"), missing.message)
             assertEquals(
                 "true",
                 engine.evaluate("defineFlareSocialPlugin({}); String(__flareValidateRegistrationV1())", "register.js"),
@@ -329,10 +350,421 @@ class PluginJavaScriptEngineTest {
             val duplicate = assertFails { inspector.inspect("defineFlareSocialPlugin({}); defineFlareSocialPlugin({});") }
             assertTrue(duplicate.message.orEmpty().contains("defineFlareSocialPlugin may only be called once"), duplicate.message)
             val missing = assertFails { inspector.inspect("({});") }
-            assertTrue(missing.message.orEmpty().contains("plugin.js did not call defineFlareSocialPlugin"), missing.message)
+            assertTrue(missing.message.orEmpty().contains("plugin.js did not register a plugin capability"), missing.message)
             assertFails { inspector.inspect("definePlugin({});") }
             assertFails { inspector.inspect("eval('defineFlareSocialPlugin({})')") }
         }
+
+    @Test
+    fun translationRegistrationDispatchesWithoutASocialPlugin() =
+        withEngine { engine ->
+            engine.evaluate(
+                RUNTIME_PRELUDE + "defineFlareTranslatePlugin({ translateDocumentJson() { return 'translated'; } }); ''",
+                "plugin.js",
+            )
+            assertEquals(
+                "translated",
+                PluginJsonV1
+                    .parseToJsonElement(
+                        engine.evaluate("__flareInvokeV1('id', 'translation.translateDocumentJson', {}, {})", "invoke.js", true),
+                    ).jsonObject
+                    .getValue("value")
+                    .jsonPrimitive.content,
+            )
+            val duplicate = assertFails { engine.evaluate("defineFlareTranslatePlugin({})", "duplicate.js") }
+            assertTrue(duplicate.message.orEmpty().contains("defineFlareTranslatePlugin may only be called once"))
+            val late = assertFails { engine.evaluate("defineFlareSocialPlugin({})", "late.js") }
+            assertTrue(late.message.orEmpty().contains("Plugin registration is closed"))
+        }
+
+    @Test
+    fun socialAndTranslationRegistrationsWorkInEitherOrder() {
+        for (translationFirst in listOf(false, true)) {
+            withEngine { engine ->
+                val social = "defineFlareSocialPlugin({ capabilities: { timeline: { page() { return 'social'; } } } });"
+                val translation = "defineFlareTranslatePlugin({ translateDocumentJson() { return 'translated'; } });"
+                engine.evaluate(
+                    RUNTIME_PRELUDE + (if (translationFirst) translation + social else social + translation) + "''",
+                    "plugin.js",
+                )
+                for ((method, expected) in listOf(
+                    "capabilities.timeline.page" to "social",
+                    "translation.translateDocumentJson" to "translated",
+                )) {
+                    val result = engine.evaluate("__flareInvokeV1('id', '$method', {}, {})", "invoke.js", true)
+                    assertEquals(
+                        expected,
+                        PluginJsonV1
+                            .parseToJsonElement(result)
+                            .jsonObject
+                            .getValue("value")
+                            .jsonPrimitive.content,
+                    )
+                }
+                assertEquals("true", engine.evaluate("String(Object.isFrozen(__flareReadRegistrationV1().translation))", "frozen.js"))
+            }
+        }
+    }
+
+    @Test
+    fun inspectorRecognizesTypedRegistrationsAndRejectsInvalidDefinitions() =
+        runBlocking<Unit> {
+            val inspector = PluginRegistrationInspector(engineFactory = { host -> createTestPluginJavaScriptEngine(host) })
+            val social = "defineFlareSocialPlugin({ detector: { detect() {} } });"
+            val translation = "defineFlareTranslatePlugin({ translateDocumentJson() {}, translateBatchDocumentJson() {} });"
+            val expected = setOf("detector.detect", "translation.translateDocumentJson", "translation.translateBatchDocumentJson")
+            for (source in listOf(social + translation, translation + social)) {
+                val result = inspector.inspect(source, apiVersion = 2)
+                assertEquals(2, result.apiVersion)
+                assertEquals(expected, result.methods)
+            }
+            for (source in listOf(
+                "defineFlarePlugin({});",
+                "defineFlareSocialPlugin({translation:{translateDocumentJson(){}}});",
+                "defineFlareTranslatePlugin({}); defineFlareTranslatePlugin({});",
+                "defineFlareTranslatePlugin([]);",
+                "defineFlareSocialPlugin(null);",
+                "Promise.resolve().then(() => defineFlareTranslatePlugin({}));",
+            )) {
+                assertFails(source) { inspector.inspect(source, apiVersion = 2) }
+            }
+        }
+
+    @Test
+    fun extensionRegistrationCombinesWithOtherTypesAndRejectsDuplicateOrLateDefinitions() =
+        runBlocking<Unit> {
+            val inspector = PluginRegistrationInspector(engineFactory = { host -> createTestPluginJavaScriptEngine(host) })
+            val extension = "defineFlarePlatformExtensionPlugin({ actions: { checkIn() {} } });"
+            for (source in listOf(
+                extension,
+                extension + "defineFlareSocialPlugin({}); defineFlareTranslatePlugin({});",
+                "defineFlareSocialPlugin({});" + extension,
+            )) {
+                assertEquals(setOf("platformExtension.actions.checkIn"), inspector.inspect(source, 2).methods)
+            }
+            for (source in listOf(
+                extension + extension,
+                "defineFlarePlatformExtensionPlugin(null);",
+                "defineFlareSocialPlugin({ platformExtension: {} });",
+                "defineFlareSocialPlugin({}); __flareValidateRegistrationV1(); defineFlarePlatformExtensionPlugin({});",
+            )) {
+                assertFails(source) { inspector.inspect(source, 2) }
+            }
+        }
+
+    @Test
+    fun htmlFacadeExtractsQueriesDecodesAndKeepsRuntimeAliveOnCatchableErrors() =
+        runBlocking<Unit> {
+            val runtime =
+                htmlTestRuntime(
+                    apiVersion = 2,
+                    body =
+                        """
+                        if (request.mode === "second") {
+                          const items = await flare.html.query({
+                            html: "<ul><li><a href='/ch/2'>Ch 2</a></li></ul>",
+                            baseUrl: "https://manga.example/series/",
+                            selector: "ul li a",
+                            fields: {
+                              label: { extract: "text" },
+                              url: { extract: "attr", name: "href", absoluteUrl: true }
+                            }
+                          });
+                          return { items };
+                        }
+                        const extracted = await flare.html.extract({
+                          html: "<div class='box'><h1>Title</h1><a href='/g/1'>Read</a></div>",
+                          baseUrl: "https://gallery.example/",
+                          spec: {
+                            title: { selector: "h1", extract: "text" },
+                            link: { selector: "a", extract: "attr", name: "href", absoluteUrl: true }
+                          }
+                        });
+                        const queried = await flare.html.query({
+                          html: "<ul><li>One</li><li>Two</li><li>Three</li></ul>",
+                          selector: "li",
+                          limit: 2,
+                          fields: { label: { extract: "text" } }
+                        });
+                        const decoded = await flare.html.decodeEntities("&quot;ok&quot; &amp; &#x4E2D;");
+                        let invalidSelectorCode = null;
+                        try {
+                          await flare.html.extract({
+                            html: "<div>hi</div>",
+                            spec: { x: { selector: "[[[", extract: "text" } }
+                          });
+                        } catch (e) {
+                          invalidSelectorCode = e.code;
+                        }
+                        let invalidQueryCode = null;
+                        try {
+                          await flare.html.query({ html: "<div>hi</div>", selector: "div" });
+                        } catch (e) {
+                          invalidQueryCode = e.code;
+                        }
+                        let invalidDecodeCode = null;
+                        try {
+                          await flare.html.decodeEntities(null);
+                        } catch (e) {
+                          invalidDecodeCode = e.code;
+                        }
+                        return {
+                          extracted,
+                          queried,
+                          decoded,
+                          invalidSelectorCode,
+                          invalidQueryCode,
+                          invalidDecodeCode,
+                          frozen: Object.isFrozen(flare.html)
+                        };
+                        """.trimIndent(),
+                )
+            try {
+                val hash = "a".repeat(64)
+                val context = PluginInvocationContextV1.guest("dev.example.html", "html", hash, "https://gallery.example", "en")
+                val first =
+                    runtime
+                        .invoke(
+                            "capabilities.timeline.page",
+                            JsonObject(mapOf("mode" to JsonPrimitive("first"))),
+                            context,
+                            PluginCallTimeoutV1.Normal,
+                        ) {}
+                        .jsonObject
+                val extracted = first.getValue("extracted").jsonObject
+                assertEquals("Title", extracted.getValue("title").jsonPrimitive.content)
+                assertEquals("https://gallery.example/g/1", extracted.getValue("link").jsonPrimitive.content)
+                assertEquals(
+                    listOf("One", "Two"),
+                    first
+                        .getValue("queried")
+                        .jsonArray
+                        .map {
+                            it.jsonObject
+                                .getValue("label")
+                                .jsonPrimitive.content
+                        },
+                )
+                assertEquals("\"ok\" & 中", first.getValue("decoded").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("invalidSelectorCode").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("invalidQueryCode").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("invalidDecodeCode").jsonPrimitive.content)
+                assertTrue(first.getValue("frozen").jsonPrimitive.boolean)
+
+                // Same runtime instance remains active and reusable after catchable host.invalid-request errors.
+                val second =
+                    runtime
+                        .invoke(
+                            "capabilities.timeline.page",
+                            JsonObject(mapOf("mode" to JsonPrimitive("second"))),
+                            context,
+                            PluginCallTimeoutV1.Normal,
+                        ) {}
+                        .jsonObject
+                val secondItems = second.getValue("items").jsonArray
+                assertEquals(1, secondItems.size)
+                val secondItem = secondItems[0].jsonObject
+                assertEquals("Ch 2", secondItem.getValue("label").jsonPrimitive.content)
+                assertEquals("https://manga.example/ch/2", secondItem.getValue("url").jsonPrimitive.content)
+            } finally {
+                runtime.close()
+            }
+        }
+
+    @Test
+    fun htmlFacadeRequiresApiV2() =
+        runBlocking<Unit> {
+            val runtime =
+                htmlTestRuntime(
+                    apiVersion = 1,
+                    body =
+                        """
+                        const codes = [];
+                        for (const fn of [
+                          () => flare.html.extract({ html: "<p>a</p>", spec: { p: { selector: "p", extract: "text" } } }),
+                          () => flare.html.query({ html: "<p>a</p>", selector: "p", fields: { t: { extract: "text" } } }),
+                          () => flare.html.decodeEntities("&amp;")
+                        ]) {
+                          try { await fn(); codes.push("unexpected"); }
+                          catch (e) { codes.push(e.code); }
+                        }
+                        return { codes };
+                        """.trimIndent(),
+                )
+            try {
+                val hash = "a".repeat(64)
+                val context = PluginInvocationContextV1.guest("dev.example.html", "html", hash, "https://gallery.example", "en")
+                val result =
+                    runtime
+                        .invoke(
+                            "capabilities.timeline.page",
+                            JsonObject(emptyMap()),
+                            context,
+                            PluginCallTimeoutV1.Normal,
+                        ) {}
+                        .jsonObject
+                assertEquals(
+                    listOf("host.unsupported", "host.unsupported", "host.unsupported"),
+                    result
+                        .getValue("codes")
+                        .jsonArray
+                        .map { it.jsonPrimitive.content },
+                )
+            } finally {
+                runtime.close()
+            }
+        }
+
+    @Test
+    fun htmlFacadeEnforcesBridgeArgumentAndOutputBudgetsWithoutRetiringRuntime() =
+        runBlocking<Unit> {
+            val runtime =
+                htmlTestRuntime(
+                    apiVersion = 2,
+                    body =
+                        """
+                        if (request.mode === "reuse") {
+                          const items = await flare.html.query({
+                            html: "<ul><li>Reused</li></ul>",
+                            selector: "li",
+                            fields: { label: { extract: "text" } }
+                          });
+                          return { items };
+                        }
+                        let over5MExtractCode = null;
+                        try {
+                          await flare.html.extract({
+                            html: "a".repeat(6 * 1024 * 1024),
+                            spec: { p: { selector: "p", extract: "text" } }
+                          });
+                        } catch (e) {
+                          over5MExtractCode = e.code;
+                        }
+                        let over8MExtractCode = null;
+                        try {
+                          await flare.html.extract({
+                            html: "a".repeat(9 * 1024 * 1024),
+                            spec: { p: { selector: "p", extract: "text" } }
+                          });
+                        } catch (e) {
+                          over8MExtractCode = e.code;
+                        }
+                        let over5MDecodeCode = null;
+                        try {
+                          await flare.html.decodeEntities("a".repeat(6 * 1024 * 1024));
+                        } catch (e) {
+                          over5MDecodeCode = e.code;
+                        }
+                        const escapedUnit = "<p data-a='\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"\"'>ok</p>";
+                        const escapedHtml = escapedUnit.repeat(115000);
+                        const escapedResult = await flare.html.extract({
+                          html: escapedHtml,
+                          spec: { first: { selector: "p", extract: "text" } }
+                        });
+                        const nestedHtml = "<div>".repeat(70) + "a".repeat(90 * 1024) + "</div>".repeat(70);
+                        let amplifiedOutputCode = null;
+                        try {
+                          await flare.html.extract({
+                            html: nestedHtml,
+                            spec: { items: { selector: "div", all: true, extract: "outerHtml" } }
+                          });
+                        } catch (e) {
+                          amplifiedOutputCode = e.code;
+                        }
+                        return {
+                          over5MExtractCode,
+                          over8MExtractCode,
+                          over5MDecodeCode,
+                          escapedFirst: escapedResult.first,
+                          amplifiedOutputCode
+                        };
+                        """.trimIndent(),
+                )
+            try {
+                val hash = "a".repeat(64)
+                val context = PluginInvocationContextV1.guest("dev.example.html", "html", hash, "https://gallery.example", "en")
+                val first =
+                    runtime
+                        .invoke(
+                            "capabilities.timeline.page",
+                            JsonObject(mapOf("mode" to JsonPrimitive("check"))),
+                            context,
+                            PluginCallTimeoutV1.Normal,
+                        ) {}
+                        .jsonObject
+                assertEquals("host.invalid-request", first.getValue("over5MExtractCode").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("over8MExtractCode").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("over5MDecodeCode").jsonPrimitive.content)
+                assertEquals("ok", first.getValue("escapedFirst").jsonPrimitive.content)
+                assertEquals("host.invalid-request", first.getValue("amplifiedOutputCode").jsonPrimitive.content)
+
+                val second =
+                    runtime
+                        .invoke(
+                            "capabilities.timeline.page",
+                            JsonObject(mapOf("mode" to JsonPrimitive("reuse"))),
+                            context,
+                            PluginCallTimeoutV1.Normal,
+                        ) {}
+                        .jsonObject
+                val items = second.getValue("items").jsonArray
+                assertEquals(1, items.size)
+                val item = items[0].jsonObject
+                assertEquals("Reused", item.getValue("label").jsonPrimitive.content)
+            } finally {
+                runtime.close()
+            }
+        }
+
+    private fun htmlTestRuntime(
+        apiVersion: Int,
+        body: String,
+    ): IsolatedPluginRuntime {
+        val pluginId = "dev.example.html"
+        val hash = "a".repeat(64)
+        val plugin =
+            RunningPluginV1(
+                installed =
+                    InstalledPluginV1(
+                        pluginId = pluginId,
+                        version = "1.0.0",
+                        packageHash = hash,
+                        packageSize = 0,
+                        iconSize = 0,
+                        manifest =
+                            PluginManifestV1(
+                                apiVersion = apiVersion,
+                                id = pluginId,
+                                version = "1.0.0",
+                                name = PluginTextV1.Literal("HTML test"),
+                                platform =
+                                    PluginPlatformManifestV1(
+                                        id = "html",
+                                        name = PluginTextV1.Literal("HTML test"),
+                                        capabilities =
+                                            mapOf(
+                                                "flare.datasource.timeline/v1" to
+                                                    CapabilityManifestV1(mapOf("page" to CapabilityOperationManifestV1())),
+                                            ),
+                                    ),
+                            ),
+                    ),
+                packagePath = "unused.fpp",
+                iconPath = "unused.png",
+                developmentSource = "defineFlareSocialPlugin({ capabilities: { timeline: { async page(request, context) { $body } } } });",
+            )
+        return IsolatedPluginRuntime(
+            plugin,
+            PluginPackageScriptLoader(FileSystem.SYSTEM),
+            PluginHostGateway(
+                object : PluginHttpTransport {
+                    override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 =
+                        error("Offline HTML facade must never call network transport")
+                },
+            ),
+            engineFactory = { createTestPluginJavaScriptEngine(it) },
+        )
+    }
 
     private fun withEngine(
         hostCall: PluginHostCall = { _, _, _ -> error("Unexpected Host call") },

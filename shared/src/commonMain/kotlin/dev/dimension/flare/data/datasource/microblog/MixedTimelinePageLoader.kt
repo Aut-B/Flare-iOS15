@@ -20,6 +20,7 @@ internal class MixedTimelinePageLoader(
     private val sources: List<CacheableRemoteLoader<UiTimelineV2>>,
     private val policy: TimelineMergePolicy,
     private val exclude: suspend (UiTimelineV2) -> Boolean = { false },
+    private val prefetchExclude: suspend (List<UiTimelineV2>) -> Unit = {},
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey =
         "mixed:${policy.name}:" + sources.joinToString("") { "${it.pagingKey.length}:${it.pagingKey}" }
@@ -303,6 +304,10 @@ internal class MixedTimelinePageLoader(
                     }
                 }
             }
+            val initialPending = pages.flatMap { it.pending }
+            if (initialPending.isNotEmpty()) {
+                prefetchExclude(initialPending)
+            }
             val attempted = mutableSetOf<Int>()
             val failures = mutableListOf<Throwable>()
             val refreshedSources = mutableSetOf<String>()
@@ -311,6 +316,7 @@ internal class MixedTimelinePageLoader(
             var continuationFailure: Throwable? = null
 
             suspend fun fetch(indices: List<Int>) {
+                val newlyFetched = mutableListOf<UiTimelineV2>()
                 indices
                     .map { index ->
                         async {
@@ -408,6 +414,7 @@ internal class MixedTimelinePageLoader(
                                 }
                             val heads = fetchedHeads + previous.sourceHeads.filterValues { it.isNotEmpty() }
                             val fetched = if (ordersByTime) result.data.sortedByDescending { it.createdAt.value } else result.data
+                            newlyFetched += fetched
                             pages[index] = SourcePage(true, result.nextKey, previous.pending + fetched, heads)
                             failures += result.sourceFailures
                             result.continuationFailure?.let {
@@ -428,6 +435,9 @@ internal class MixedTimelinePageLoader(
                             failures += error
                         }
                     }
+                if (newlyFetched.isNotEmpty()) {
+                    prefetchExclude(newlyFetched)
+                }
             }
 
             val selected = mutableListOf<UiTimelineV2>()

@@ -92,6 +92,14 @@ public data class LoginFlowState(
     val actions: List<LoginAction> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    val qrCode: LoginQrCode? = null,
+)
+
+public data class LoginQrCode(
+    /** The content is cleared when the challenge expires. */
+    val content: String?,
+    val hint: UiText? = null,
+    val scanned: Boolean = false,
 )
 
 public data class ReloginTarget(
@@ -117,19 +125,66 @@ public sealed interface LoginEffect {
 /** Cookies the login WebView must read from one exact URL. */
 public data class LoginCookieProbe(
     val url: String,
-    val names: List<String>,
-)
+    val names: List<String> = emptyList(),
+    val captureAll: Boolean = false,
+) {
+    public constructor(
+        url: String,
+        names: List<String>,
+    ) : this(
+        url = url,
+        names = names,
+        captureAll = false,
+    )
+}
+
+@HiddenFromObjC
+public fun parseRawCookieHeaderForProbe(
+    rawHeader: String?,
+    probe: LoginCookieProbe,
+): List<LoginCookieValue> {
+    if (rawHeader.isNullOrBlank()) return emptyList()
+    val expected = if (probe.captureAll) emptySet() else probe.names.toSet()
+    if (!probe.captureAll && expected.isEmpty()) return emptyList()
+    return rawHeader
+        .split(';')
+        .mapNotNull { item ->
+            val eqIdx = item.indexOf('=')
+            if (eqIdx <= 0) return@mapNotNull null
+            val name = item.substring(0, eqIdx).trim()
+            if (name.isEmpty()) return@mapNotNull null
+            if (!probe.captureAll && name !in expected) return@mapNotNull null
+            LoginCookieValue(
+                sourceUrl = probe.url,
+                name = name,
+                value = item.substring(eqIdx + 1).trim(),
+            )
+        }
+}
 
 /** A cookie value associated with the exact URL from which the Host read it. */
 public data class LoginCookieValue(
     val sourceUrl: String,
     val name: String,
     val value: String,
+    val attributes: LoginCookieAttributes? = null,
+)
+
+public data class LoginCookieAttributes(
+    val domain: String? = null,
+    val hostOnly: Boolean? = null,
+    val path: String? = null,
+    val expiresAt: Long? = null,
+    val session: Boolean? = null,
+    val secure: Boolean? = null,
+    val httpOnly: Boolean? = null,
+    val sameSite: String? = null,
 )
 
 public data class LoginCookieSnapshot(
     val values: List<LoginCookieValue> = emptyList(),
     val rawHeader: String? = null,
+    val userAgent: String? = null,
 ) {
     internal fun legacyHeader(): String? =
         rawHeader?.takeIf(String::isNotBlank)
@@ -139,6 +194,7 @@ public data class LoginCookieSnapshot(
                 .takeIf(String::isNotBlank)
 }
 
+@HiddenFromObjC
 public interface LoginPlatformProvider {
     public val platformId: String
     public val metadata: PlatformMetadata
@@ -154,6 +210,7 @@ public interface LoginPlatformProvider {
     public fun createHandler(context: LoginContext): LoginMethodHandler
 }
 
+@HiddenFromObjC
 public data class LoginContext(
     val host: String,
     val methodType: LoginMethodType,
@@ -162,6 +219,7 @@ public data class LoginContext(
     val reloginTarget: ReloginTarget? = null,
 )
 
+@HiddenFromObjC
 public fun LoginContext.requireReloginAccount(accountKey: MicroBlogKey) {
     val target = reloginTarget ?: return
     if (accountKey != target.accountKey) {
@@ -172,6 +230,7 @@ public fun LoginContext.requireReloginAccount(accountKey: MicroBlogKey) {
     }
 }
 
+@HiddenFromObjC
 public class ReloginAccountMismatchException(
     public val expected: MicroBlogKey,
     public val actual: MicroBlogKey,
@@ -285,6 +344,7 @@ public class UnsupportedLoginPlatformException(
     public val platformId: String,
 ) : IllegalArgumentException("Login platform is not registered: $platformId")
 
+@HiddenFromObjC
 public val LoginContext.proxy: dev.dimension.flare.data.model.ProxyRef
     get() =
         dev.dimension.flare.data.model.ProxyRef

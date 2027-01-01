@@ -2,22 +2,23 @@ package dev.dimension.flare.ui.component.status
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -34,17 +35,28 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateMeasurement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -54,21 +66,14 @@ import compose.icons.fontawesomeicons.solid.Download
 import compose.icons.fontawesomeicons.solid.EyeSlash
 import compose.icons.fontawesomeicons.solid.ShareNodes
 import dev.dimension.flare.common.SystemUtils
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.hide_sensitive_media
-import dev.dimension.flare.compose.ui.media_menu_copy_link
-import dev.dimension.flare.compose.ui.media_menu_download
-import dev.dimension.flare.compose.ui.media_menu_download_all
-import dev.dimension.flare.compose.ui.media_menu_share_image
-import dev.dimension.flare.compose.ui.media_play_video
-import dev.dimension.flare.compose.ui.media_view_alt_text
-import dev.dimension.flare.compose.ui.show_sensitive_media
-import dev.dimension.flare.compose.ui.status_sensitive_media
-import dev.dimension.flare.data.model.TimelineMediaLayout
+import dev.dimension.flare.data.model.PostMediaLayout
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.ui.component.AdaptiveGrid
+import dev.dimension.flare.ui.component.AdaptiveGridOverflow
 import dev.dimension.flare.ui.component.AudioPlayer
 import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.LocalTimelineCarouselItem
 import dev.dimension.flare.ui.component.LocalTimelinePlayback
@@ -90,15 +95,17 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformVideoPlayer
 import dev.dimension.flare.ui.humanizer.humanize
 import dev.dimension.flare.ui.model.TimelineCarouselLayout
+import dev.dimension.flare.ui.model.TimelineCarouselLayoutSpec
 import dev.dimension.flare.ui.model.TimelineSingleMediaLayout
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -141,8 +148,9 @@ internal fun StatusMediaComponent(
     val showSensitiveButton = sensitive && !appearanceSettings.showSensitiveContent
     val usesCarousel =
         allowCarousel &&
-            appearanceSettings.mediaLayout == TimelineMediaLayout.Carousel &&
+            appearanceSettings.mediaLayout.resolve(post.preferredMediaLayout) == PostMediaLayout.Carousel &&
             data.size > 1
+    val visibleGridCount = if (appearanceSettings.limitMediaGridToNine) minOf(data.size, 9) else data.size
     val carouselState = if (usesCarousel) rememberLazyListState() else null
     val carouselId = remember(post.statusKey) { Any() }
     val playback = LocalTimelinePlayback.current
@@ -168,8 +176,8 @@ internal fun StatusMediaComponent(
                 it
             }
         }
-    val showSensitiveMediaLabel = stringResource(Res.string.show_sensitive_media)
-    val hideSensitiveMediaLabel = stringResource(Res.string.hide_sensitive_media)
+    val showSensitiveMediaLabel = composeString(ComposeUiString.show_sensitive_media)
+    val hideSensitiveMediaLabel = composeString(ComposeUiString.hide_sensitive_media)
     Box(
         modifier =
             if (usesCarousel) {
@@ -205,80 +213,40 @@ internal fun StatusMediaComponent(
             DisposableEffect(playback, carouselId) {
                 onDispose { playback?.setScrolling(source = carouselId, scrolling = false, vertical = false) }
             }
-            BoxWithConstraints(
-                modifier =
-                    mediaContentModifier
-                        .fillMaxWidth(),
-            ) {
-                val layoutSpec =
-                    remember(
-                        data.size,
-                        data[0].carouselAspectRatio,
-                        data[1].carouselAspectRatio,
-                    ) {
-                        TimelineCarouselLayout.spec(
-                            mediaCount = data.size,
-                            firstAspectRatio = data[0].carouselAspectRatio,
-                            secondAspectRatio = data[1].carouselAspectRatio,
-                        )
-                    }
-                val horizontalInsets = carouselLeadingPadding + carouselTrailingPadding
-                val contentWidth = (maxWidth - horizontalInsets).coerceAtLeast(0.dp)
-                val carouselHeight =
-                    layoutSpec
-                        .height(
-                            viewportWidth = maxWidth.value,
-                            horizontalInsets = horizontalInsets.value,
-                            itemSpacing = CarouselItemSpacing.value,
-                        ).dp
-
-                LazyRow(
-                    state = carouselState,
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(carouselHeight),
-                    contentPadding =
-                        PaddingValues(
-                            start = carouselLeadingPadding,
-                            end = carouselTrailingPadding,
-                        ),
-                    horizontalArrangement = Arrangement.spacedBy(CarouselItemSpacing),
-                    verticalAlignment = Alignment.CenterVertically,
+            val firstAspectRatio = data[0].carouselAspectRatio
+            val secondAspectRatio = data[1].carouselAspectRatio
+            val layoutSpec =
+                remember(data.size, firstAspectRatio, secondAspectRatio) {
+                    TimelineCarouselLayout.spec(data.size, firstAspectRatio, secondAspectRatio)
+                }
+            StatusMediaCarousel(
+                state = carouselState,
+                layoutSpec = layoutSpec,
+                itemCount = data.size,
+                itemAspectRatio = { data[it].timelineAspectRatio },
+                leadingPadding = carouselLeadingPadding,
+                trailingPadding = carouselTrailingPadding,
+                modifier = mediaContentModifier,
+            ) { index, itemModifier ->
+                CompositionLocalProvider(
+                    LocalTimelineCarouselItem provides TimelineCarouselItem(carouselId, index, index == selectedIndex),
                 ) {
-                    items(count = data.size) { index ->
-                        val media = data[index]
-                        val itemWidth =
-                            layoutSpec
-                                .itemWidth(
-                                    contentWidth = contentWidth.value,
-                                    height = carouselHeight.value,
-                                    aspectRatio = media.timelineAspectRatio,
-                                ).dp
-                        CompositionLocalProvider(
-                            LocalTimelineCarouselItem provides TimelineCarouselItem(carouselId, index, index == selectedIndex),
-                        ) {
-                            StatusMediaItem(
-                                post = post,
-                                media = media,
-                                mediaCount = data.size,
-                                onMediaClick = { openMedia(index) },
-                                hideSensitive = hideSensitive,
-                                keepAspectRatio = false,
-                                fillContainer = true,
-                                modifier =
-                                    Modifier
-                                        .fillParentMaxHeight()
-                                        .width(itemWidth)
-                                        .clip(shape),
-                            )
-                        }
-                    }
+                    StatusMediaItem(
+                        post = post,
+                        media = data[index],
+                        mediaCount = data.size,
+                        onMediaClick = { openMedia(index) },
+                        hideSensitive = hideSensitive,
+                        keepAspectRatio = false,
+                        shape = shape,
+                        fillContainer = true,
+                        modifier = itemModifier.clip(shape),
+                    )
                 }
             }
         } else {
             AdaptiveGrid(
-                itemCount = data.size,
+                itemCount = visibleGridCount,
                 itemContent = { index ->
                     CompositionLocalProvider(
                         LocalTimelineCarouselItem provides TimelineCarouselItem(carouselId, index, selected = true, isCarousel = false),
@@ -289,13 +257,15 @@ internal fun StatusMediaComponent(
                             mediaCount = data.size,
                             onMediaClick = { openMedia(index) },
                             hideSensitive = hideSensitive,
+                            shape = shape.forGridMedia(index, visibleGridCount),
+                            overflowCount = if (index == visibleGridCount - 1) data.size - visibleGridCount else 0,
                             keepAspectRatio = data.size == 1 && appearanceSettings.expandMediaSize && singleExpandedMedia == null,
                             fillContainer = singleExpandedMedia != null,
                             contentScale = if (singleExpandedMedia is UiMedia.Video) ContentScale.Fit else ContentScale.Crop,
                         )
                     }
                 },
-                maxItems = if (appearanceSettings.limitMediaGridToNine) 9 else data.size,
+                maxItems = visibleGridCount,
                 modifier = mediaContentModifier,
                 expandedSize = appearanceSettings.expandMediaSize,
                 singleMediaAspectRatio = singleMediaRatio,
@@ -345,7 +315,7 @@ internal fun StatusMediaComponent(
                                         .mediaBadgePadding(horizontal = 16.dp, vertical = 16.dp),
                             ) {
                                 PlatformText(
-                                    text = stringResource(Res.string.status_sensitive_media),
+                                    text = composeString(ComposeUiString.status_sensitive_media),
                                 )
                             }
                         } else {
@@ -378,7 +348,121 @@ internal fun StatusMediaComponent(
     }
 }
 
-private fun Modifier.expandHorizontally(
+@Composable
+internal fun StatusMediaCarousel(
+    state: LazyListState,
+    layoutSpec: TimelineCarouselLayoutSpec,
+    itemCount: Int,
+    itemAspectRatio: (Int) -> Float,
+    leadingPadding: Dp,
+    trailingPadding: Dp,
+    modifier: Modifier = Modifier,
+    itemContent: @Composable (index: Int, modifier: Modifier) -> Unit,
+) {
+    val itemSizing = remember { CarouselItemSizing() }
+    val horizontalInsets = (leadingPadding + trailingPadding).value
+
+    LazyRow(
+        state = state,
+        modifier =
+            modifier.fillMaxWidth().layout { measurable, constraints ->
+                val viewportWidth = constraints.maxWidth.toDp().value
+                val preferredHeight = layoutSpec.height(viewportWidth, horizontalInsets, CarouselItemSpacing.value)
+                itemSizing.update(
+                    isLookingAhead = isLookingAhead,
+                    contentWidth = (viewportWidth - horizontalInsets).coerceAtLeast(0f),
+                    preferredHeight = preferredHeight,
+                )
+                val height = constraints.constrainHeight(preferredHeight.dp.roundToPx())
+                val row = measurable.measure(constraints.copy(minHeight = height, maxHeight = height))
+                layout(row.width, row.height) { row.placeRelative(0, 0) }
+            },
+        contentPadding = PaddingValues(start = leadingPadding, end = trailingPadding),
+        horizontalArrangement = Arrangement.spacedBy(CarouselItemSpacing),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(count = itemCount) { index ->
+            itemContent(
+                index,
+                Modifier.fillParentMaxHeight().then(CarouselItemWidthElement(itemSizing, layoutSpec, itemAspectRatio(index))),
+            )
+        }
+    }
+}
+
+private class CarouselItemSizing {
+    class Dimensions {
+        var contentWidth = 0f
+        var preferredHeight = 0f
+    }
+
+    val attachedItems = mutableSetOf<CarouselItemWidthNode>()
+    private val current = Dimensions()
+    private val lookahead = Dimensions()
+
+    fun dimensions(isLookingAhead: Boolean): Dimensions = if (isLookingAhead) lookahead else current
+
+    fun update(
+        isLookingAhead: Boolean,
+        contentWidth: Float,
+        preferredHeight: Float,
+    ) {
+        val dimensions = dimensions(isLookingAhead)
+        if (dimensions.contentWidth == contentWidth && dimensions.preferredHeight == preferredHeight) return
+        dimensions.contentWidth = contentWidth
+        dimensions.preferredHeight = preferredHeight
+        // LazyRow can reuse item measurements when the row's clamped height stays the same.
+        attachedItems.forEach { it.invalidateMeasurement() }
+    }
+}
+
+private data class CarouselItemWidthElement(
+    val sizing: CarouselItemSizing,
+    val layoutSpec: TimelineCarouselLayoutSpec,
+    val aspectRatio: Float,
+) : ModifierNodeElement<CarouselItemWidthNode>() {
+    override fun create(): CarouselItemWidthNode = CarouselItemWidthNode(this)
+
+    override fun update(node: CarouselItemWidthNode) = node.update(this)
+
+    override fun InspectorInfo.inspectableProperties() {
+        name = "carouselItemWidth"
+    }
+}
+
+private class CarouselItemWidthNode(
+    private var item: CarouselItemWidthElement,
+) : Modifier.Node(), LayoutModifierNode {
+    fun update(item: CarouselItemWidthElement) {
+        if (isAttached && this.item.sizing !== item.sizing) {
+            this.item.sizing.attachedItems.remove(this)
+            item.sizing.attachedItems.add(this)
+        }
+        this.item = item
+    }
+
+    override fun onAttach() {
+        item.sizing.attachedItems.add(this)
+    }
+
+    override fun onDetach() {
+        item.sizing.attachedItems.remove(this)
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints,
+    ): MeasureResult {
+        val (sizing, layoutSpec, aspectRatio) = item
+        val dimensions = sizing.dimensions(isLookingAhead)
+        val width =
+            constraints.constrainWidth(layoutSpec.itemWidth(dimensions.contentWidth, dimensions.preferredHeight, aspectRatio).dp.roundToPx())
+        val child = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        return layout(child.width, child.height) { child.placeRelative(0, 0) }
+    }
+}
+
+internal fun Modifier.expandHorizontally(
     leading: Dp,
     trailing: Dp,
 ): Modifier =
@@ -423,6 +507,27 @@ private val UiMedia.carouselAspectRatio: Float
 private val UiMedia.timelineAspectRatio: Float
     get() = carouselAspectRatio.takeIf { it > 0f } ?: 1f
 
+private fun Shape.forGridMedia(
+    index: Int,
+    count: Int,
+): Shape {
+    if (count == 1) return this
+    val corners = this as? CornerBasedShape ?: return RectangleShape
+    val topEndIndex = if (count <= 4) 1 else 2
+    val bottomStartIndex =
+        when (count) {
+            2, 3 -> 0
+            4 -> 2
+            else -> (count - 1) / 3 * 3
+        }
+    return corners.copy(
+        topStart = if (index == 0) corners.topStart else ZeroCornerSize,
+        topEnd = if (index == topEndIndex) corners.topEnd else ZeroCornerSize,
+        bottomStart = if (index == bottomStartIndex) corners.bottomStart else ZeroCornerSize,
+        bottomEnd = if (index == count - 1) corners.bottomEnd else ZeroCornerSize,
+    )
+}
+
 @Composable
 private fun StatusMediaItem(
     post: UiTimelineV2.Post,
@@ -431,18 +536,26 @@ private fun StatusMediaItem(
     onMediaClick: () -> Unit,
     hideSensitive: Boolean,
     keepAspectRatio: Boolean,
+    shape: Shape,
     modifier: Modifier = Modifier,
+    overflowCount: Int = 0,
     fillContainer: Boolean = false,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val uriHandler = LocalUriHandler.current
-    val viewAltTextLabel = stringResource(Res.string.media_view_alt_text)
+    val viewAltTextLabel = composeString(ComposeUiString.media_view_alt_text)
     val appearanceSettings = LocalTimelineAppearance.current
     val mediaActionConfig = LocalTimelineMediaActionConfig.current
+    val borderColor =
+        if (LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery) {
+            Color(0xFFB3B3B3)
+        } else {
+            FlareDividerDefaults.color
+        }
     var isMenuExpanded by remember(media.url) {
         mutableStateOf(false)
     }
-    Box(modifier = modifier) {
+    Box(modifier = modifier.border(Dp.Hairline, borderColor, shape)) {
         CompositionLocalProvider(
             LocalTimelineAppearance provides
                 appearanceSettings.copy(
@@ -547,6 +660,9 @@ private fun StatusMediaItem(
                 },
             )
         }
+        if (overflowCount > 0) {
+            AdaptiveGridOverflow(overflowCount, Modifier.matchParentSize())
+        }
     }
 }
 
@@ -565,7 +681,7 @@ private fun TimelineMediaDropdownMenu(
     ) {
         if (media !is UiMedia.Ugoira || mediaActionConfig.canSaveUgoira) {
             TimelineMediaMenuItem(
-                label = stringResource(Res.string.media_menu_download),
+                label = composeString(ComposeUiString.media_menu_download),
                 icon = {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.Download,
@@ -579,7 +695,7 @@ private fun TimelineMediaDropdownMenu(
             )
             if (showDownloadAll) {
                 TimelineMediaMenuItem(
-                    label = stringResource(Res.string.media_menu_download_all),
+                    label = composeString(ComposeUiString.media_menu_download_all),
                     icon = {
                         FAIcon(
                             imageVector = FontAwesomeIcons.Solid.Download,
@@ -595,7 +711,7 @@ private fun TimelineMediaDropdownMenu(
         }
         if (media is UiMedia.Image && mediaActionConfig.showShareImage) {
             TimelineMediaMenuItem(
-                label = stringResource(Res.string.media_menu_share_image),
+                label = composeString(ComposeUiString.media_menu_share_image),
                 icon = {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.ShareNodes,
@@ -609,7 +725,7 @@ private fun TimelineMediaDropdownMenu(
             )
         }
         TimelineMediaMenuItem(
-            label = stringResource(Res.string.media_menu_copy_link),
+            label = composeString(ComposeUiString.media_menu_copy_link),
             icon = {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Copy,
@@ -753,7 +869,7 @@ public fun MediaItem(
                         MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                             FAIcon(
                                 FontAwesomeIcons.Solid.CirclePlay,
-                                contentDescription = stringResource(Res.string.media_play_video),
+                                contentDescription = composeString(ComposeUiString.media_play_video),
                                 modifier =
                                     Modifier
                                         .size(16.dp),
@@ -805,7 +921,7 @@ public fun MediaItem(
                     MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CirclePlay,
-                            contentDescription = stringResource(Res.string.media_play_video),
+                            contentDescription = composeString(ComposeUiString.media_play_video),
                             modifier =
                                 Modifier
                                     .size(16.dp),

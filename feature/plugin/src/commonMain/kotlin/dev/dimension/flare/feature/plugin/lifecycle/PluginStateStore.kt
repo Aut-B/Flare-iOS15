@@ -1,7 +1,9 @@
 package dev.dimension.flare.feature.plugin.lifecycle
 
+import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.abi.PluginJsonV1
 import dev.dimension.flare.feature.plugin.github.COMMIT_SHA
+import dev.dimension.flare.feature.plugin.github.normalizePluginRepositoryPath
 import dev.dimension.flare.feature.plugin.github.stableGitHubVersion
 import dev.dimension.flare.feature.plugin.installer.FppLimits
 import dev.dimension.flare.feature.plugin.installer.FppPaths
@@ -44,6 +46,16 @@ public class PluginStateStore private constructor(
 
     internal suspend fun beginUninstall(pluginId: String) {
         mutate { index -> index.copy(plugins = index.plugins.map { if (it.pluginId == pluginId) it.copy(removing = true) else it }) }
+    }
+
+    internal suspend fun recordUpdateDate(
+        installed: InstalledPluginV1,
+        date: String,
+    ) {
+        mutate { index ->
+            if (!index.plugins.contains(installed)) return@mutate index
+            index.copy(plugins = index.plugins.map { if (it == installed) it.copy(updatedAt = date) else it })
+        }
     }
 
     public suspend fun uninstall(pluginId: String) {
@@ -142,6 +154,7 @@ public class PluginStateStore private constructor(
                     throw PluginIndexCorruptException("Plugin index is corrupt")
                 }
             val updated = transform(current)
+            if (updated === current) return@withLock
             validateEncodedIndex(updated)
             writeIndex(updated)
             mutableDesired.value =
@@ -240,6 +253,7 @@ public class PluginStateStore private constructor(
     }
 }
 
+@HiddenFromObjC
 public data class PluginCleanupResultV1(
     val packages: Int,
     val icons: Int,
@@ -301,9 +315,16 @@ private fun validateIndex(index: PluginStateIndexV1) {
         (plugin.source as? PluginInstallSourceV1.GitHub)?.let { source ->
             source.repository.requireValid()
             require(
-                stableGitHubVersion(source.tag) == plugin.version && COMMIT_SHA.matches(source.commitSha),
+                stableGitHubVersion(source.tag) != null && COMMIT_SHA.matches(source.commitSha) &&
+                    normalizePluginRepositoryPath(source.path) == source.path,
             ) { "Invalid GitHub installation source" }
         }
+        require(plugin.ownedPlatformId == null || plugin.ownedPlatformId.matches(Regex("[A-Za-z][A-Za-z0-9_.-]{0,63}"))) {
+            "Invalid platform ownership"
+        }
+        require(
+            plugin.manifest.platform == null || plugin.ownedPlatformId == plugin.manifest.platform.id,
+        ) { "Plugin platform ownership changed" }
         require(HASH.matches(plugin.packageHash)) { "Invalid package hash" }
         require(plugin.packageSize in 1..FppLimits.MAX_PACKAGE_BYTES) { "Invalid package size" }
         require(plugin.iconSize in 1..FppLimits.MAX_ICON_BYTES) { "Invalid icon size" }

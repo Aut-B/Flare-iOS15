@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.list.ListMetaData
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiList
@@ -14,8 +12,8 @@ import kotlinx.serialization.Serializable
 
 internal class ListListsTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListListsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListListsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "List cached social lists from the user's list-capable signed-in accounts. " +
@@ -65,8 +63,8 @@ internal class ListListsTool(
 
 internal class LoadListInfoTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadListInfoTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadListInfoTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Load detailed metadata for a specific social list by list id.",
     ) {
@@ -112,8 +110,8 @@ internal class LoadListInfoTool(
 
 internal class LoadListTimelineTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadListTimelineTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadListTimelineTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Load posts from a specific social list timeline.",
     ) {
@@ -163,8 +161,8 @@ internal class LoadListTimelineTool(
 
 internal class LoadUserListsTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadUserListsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadUserListsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Load the lists that contain a specific user.",
     ) {
@@ -210,8 +208,8 @@ internal class LoadUserListsTool(
 
 internal class CreateListTool(
     private val session: AgentToolSession,
-) : SimpleTool<CreateListTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<CreateListTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Create a social list after explicit confirmation.",
     ) {
@@ -252,8 +250,8 @@ internal class CreateListTool(
 
 internal class UpdateListTool(
     private val session: AgentToolSession,
-) : SimpleTool<UpdateListTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<UpdateListTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Update social list metadata after explicit confirmation.",
     ) {
@@ -298,8 +296,8 @@ internal class UpdateListTool(
 
 internal class DeleteListTool(
     private val session: AgentToolSession,
-) : SimpleTool<DeleteListTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<DeleteListTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Delete a social list after explicit confirmation.",
     ) {
@@ -338,8 +336,8 @@ internal class DeleteListTool(
 
 internal class AddListMemberTool(
     private val session: AgentToolSession,
-) : SimpleTool<AddListMemberTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<AddListMemberTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Add a user to a social list after explicit confirmation.",
     ) {
@@ -386,8 +384,8 @@ internal class AddListMemberTool(
 
 internal class RemoveListMemberTool(
     private val session: AgentToolSession,
-) : SimpleTool<RemoveListMemberTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<RemoveListMemberTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Remove a user from a social list after explicit confirmation.",
     ) {

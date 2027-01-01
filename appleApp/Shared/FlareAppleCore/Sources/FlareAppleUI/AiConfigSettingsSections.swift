@@ -102,6 +102,19 @@ private struct AiConfigSettingsSectionsContent: View {
                         Text("settings_ai_config_use_shared", bundle: FlareAppleUILocalization.bundle)
                         Text("settings_ai_config_use_shared_description", bundle: FlareAppleUILocalization.bundle)
                     }
+                    Picker(
+                        selection: Binding(
+                            get: { state.presenter.state.agentOpenAIApi },
+                            set: { state.presenter.state.setAgentOpenAIApi(value: $0) }
+                        )
+                    ) {
+                        ForEach(state.presenter.state.supportedAgentOpenAIApis, id: \.name) { api in
+                            Text(agentApiTitleKey(option: api), bundle: FlareAppleUILocalization.bundle)
+                                .tag(api)
+                        }
+                    } label: {
+                        Text("settings_ai_config_agent_api", bundle: FlareAppleUILocalization.bundle)
+                    }
                 } header: {
                     Text("settings_ai_config_agent_title", bundle: FlareAppleUILocalization.bundle)
                 }
@@ -128,6 +141,9 @@ private struct AiConfigSettingsSectionsContent: View {
                     if state.presenter.state.aiType == .openAi {
                         editButton(field: .serverUrl, value: state.presenter.state.openAIServerUrl)
                         editButton(field: .apiKey, value: state.presenter.state.openAIApiKey)
+                        AiConfigHeadersSetting(headers: state.presenter.state.openAIHeaders) {
+                            _ = state.presenter.state.setOpenAIHeaders(value: $0)
+                        }
 
                         Picker(
                             selection: Binding(
@@ -191,6 +207,23 @@ private struct AiConfigSettingsSectionsContent: View {
 
                         if shouldShowManualModelInput {
                             editButton(field: .model, value: state.presenter.state.openAIModel)
+                            if let errorText = modelLoadErrorText {
+                                HStack(alignment: .top, spacing: 12) {
+                                    Text(errorText)
+                                        .font(.footnote)
+                                        .foregroundStyle(.red)
+                                        .lineLimit(3)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Button {
+                                        state.presenter.state.reloadOpenAIModels()
+                                    } label: {
+                                        Text("action_retry", bundle: FlareAppleUILocalization.bundle)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                }
+                                .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
                         }
                     }
                 } header: {
@@ -242,6 +275,17 @@ private struct AiConfigSettingsSectionsContent: View {
         }
     }
 
+    private func agentApiTitleKey(option: AgentOpenAIApi) -> LocalizedStringKey {
+        switch option {
+        case .auto:
+            "settings_ai_config_agent_api_auto"
+        case .responses:
+            "Responses"
+        case .chatCompletions:
+            "Chat Completions"
+        }
+    }
+
     private func reasoningEffortTitleKey(option: AiReasoningEffortOption) -> LocalizedStringKey {
         switch option {
         case .default:
@@ -274,6 +318,17 @@ private struct AiConfigSettingsSectionsContent: View {
             return models.isEmpty
         }
     }
+
+    private var modelLoadErrorText: String? {
+        switch onEnum(of: state.presenter.state.openAIModels) {
+        case .error(let error):
+            let prefix = FlareAppleUILocalization.string("Failed to load models")
+            let detail = error.throwable.message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return detail.isEmpty ? prefix : "\(prefix): \(detail)"
+        default:
+            return nil
+        }
+    }
 }
 
 private struct AiConfigEditSheet: View {
@@ -297,6 +352,9 @@ private struct AiConfigEditSheet: View {
     }
 
     private var footer: Text? {
+        if field == .serverUrl && state.presenter.state.isAgentConfig {
+            return Text("settings_ai_config_agent_server_url_requirement", bundle: FlareAppleUILocalization.bundle)
+        }
         if let key = field.footerKey {
             return Text(key, bundle: FlareAppleUILocalization.bundle)
         }

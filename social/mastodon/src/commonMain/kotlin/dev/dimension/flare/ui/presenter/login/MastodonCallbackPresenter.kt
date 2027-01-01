@@ -25,6 +25,7 @@ import io.ktor.http.Url
 import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public class MastodonCallbackPresenter(
     private val code: String?,
     private val toHome: () -> Unit,

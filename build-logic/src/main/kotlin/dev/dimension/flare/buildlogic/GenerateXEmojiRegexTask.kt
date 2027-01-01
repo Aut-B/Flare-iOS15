@@ -3,16 +3,19 @@ package dev.dimension.flare.buildlogic
 import groovy.json.JsonSlurper
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ArchiveOperations
-import org.gradle.api.file.DirectoryProperty
-import org.gradle.api.tasks.CacheableTask
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
-import org.gradle.api.tasks.OutputDirectory
 import org.gradle.api.tasks.TaskAction
 import javax.inject.Inject
 
-@CacheableTask
 abstract class GenerateXEmojiRegexTask : DefaultTask() {
+    init {
+        group = "codegen"
+        description = "Regenerates tracked X emoji regex data from the pinned twemoji-parser archive."
+        outputs.upToDateWhen { false }
+    }
+
     @get:Input
     val sourceUrl = "https://registry.npmjs.org/twemoji-parser/-/twemoji-parser-11.0.2.tgz"
 
@@ -22,8 +25,8 @@ abstract class GenerateXEmojiRegexTask : DefaultTask() {
     @get:Internal
     val offline = project.gradle.startParameter.isOffline
 
-    @get:OutputDirectory
-    abstract val outputDirectory: DirectoryProperty
+    @get:Internal
+    abstract val outputFile: RegularFileProperty
 
     @get:Inject
     abstract val archiveOperations: ArchiveOperations
@@ -47,14 +50,21 @@ abstract class GenerateXEmojiRegexTask : DefaultTask() {
         check(chunks.joinToString("") == pattern)
         val generated =
             buildString {
+                append("@file:Suppress(\"ktlint:standard:max-line-length\")\n\n")
                 append("package dev.dimension.flare.data.datasource.xqt\n\n/*\n" + read("LICENSE.md").trim() + "\n*/\n\n")
                 append("// Generated from twemoji-parser 11.0.2 by generateXEmojiRegex.\n")
                 append("// Surrogate pairs/classes become code points; ranges are expanded for Native/Wasm Regex.\n")
                 append("internal val xEmojiRegex =\n    Regex(\n")
-                append(chunks.joinToString(" +\n") { "        \"\"\"$it\"\"\"" })
-                append("\n    )\n")
+                append(
+                    chunks
+                        .mapIndexed { index, chunk ->
+                            val indent = if (index == 0) "        " else "            "
+                            "$indent\"\"\"$chunk\"\"\""
+                        }.joinToString(" +\n"),
+                )
+                append(",\n    )\n")
             }
-        val output = outputDirectory.file("dev/dimension/flare/data/datasource/xqt/XEmojiRegexData.kt").get().asFile
+        val output = outputFile.get().asFile
         output.parentFile.mkdirs()
         output.writeText(generated)
     }

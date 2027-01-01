@@ -2,6 +2,7 @@
 	import AppBackButton from '$lib/components/AppBackButton.svelte';
 	import AppTopBar from '$lib/components/AppTopBar.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
+	import { tabIconName, tabImageSource } from '$lib/components/tabIcon';
 	import { useEnvironmentSettings } from '$lib/environment/environmentSettings.svelte';
 	import { localizedUiText } from '$lib/i18n/uiStrings';
 	import { m } from '$lib/paraglide/messages.js';
@@ -186,35 +187,8 @@
 		return localizedUiText(title);
 	}
 
-	function tabIconName(tab: UiTimelineTabItem): string {
-		switch (tab.icon.type) {
-			case 'Material':
-				return tab.icon.icon;
-			case 'Mixed':
-				return tab.icon.icon;
-			default:
-				return 'List';
-		}
-	}
-
-	function iconName(icon: IconType): string {
-		if (icon.type === 'Material' || icon.type === 'Mixed') return icon.icon;
-		return 'List';
-	}
-
 	function iconByName(name: string, fallback: IconType): IconType {
 		return availableMaterialIcons.find((icon) => icon.type === 'Material' && icon.icon === name) ?? fallback;
-	}
-
-	function tabImageSource(icon: IconType): string | null {
-		switch (icon.type) {
-			case 'Url':
-				return icon.url;
-			case 'FavIcon':
-				return `https://icons.duckduckgo.com/ip3/${icon.host}.ico`;
-			default:
-				return null;
-		}
 	}
 
 	function iconKey(icon: IconType): string {
@@ -664,7 +638,7 @@
 									{#if imageSource}
 										<img class="tab-icon-image" src={imageSource} alt="" loading="lazy" />
 									{:else}
-										<FaIcon name={tabIconName(tab)} size={18} />
+										<FaIcon name={tabIconName(tab.icon)} size={18} />
 									{/if}
 								</span>
 								<span class="setting-copy">
@@ -1238,12 +1212,10 @@
 	{@const imageSource = tabImageSource(icon)}
 	{#if imageSource}
 		<img class="tab-icon-image" src={imageSource} alt="" loading="lazy" />
-	{:else if icon.type === 'Material' || icon.type === 'Mixed'}
-		<FaIcon name={icon.icon} {size} />
 	{:else if icon.type === 'Avatar'}
 		<FaIcon name="Profile" {size} />
 	{:else}
-		<FaIcon name="List" {size} />
+		<FaIcon name={tabIconName(icon)} {size} />
 	{/if}
 {/snippet}
 

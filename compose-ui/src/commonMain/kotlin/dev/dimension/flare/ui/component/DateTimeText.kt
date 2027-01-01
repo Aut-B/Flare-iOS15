@@ -41,6 +41,8 @@ public fun DateTimeText(
     style: TextStyle = PlatformTextStyle.current,
     fullTime: Boolean = false,
 ) {
+    if (!data.isKnown) return
+
     val appearanceSettings = LocalTimelineAppearance.current
     PlatformText(
         text =

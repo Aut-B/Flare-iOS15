@@ -9,7 +9,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.dimension.flare.data.datasource.xqt.userById
 import dev.dimension.flare.data.network.xqt.XQTService
-import dev.dimension.flare.data.network.xqt.model.User
 import dev.dimension.flare.data.platform.XQTCredential
 import dev.dimension.flare.data.platform.XQT_PLATFORM_ID
 import dev.dimension.flare.data.repository.AccountService
@@ -62,17 +61,11 @@ internal class XQTLoginPresenter(
         accountService: AccountService,
     ) {
         val xqtService = XQTService(flowOf(chocolate))
-        val userId = xqtService.getInitialUserId(chocolate = chocolate)
-        requireNotNull(userId)
         val account =
-            xqtService
-                .userById(userId)
-                .body()
-                ?.data
-                ?.user
-                ?.result
-        requireNotNull(account)
-        require(account is User)
+            resolveXqtLoginAccount(
+                getInitialUserId = { xqtService.getInitialUserId(chocolate = chocolate) },
+                fetchUserById = { xqtService.userById(it) },
+            )
         accountService.addAccount(
             UiAccount(
                 accountKey =

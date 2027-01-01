@@ -6,3 +6,10 @@ import kotlin.native.HiddenFromObjC
 
 @HiddenFromObjC
 public actual fun createDatabaseDriver(): SQLiteDriver = BundledSQLiteDriver()
+
+@HiddenFromObjC
+internal actual fun createCacheDatabaseDriver(): SQLiteDriver =
+    TuningSQLiteDriver(
+        delegate = BundledSQLiteDriver(),
+        cacheSizeKiB = cacheDatabasePageCacheKiB(),
+    )

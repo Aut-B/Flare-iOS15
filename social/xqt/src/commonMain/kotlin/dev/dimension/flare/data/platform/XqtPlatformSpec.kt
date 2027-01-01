@@ -2,6 +2,7 @@ package dev.dimension.flare.data.platform
 
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.xqt.XQTDataSource
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.model.tab.TimelineSpecIds
 import dev.dimension.flare.data.model.tab.accountLoader
@@ -41,6 +42,7 @@ public data object XqtPlatformSpec :
         )
     public override val order: Int = 60
     public override val capabilities: Set<PlatformCapability> = setOf(PlatformCapability.MxgaFiltering)
+    public override val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Carousel
 
     override fun deepLinks(accountKey: MicroBlogKey): ImmutableList<PlatformDeepLink<*>> {
         val profile =
@@ -64,10 +66,20 @@ public data object XqtPlatformSpec :
                 "https://www.$xqtHost/{handle}/status/{id}/photo/{index}",
                 "https://www.$xqtOldHost/{handle}/status/{id}/photo/{index}",
             )
+        val fxEmbedPosts =
+            listOf("fixupx.com", "fxtwitter.com").map { host ->
+                postDeepLink(accountKey, "https://$host/{handle}/status/{id}")
+                    .copy(
+                        matcher = { post ->
+                            post.handle.isNotEmpty() && post.id.isNotEmpty() && post.id.all { digit -> digit in '0'..'9' }
+                        },
+                    )
+            }
         return (
             profile.map { profileDeepLink(accountKey, it) } +
                 post.map { postDeepLink(accountKey, it) } +
-                media.map { postMediaDeepLink(accountKey, it) }
+                media.map { postMediaDeepLink(accountKey, it) } +
+                fxEmbedPosts
         ).toImmutableList()
     }
 

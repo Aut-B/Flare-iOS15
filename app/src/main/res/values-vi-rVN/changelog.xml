@@ -3,11 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Phiên bản %1$s:</span>
             <ul>
-                <li>Thêm tính năng dịch hình ảnh. Sau khi thiết lập dịch vụ dịch, bạn có thể chuyển giữa ảnh gốc và ảnh đã dịch, rồi lưu hoặc chia sẻ kết quả.</li>
-                <li>Bạn có thể chọn phản hồi và phản hồi con khi chia sẻ bài đăng dưới dạng hình ảnh, hỗ trợ tạo ảnh dài.</li>
-                <li>Thêm dòng thời gian nhóm, vòng bạn bè và theo dõi riêng tư trên Weibo, cài đặt phạm vi hiển thị bài đăng và phát Live Photo. Khôi phục hiển thị vị trí theo IP.</li>
-                <li>Thêm cài đặt proxy chung và riêng cho từng tài khoản, hỗ trợ HTTPS và SOCKS5.</li>
-                <li>Khắc phục một số lỗi tải hình ảnh, thao tác đánh dấu trong thư viện và mở liên kết FANBOX. Cải thiện dòng thời gian hỗn hợp, hiển thị bản dịch và ghi nhớ tài khoản đã chọn.</li>
+                <li>Chỉnh sửa hồ sơ và chia sẻ trang cá nhân dưới dạng ảnh.</li>
+                <li>Xem trước phản hồi trên dòng thời gian. Xem riêng phản hồi, trích dẫn, lượt đăng lại và lượt thích trong chi tiết bài viết.</li>
+                <li>Tùy chỉnh giãn dòng, tự động sắp xếp ảnh và video hoặc ẩn nội dung văn bản trong chế độ thư viện.</li>
+                <li>Thêm Index-Translate và hỗ trợ dịch bài viết được trích dẫn cùng bản xem trước phản hồi.</li>
+                <li>Chọn ảnh và video từ thư viện hệ thống hoặc trình quản lý tệp khi đăng bài.</li>
+                <li>Sửa lỗi tải ảnh, xuống dòng trong một số bài RSS và hiển thị kết quả bình chọn trên Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Chào mừng trở lại!</string>

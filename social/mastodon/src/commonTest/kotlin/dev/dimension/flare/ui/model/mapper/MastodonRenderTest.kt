@@ -7,6 +7,8 @@ import dev.dimension.flare.data.network.mastodon.api.model.Attachment
 import dev.dimension.flare.data.network.mastodon.api.model.MastodonQuote
 import dev.dimension.flare.data.network.mastodon.api.model.MediaType
 import dev.dimension.flare.data.network.mastodon.api.model.Meta
+import dev.dimension.flare.data.network.mastodon.api.model.Option
+import dev.dimension.flare.data.network.mastodon.api.model.Poll
 import dev.dimension.flare.data.network.mastodon.api.model.Status
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
@@ -25,6 +27,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
 
@@ -60,11 +63,15 @@ class MastodonRenderTest {
                             description = "image alt",
                             meta = Meta(width = 1200, height = 800),
                         ),
+                        Attachment(id = "att-2", type = MediaType.GifV, url = "https://mastodon.social/media/animation.mp4"),
+                        Attachment(id = "att-3", type = MediaType.Video, url = "https://mastodon.social/media/video.mp4"),
                     ),
             )
 
         val rendered = rootPostOf(status.render(host = accountKey.host, accountKey = accountKey))
-        assertEquals(1, rendered.images.size)
+        assertEquals(3, rendered.images.size)
+        assertEquals(UiMedia.Video.Kind.Gif, assertIs<UiMedia.Video>(rendered.images[1]).kind)
+        assertEquals(UiMedia.Video.Kind.Video, assertIs<UiMedia.Video>(rendered.images[2]).kind)
         val image = assertIs<UiMedia.Image>(rendered.images.first())
         assertEquals("https://mastodon.social/media/full.jpg", image.url)
         assertEquals("https://mastodon.social/media/preview.jpg", image.previewUrl)
@@ -97,6 +104,43 @@ class MastodonRenderTest {
                 .first()
                 .content.original.innerText,
         )
+    }
+
+    @Test
+    fun accountRenderPopulatesCanonicalProfileUrl() {
+        val withExplicitUrl =
+            Account(
+                id = "1",
+                username = "alice",
+                acct = "alice@remote.example",
+                url = " https://remote.example/users/alice ",
+            ).render(accountKey = accountKey, host = accountKey.host)
+        val fallbackToAcctHost =
+            Account(
+                id = "2",
+                username = "bob",
+                acct = "bob@fed.example",
+                url = null,
+            ).render(accountKey = accountKey, host = accountKey.host)
+        val fallbackOnBlankUrl =
+            Account(
+                id = "3",
+                username = "carol",
+                acct = "carol",
+                url = "   ",
+            ).render(accountKey = accountKey, host = accountKey.host)
+        val blankUsername =
+            Account(
+                id = "4",
+                username = "  ",
+                acct = "",
+                url = null,
+            ).render(accountKey = accountKey, host = accountKey.host)
+
+        assertEquals("https://remote.example/users/alice", withExplicitUrl.url)
+        assertEquals("https://fed.example/@bob", fallbackToAcctHost.url)
+        assertEquals("https://mastodon.social/@carol", fallbackOnBlankUrl.url)
+        assertNull(blankUsername.url)
     }
 
     @Test
@@ -387,6 +431,34 @@ class MastodonRenderTest {
         )
     }
 
+    @Test
+    fun multipleChoicePollPreservesVotersCountDenominatorOnOptimisticVote() {
+        val status =
+            createStatus(
+                id = "poll-multi",
+                account = createAccount("poll-author"),
+                content = "<p>Pick any</p>",
+                poll =
+                    Poll(
+                        id = "poll-1",
+                        multiple = true,
+                        votesCount = 0L,
+                        votersCount = 0L,
+                        options =
+                            listOf(
+                                Option(title = "A", votesCount = 0L),
+                                Option(title = "B", votesCount = 0L),
+                            ),
+                    ),
+            )
+
+        val renderedPoll = assertNotNull(rootPostOf(status.render(host = accountKey.host, accountKey = accountKey)).poll)
+        val optimisticPoll = assertNotNull(renderedPoll.withVotesApplied(listOf(0, 1)))
+        assertEquals(listOf(0, 1), optimisticPoll.ownVotes)
+        assertEquals(listOf(1L, 1L), optimisticPoll.options.map { it.votesCount })
+        assertEquals(listOf(1f, 1f), optimisticPoll.options.map { it.percentage })
+    }
+
     private fun createStatus(
         id: String,
         account: Account,
@@ -395,6 +467,7 @@ class MastodonRenderTest {
         reblog: Status? = null,
         quote: Status? = null,
         mediaAttachments: List<Attachment>? = null,
+        poll: Poll? = null,
     ): Status =
         Status(
             id = id,
@@ -404,6 +477,7 @@ class MastodonRenderTest {
             inReplyToID = inReplyToID,
             reblog = reblog,
             mediaAttachments = mediaAttachments,
+            poll = poll,
             json_quote =
                 quote?.let {
                     JSON

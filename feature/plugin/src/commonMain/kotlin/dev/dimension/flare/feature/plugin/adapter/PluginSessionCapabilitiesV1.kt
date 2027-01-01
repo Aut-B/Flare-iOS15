@@ -12,6 +12,15 @@ internal class PluginSessionCapabilitiesV1(
 ) {
     private val operations = PluginAbiV1.knownCapabilities(operations)
 
+    val composeCapability: String?
+        get() =
+            when {
+                canExpose(Capabilities.COMPOSE_V3) -> Capabilities.COMPOSE_V3
+                canExpose(Capabilities.COMPOSE) -> Capabilities.COMPOSE
+                canExpose(Capabilities.COMPOSE_V1) -> Capabilities.COMPOSE_V1
+                else -> null
+            }
+
     fun hasOperation(
         capability: String,
         operation: String,
@@ -41,7 +50,13 @@ internal class PluginSessionCapabilitiesV1(
     private companion object {
         val ACCOUNT_CAPABILITIES =
             setOf(
+                Capabilities.ACCOUNT_CAPABILITIES,
+                Capabilities.ACCOUNT_EDIT,
                 Capabilities.COMPOSE,
+                Capabilities.COMPOSE_V1,
+                Capabilities.COMPOSE_V3,
+                Capabilities.ACCOUNT_HTTP,
+                Capabilities.SESSION_CHALLENGE,
                 Capabilities.RELATION,
                 Capabilities.NOTIFICATION,
                 Capabilities.LIST,

@@ -11,17 +11,22 @@ import dev.dimension.flare.common.decodeProtobuf
 import dev.dimension.flare.common.encodeProtobuf
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiTimelineV2
+import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 import kotlin.uuid.Uuid
 
 @Entity(
     indices = [
         Index(
-            value = ["statusId", "pagingKey"],
+            value = ["statusId", "pagingKey", "_id"],
         ),
         Index(
             value = ["pagingKey", "sortId"],
+        ),
+        Index(
+            value = ["messageUserKey"],
         ),
     ],
 )
@@ -30,15 +35,18 @@ internal data class DbPagingTimeline(
     val statusId: String,
     val sortId: Long,
     val isGap: Boolean = false,
-    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
-    val message: UiTimelineV2.Message? = null,
-    val messageRenderHash: Int? = message?.renderHash,
-    val semanticReferenceSignature: String = "",
-    val presentationReferenceSignature: String = "",
+    val messageRenderHash: Int? = null,
+    val semanticReferenceSignature: Long = 0L,
+    val presentationReferenceSignature: Long = 0L,
     val contentRevision: Long = 0,
     val notificationKey: MicroBlogKey? = null,
+    val messageUserKey: MicroBlogKey? = null,
     @PrimaryKey
     val _id: String = createId(pagingKey, statusId),
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    val message: UiTimelineV2.Message? = null,
+    @ColumnInfo(typeAffinity = ColumnInfo.BLOB)
+    val replyPreview: DbReplyPreview? = null,
 ) {
     internal companion object {
         fun createId(
@@ -48,12 +56,18 @@ internal data class DbPagingTimeline(
     }
 }
 
+@Serializable
+internal data class DbReplyPreview(
+    val target: ClickEvent? = null,
+    val totalCount: Long? = null,
+)
+
 @Entity(
     tableName = "timeline_item_presentation_reference",
     primaryKeys = ["pagingKey", "timelineId", "presentationType", "referenceStatusId"],
     indices = [
         Index(
-            value = ["referenceStatusId", "pagingKey", "timelineId"],
+            value = ["referenceStatusId", "presentationType", "pagingKey", "timelineId"],
         ),
     ],
 )
@@ -69,6 +83,7 @@ internal enum class DbTimelineItemPresentationType {
     InlineParent,
     Quote,
     Repost,
+    ReplyPreviewItem,
 }
 
 @Entity
@@ -142,6 +157,18 @@ internal data class DbStatusWithUser(
     val translations: List<DbTranslation> = emptyList(),
 )
 
+internal fun DbPagingTimelineWithStatus.preTranslationStatuses(): List<DbStatus> =
+    buildList {
+        add(statusData)
+        references.mapNotNullTo(this) { it.status?.data }
+        presentationReferences.forEach { reference ->
+            reference.status?.let {
+                add(it.status.data)
+                it.references.mapNotNullTo(this) { it.status?.data }
+            }
+        }
+    }
+
 internal data class DbStatusReferenceWithStatus(
     @Embedded
     val reference: DbStatusReference,
@@ -193,6 +220,12 @@ internal class StatusConverter {
 
     @ColumnTypeConverter
     fun toTimelineMessage(value: ByteArray?): UiTimelineV2.Message? = value?.decodeProtobuf<UiTimelineV2.Message>()
+
+    @ColumnTypeConverter
+    fun fromReplyPreview(value: DbReplyPreview?): ByteArray? = value?.encodeProtobuf()
+
+    @ColumnTypeConverter
+    fun toReplyPreview(value: ByteArray?): DbReplyPreview? = value?.decodeProtobuf<DbReplyPreview>()
 
     @ColumnTypeConverter
     fun fromTimestamp(value: Instant): Long = value.toEpochMilliseconds()

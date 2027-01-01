@@ -183,7 +183,7 @@ final class SwiftInAppNotification: NSObject, InAppNotification, UNUserNotificat
 
     private func shouldDeliverSystemNotification(for message: Message) -> Bool {
         switch message {
-        case .compose, .plugin:
+        case .compose, .plugin, .accountEdit:
             true
         case .loginExpired:
             false
@@ -215,6 +215,15 @@ final class SwiftInAppNotification: NSObject, InAppNotification, UNUserNotificat
                 defaultValue: "The plugin operation failed. Try again or restart Flare.",
                 bundle: .main
             )
+        case .accountEdit:
+            switch kind {
+            case .progress:
+                String(localized: "notification_account_edit_progress", defaultValue: "Updating profile", bundle: .main)
+            case .success:
+                String(localized: "notification_account_edit_success", defaultValue: "Profile updated", bundle: .main)
+            case .error:
+                String(localized: "notification_account_edit_error", defaultValue: "Failed to update profile", bundle: .main)
+            }
         }
     }
 
@@ -234,6 +243,8 @@ final class SwiftInAppNotification: NSObject, InAppNotification, UNUserNotificat
             "login-expired"
         case .plugin:
             "plugin"
+        case .accountEdit:
+            "account-edit"
         }
     }
 }

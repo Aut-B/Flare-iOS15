@@ -1,6 +1,7 @@
 package dev.dimension.flare.data.datastore.model
 
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.model.MangaReadingDirection
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -16,11 +17,24 @@ public data class AppSettings(
     val homeTimelineAutoRefreshInterval: TimelineAutoRefreshInterval = TimelineAutoRefreshInterval.DISABLED,
     val rememberHomeTimelinePosition: Boolean = false,
     val imageTranslationConfig: ImageTranslationConfig = ImageTranslationConfig(),
+    val videoPlaybackSpeed: Float = 1f,
+    /** Each enabled processor's approved HTTPS origins and optional `mediaNetwork` permission. */
+    val enabledTimelineProcessorPlugins: Map<String, Set<String>> = emptyMap(),
+    val mangaReaderConfig: MangaReaderConfig = MangaReaderConfig(),
 ) {
     public companion object {
         // for SwiftUI environment defaults
         public val default: AppSettings = AppSettings(version = "")
     }
+
+    @Serializable
+    public data class MangaReaderConfig(
+        val defaultDirection: MangaReadingDirection = MangaReadingDirection.Rtl,
+        val doublePageSpreadOnWideScreen: Boolean = false,
+        val spreadCoverSinglePage: Boolean = true,
+        val webtoonConstrainWidthOnWideScreen: Boolean = true,
+        val volumeKeysNavigation: Boolean = false,
+    )
 
     @Serializable
     public data class LinkOpenDefaults(
@@ -57,8 +71,17 @@ public data class AppSettings(
         @Serializable
         public sealed interface Provider {
             @Serializable
+            public data class Plugin(
+                val pluginId: String,
+            ) : Provider
+
+            @Serializable
             @SerialName("AI")
             public data object AI : Provider
+
+            @Serializable
+            @SerialName("IndexTranslate")
+            public data object IndexTranslate : Provider
 
             @Serializable
             @SerialName("Google")
@@ -101,6 +124,7 @@ public data class AppSettings(
         val preTranslation: Boolean = false,
         val agent: Boolean = true,
         val agentType: Type.OpenAI? = null,
+        val agentOpenAIApi: AgentOpenAIApi = AgentOpenAIApi.Auto,
     ) {
         public val effectiveAgentType: Type
             get() = agentType ?: type
@@ -126,9 +150,17 @@ public data class AppSettings(
                 val reasoningEffort: String = "",
                 val extraBody: String = "",
                 val contextWindow: Int? = null,
+                val customHeaders: List<AiRequestHeader> = emptyList(),
             ) : Type
         }
     }
+}
+
+@Serializable
+public enum class AgentOpenAIApi {
+    Auto,
+    Responses,
+    ChatCompletions,
 }
 
 @Serializable

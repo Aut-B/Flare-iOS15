@@ -31,7 +31,7 @@ private fun config(
             if (exception is ResponseException) {
                 exception.response
                     .bodyAsText()
-                    .toMastodonExceptionOrNull()
+                    .toMastodonExceptionOrNull(statusCode = exception.response.status.value)
                     ?.let {
                         throw it
                     }

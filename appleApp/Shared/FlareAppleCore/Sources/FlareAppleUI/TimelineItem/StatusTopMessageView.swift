@@ -2,30 +2,81 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
 public struct StatusTopMessageView: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.isPostContent) private var isPostContent
+    @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 15
+    @ScaledMetric(relativeTo: .body) private var postIconWidth: CGFloat = 15
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    @ScaledMetric(relativeTo: .body) private var postCapHeight = NSFont.preferredFont(forTextStyle: .body).capHeight
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .body) private var postCapHeight = UIFont.systemFont(ofSize: 17).capHeight
+    #endif
     private let topMessage: UiTimelineV2.Message
+    private let alignWithAvatar: Bool
+    private let avatarWidth: CGFloat?
+    private let topMessageOnly: Bool
+    private let isAbovePost: Bool
 
-    public init(topMessage: UiTimelineV2.Message) {
+    public init(topMessage: UiTimelineV2.Message, alignWithAvatar: Bool = false, avatarWidth: CGFloat? = nil,
+                topMessageOnly: Bool = false, isAbovePost: Bool = false) {
         self.topMessage = topMessage
+        self.alignWithAvatar = alignWithAvatar
+        self.avatarWidth = avatarWidth
+        self.topMessageOnly = topMessageOnly
+        self.isAbovePost = isAbovePost
     }
 
     public var body: some View {
-        HStack(spacing: 8) {
-            topMessage.icon.image
+        let messageText = topMessage.type.localizedText
+        let usesBodyColor = topMessageOnly && !isGalleryFallback
+        let captionSize = bodyFontSize - 2
+        let hasText = messageText != nil || topMessage.user != nil
+        let capHeight = isAbovePost && hasText ? postCapHeight * captionSize / bodyFontSize : postCapHeight
+        let defaultAvatarWidth = (isPostContent ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
+        return HStack(alignment: isPostContent ? .firstTextBaseline : .center, spacing: 8) {
+            if isPostContent {
+                topMessage.icon.image
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: postIconWidth, height: capHeight)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                    .if(usesBodyColor) { $0.flareSecondaryText() }
+            } else {
+                topMessage.icon.image
+            }
             if let user = topMessage.user {
-                RichText(text: user.name)
+                RichText(text: user.name, usesDisplayNameFont: isPostContent && !isGalleryFallback,
+                         inlineImageHeight: isAbovePost && isPostContent ? captionSize : nil)
+                    .fontWeight(isPostContent ? (isGalleryFallback ? .heavy : .bold) : nil)
+                    .if(isPostContent) { $0.lineLimit(1) }
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let text = topMessage.type.localizedText {
+            if let text = messageText {
                 Text(text)
                     .flarePrimaryText()
                     .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(isPostContent && !topMessageOnly ? 1 : 0)
             }
+        }
+        .if(isPostContent) { view in
+            view.font(isAbovePost ? .system(size: captionSize) : .body).lineSpacing(1)
+                .if(!usesBodyColor) { $0.flareSecondaryText() }
         }
         .onTapGesture {
             topMessage.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
         }
+        .padding(.leading, alignWithAvatar ? max(0, (avatarWidth ?? defaultAvatarWidth) - (isPostContent ? postIconWidth : iconSize)) : 0)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

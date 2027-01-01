@@ -6,24 +6,28 @@ import app.bsky.feed.GetAuthorFeedQueryParams
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.network.bluesky.BlueskyService
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
+import sh.christian.ozone.BlueskyApi
 import sh.christian.ozone.api.Did
 
 @OptIn(ExperimentalPagingApi::class)
 internal class UserTimelineRemoteMediator(
-    private val getService: suspend () -> BlueskyService,
+    private val getService: suspend () -> BlueskyApi,
     private val accountKey: MicroBlogKey,
     private val userKey: MicroBlogKey,
     private val onlyMedia: Boolean = false,
     private val withReplies: Boolean = false,
+    private val onlyVideo: Boolean = false,
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey =
         buildString {
             append("user_timeline")
             if (onlyMedia) {
                 append("media")
+            }
+            if (onlyVideo) {
+                append("video")
             }
             if (withReplies) {
                 append("replies")
@@ -39,6 +43,7 @@ internal class UserTimelineRemoteMediator(
         val service = getService()
         val filter =
             when {
+                onlyVideo -> GetAuthorFeedFilter.PostsWithVideo
                 onlyMedia -> GetAuthorFeedFilter.PostsWithMedia
                 withReplies -> GetAuthorFeedFilter.PostsWithReplies
                 else -> GetAuthorFeedFilter.PostsAndAuthorThreads

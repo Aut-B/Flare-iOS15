@@ -30,11 +30,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
 private const val LOGIN_ACTION = "login"
 
+@HiddenFromObjC
 public data object PixivLoginProvider : LoginPlatformProvider {
     override val platformId: String = PIXIV_PLATFORM_ID
     override val metadata: PlatformMetadata

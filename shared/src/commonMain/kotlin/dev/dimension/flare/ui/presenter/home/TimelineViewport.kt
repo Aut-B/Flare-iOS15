@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlin.concurrent.atomics.AtomicReference
 import kotlin.time.Clock
 
 /** UI coordinates only. Cache paging and native stable-key anchoring own the list. */
@@ -30,20 +31,37 @@ internal class TimelineViewport(
     val hasNewContent = mutableHasNewContent.asStateFlow()
     val isAtLatest = mutableIsAtLatest.asStateFlow()
     private val restored = CompletableDeferred<Unit>()
-    private var current: TimelineReadingPosition? = null
+    private val currentPosition = AtomicReference<TimelineReadingPosition?>(null)
+    private var current: TimelineReadingPosition?
+        get() = currentPosition.load()
+        set(value) {
+            currentPosition.store(value)
+        }
     private var headKey: String? = null
     private var dirtyAt = 0L
     private var savedAt = 0L
     private var active = true
     private var initialized = false
 
+    val isRestorationPending: Boolean
+        get() = !restored.isCompleted
+
+    suspend fun peekSavedPosition(): TimelineReadingPosition? {
+        if (restored.isCompleted) return null
+        target.value?.let { return it }
+        return try {
+            readSavedPosition()?.position
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     suspend fun restore() {
         if (initialized) return
         try {
-            val saved =
-                preferences.data.first().positions[tabId]?.takeIf {
-                    it.sourceKey == sourceKey && it.position.index >= 0 && it.position.offset.isFinite()
-                }
+            val saved = readSavedPosition()
             if (initialized) return
             current = saved?.position ?: TimelineReadingPosition(0, 0.0)
             mutableTarget.value = current
@@ -63,6 +81,14 @@ internal class TimelineViewport(
         }
     }
 
+    private suspend fun readSavedPosition(): HomeTimelinePosition? =
+        preferences.data
+            .first()
+            .positions[tabId]
+            ?.takeIf {
+                it.sourceKey == sourceKey && it.position.index >= 0 && it.position.offset.isFinite()
+            }
+
     suspend fun awaitRestoration() = restored.await()
 
     /** Returns the ordinary paging index to access while filling a local prefix. */
@@ -76,13 +102,15 @@ internal class TimelineViewport(
         if (previous != null && first != previous && previous in keys) mutableHasNewContent.value = true
         headKey = first
         val pending = target.value ?: return null
-        if (pending.index < keys.size) return null
+        val index = pending.itemKey?.let(keys::indexOf) ?: pending.index
+        if (index in keys.indices) return null
         if (!endOfCache) return keys.lastIndex.takeIf { it >= 0 }
-        // A missing local index falls back to the top; never fetch a remote page to restore it.
-        mutableTarget.value = TimelineReadingPosition(0, 0.0)
-        current = target.value
+        // Restore only from local history, falling back to the saved index and then the top.
+        val fallback = if (pending.index in keys.indices) pending.copy(itemKey = null) else TimelineReadingPosition(0, 0.0)
+        mutableTarget.value = fallback
+        current = fallback
         dirtyAt = nextPositionTime()
-        mutableIsAtLatest.value = true
+        mutableIsAtLatest.value = fallback.index == 0
         if (keys.isEmpty()) restorationFinished(target.value)
         return null
     }
@@ -90,9 +118,10 @@ internal class TimelineViewport(
     fun viewportChanged(
         index: Int,
         offset: Double,
+        itemKey: String? = null,
     ) {
         if (index < 0 || !offset.isFinite() || !initialized || target.value != null) return
-        val position = TimelineReadingPosition(index, offset)
+        val position = TimelineReadingPosition(index, offset, itemKey)
         if (current != null && current != position) dirtyAt = nextPositionTime()
         current = position
         mutableIsAtLatest.value = index == 0
@@ -102,13 +131,19 @@ internal class TimelineViewport(
     fun positionChanged(
         index: Int,
         offset: Double,
+        itemKey: String? = null,
     ) {
         if (index < 0 || !offset.isFinite()) return
+        cancelRestoration()
+        viewportChanged(index, offset, itemKey)
+        dirtyAt = nextPositionTime()
+    }
+
+    fun cancelRestoration() {
         initialized = true
+        if (target.value != null) current = null
         mutableTarget.value = null
         restored.complete(Unit)
-        viewportChanged(index, offset)
-        dirtyAt = nextPositionTime()
     }
 
     fun deactivate() {
@@ -116,7 +151,7 @@ internal class TimelineViewport(
     }
 
     fun restorationFinished(expected: TimelineReadingPosition?) {
-        if (target.value != expected) return
+        if (target.value !== expected) return
         current = expected ?: current
         mutableTarget.value = null
         restored.complete(Unit)
@@ -157,6 +192,15 @@ internal class TimelineViewport(
         dirtyAt = nextPositionTime()
         mutableHasNewContent.value = false
         mutableIsAtLatest.value = true
+    }
+
+    fun positionIndex(keys: List<String?>): Int? {
+        val position = target.value ?: current ?: return null
+        position.itemKey
+            ?.let { key -> keys.indexOfFirst { it == key } }
+            ?.takeIf { it in keys.indices }
+            ?.let { return it }
+        return position.index.takeIf { it in keys.indices }
     }
 }
 

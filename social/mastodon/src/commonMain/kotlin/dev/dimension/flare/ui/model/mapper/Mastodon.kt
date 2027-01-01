@@ -41,6 +41,7 @@ import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.bindMediaProxy
+import dev.dimension.flare.ui.model.pollOptionPercentage
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.render.UiRichText
@@ -730,28 +731,27 @@ private fun Status.renderStatus(
             }.toImmutableList(),
         poll =
             poll?.let {
+                val isMultiple = it.multiple == true
+                val denominator =
+                    if (isMultiple) {
+                        it.votersCount ?: it.votesCount ?: 0L
+                    } else {
+                        it.votesCount ?: 0L
+                    }
                 UiPoll(
                     id = it.id ?: "",
                     options =
                         it.options
                             ?.map { option ->
+                                val count = option.votesCount ?: 0L
                                 UiPoll.Option(
                                     title = option.title.orEmpty(),
-                                    votesCount = option.votesCount ?: 0,
-                                    percentage =
-                                        option.votesCount
-                                            ?.toFloat()
-                                            ?.div(
-                                                if (it.multiple == true) {
-                                                    it.votersCount ?: 1
-                                                } else {
-                                                    it.votesCount ?: 1
-                                                },
-                                            )?.takeUnless { it.isNaN() } ?: 0f,
+                                    votesCount = count,
+                                    percentage = pollOptionPercentage(count, denominator),
                                 )
                             }?.toPersistentList() ?: persistentListOf(),
                     expiresAt = it.expiresAt,
-                    multiple = it.multiple ?: false,
+                    multiple = isMultiple,
                     ownVotes = it.ownVotes?.toPersistentList() ?: persistentListOf(),
 //                    onVote = { options ->
 //                        if (it.id != null && dataSource != null) {
@@ -770,6 +770,7 @@ private fun Status.renderStatus(
                         } else {
                             null
                         },
+                    votersCount = if (isMultiple) it.votersCount else null,
                 )
             },
         statusKey = statusKey,
@@ -894,6 +895,7 @@ private fun Attachment.toUi(sensitive: Boolean): UiMedia? =
                 description = description,
                 width = meta?.width?.toFloat() ?: meta?.original?.width?.toFloat() ?: 0f,
                 height = meta?.height?.toFloat() ?: meta?.original?.height?.toFloat() ?: 0f,
+                kind = UiMedia.Video.Kind.Gif,
             )
         }
 
@@ -997,6 +999,7 @@ internal fun Account.render(
                 },
         platformId = MASTODON_PLATFORM_ID,
         platformIcon = UiIcon.Mastodon.asType(),
+        url = url?.trim()?.takeIf { it.isNotEmpty() } ?: username?.takeIf { it.isNotBlank() }?.let { "https://$remoteHost/@$it" },
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile

@@ -3,11 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>%1$s verzió:</span>
             <ul>
-                <li>Képfordítás hozzáadva. A fordítási szolgáltatás beállítása után válthatsz az eredeti és a lefordított kép között, az eredményt pedig mentheted vagy megoszthatod.</li>
-                <li>Kiválaszthatod a válaszokat és az alválaszokat, amikor képként osztasz meg egy bejegyzést. Hosszú képek is készíthetők.</li>
-                <li>Új Weibo-idővonalak csoportokhoz, baráti körhöz és privát követésekhez, valamint bejegyzésláthatósági beállítások és Live Photo-lejátszás. Visszaállt az IP-alapú helymegjelenítés.</li>
-                <li>Globális és fiókonkénti proxybeállítások hozzáadva HTTPS- és SOCKS5-támogatással.</li>
-                <li>Javítottunk néhány képbetöltési hibát, a galéria könyvjelzőműveleteit és a FANBOX-hivatkozások megnyitását. Javultak a vegyes idővonalak, a fordítások megjelenítése és a fiókválasztás megjegyzése.</li>
+                <li>Szerkeszd a profilodat, és ossz meg profilokat képként.</li>
+                <li>Az idővonalon láthatod a válaszok előnézetét. A bejegyzéseknél külön lapra kerültek a válaszok, idézetek, újramegosztások és kedvelések.</li>
+                <li>Állítsd be a sorközt, használj automatikus médiaelrendezést, vagy rejtsd el a szöveget galérianézetben.</li>
+                <li>Elérhető az Index-Translate, valamint az idézett bejegyzések és a válaszelőnézetek fordítása.</li>
+                <li>Bejegyzés írásakor a rendszer képválasztójából vagy fájlkezelőjéből is csatolhatsz médiát.</li>
+                <li>Javítottuk egyes RSS-cikkek képbetöltési és sortörési hibáit, illetve a Misskey szavazási eredményeinek megjelenítését.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Üdv újra!</string>

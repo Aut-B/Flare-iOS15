@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class MediaVisibilityResultsBlurredImageInterstitial (
+internal class MediaVisibilityResultsBlurredImageInterstitial (
 
     @Contextual @SerialName(value = "opacity")
     val opacity: kotlin.Double,

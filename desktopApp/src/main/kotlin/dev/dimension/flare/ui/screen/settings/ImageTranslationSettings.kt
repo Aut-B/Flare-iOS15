@@ -1,7 +1,6 @@
 package dev.dimension.flare.ui.screen.settings
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -12,12 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.toggleableState
-import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import dev.dimension.flare.Res
 import dev.dimension.flare.data.datastore.model.ImageTranslationProvider
@@ -70,11 +65,11 @@ import dev.dimension.flare.settings_ai_config_model_no_models
 import dev.dimension.flare.settings_ai_config_translate_provider_description
 import dev.dimension.flare.settings_ai_config_use_shared
 import dev.dimension.flare.settings_ai_config_value_empty_placeholder
+import dev.dimension.flare.ui.component.ExpanderItem
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.settings.ImageTranslationSettingsPresenter
 import io.github.composefluent.FluentTheme
 import io.github.composefluent.component.DropDownButton
-import io.github.composefluent.component.ExpanderItem
 import io.github.composefluent.component.ExpanderItemSeparator
 import io.github.composefluent.component.FlyoutPlacement
 import io.github.composefluent.component.MenuFlyout
@@ -120,15 +115,11 @@ internal fun ImageTranslationSettingsContent(state: ImageTranslationSettingsPres
             heading = { Text(sharedTitle) },
             caption = { Text(stringResource(Res.string.image_translation_use_shared_description)) },
             trailing = {
-                Box(
-                    Modifier.semantics(mergeDescendants = true) {
-                        contentDescription = sharedTitle
-                        role = Role.Switch
-                        toggleableState = if (state.useSharedConfig) ToggleableState.On else ToggleableState.Off
-                    },
-                ) {
-                    Switcher(state.useSharedConfig, state::setUseSharedConfig)
-                }
+                Switcher(
+                    checked = state.useSharedConfig,
+                    onCheckStateChange = state::setUseSharedConfig,
+                    modifier = Modifier.semantics { contentDescription = sharedTitle },
+                )
             },
         )
     }
@@ -203,6 +194,10 @@ internal fun ImageTranslationSettingsContent(state: ImageTranslationSettingsPres
                             onConfirm = { state.setField(field.id, it.trim()) },
                         )
                     }
+                }
+                if (field.id == "apiKey" && state.config.provider == ImageTranslationProvider.OpenAIImages && !state.useSharedConfig) {
+                    ExpanderItemSeparator()
+                    AiConfigHeadersSetting(state.config.openAIHeaders, state::setIndependentOpenAIHeaders)
                 }
             }
         }

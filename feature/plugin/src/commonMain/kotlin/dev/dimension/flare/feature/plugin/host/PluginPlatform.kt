@@ -8,5 +8,8 @@ internal expect fun platformUuid(): String
 
 internal expect fun platformSecureRandom(size: Int): ByteArray
 
+internal expect val supportsPluginSettingsPage: Boolean
+
 @HiddenFromObjC
-public fun createKtorPluginHttpTransport(): KtorPluginHttpTransport = KtorPluginHttpTransport(proxyHttpClientEngine(ProxyRef.Global))
+public fun createKtorPluginHttpTransport(): KtorPluginHttpTransport =
+    KtorPluginHttpTransport(proxyHttpClientEngine(ProxyRef.Global, plugin = true))

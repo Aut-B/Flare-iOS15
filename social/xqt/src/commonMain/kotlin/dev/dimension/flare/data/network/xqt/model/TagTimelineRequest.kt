@@ -1,6 +1,8 @@
 package dev.dimension.flare.data.network.xqt.model
 
 import dev.dimension.flare.data.network.xqt.XQTTimelineQueryIds
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Required
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -17,13 +19,15 @@ internal data class TagTimelineRequest(
 )
 
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 internal data class TagTimelineVariables(
     val count: Long,
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
     val cursor: String? = null,
     @Required
     val includePromotedContent: Boolean = true,
-    @Required
-    val requestContext: String = "launch",
+    @EncodeDefault(EncodeDefault.Mode.NEVER)
+    val requestContext: String? = null,
     val tag: String,
     @Required
     val withCommunity: Boolean = true,

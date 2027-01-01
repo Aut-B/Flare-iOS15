@@ -26,9 +26,11 @@ import kotlin.native.HiddenFromObjC
 public class Cacheable<T>(
     fetchSource: suspend () -> Unit,
     cacheSource: () -> Flow<T>,
+    initialValue: () -> T? = { null },
 ) : CacheData<T>(
         fetchSource = fetchSource,
         cacheSource = cacheSource,
+        initialValue = initialValue,
     )
 
 @Suppress("UNCHECKED_CAST")
@@ -75,11 +77,14 @@ public class MemCacheable<T>(
 public sealed class CacheData<T>(
     private val fetchSource: suspend () -> Unit,
     private val cacheSource: () -> Flow<T>,
+    private val initialValue: () -> T? = { null },
 ) {
     private val refreshFlow = MutableStateFlow(0)
     private val cacheFlow by lazy {
         cacheSource.invoke()
     }
+
+    internal fun currentInitialValue(): T? = initialValue()
     public val refreshState: Flow<LoadState> =
         refreshFlow
             .transform {
@@ -101,7 +106,12 @@ public sealed class CacheData<T>(
             .map<T, CacheState<T>> {
                 CacheState.Success(it)
             }.onStart {
-                emit(CacheState.Empty())
+                val cached = initialValue()
+                if (cached != null) {
+                    emit(CacheState.Success(cached))
+                } else {
+                    emit(CacheState.Empty())
+                }
             }
 
     public fun refresh() {
@@ -116,6 +126,7 @@ public sealed class CacheData<T>(
                     transform.invoke(it)
                 }
             },
+            initialValue = { initialValue()?.let(transform) },
         )
 }
 
@@ -158,7 +169,7 @@ public class CacheableState<T>(
     public var refreshState: LoadState by mutableStateOf(LoadState.Loading)
         private set
 
-    public var data: T? by mutableStateOf(null)
+    public var data: T? by mutableStateOf(cacheData.currentInitialValue())
         private set
 
     internal suspend fun collectRefreshState() {

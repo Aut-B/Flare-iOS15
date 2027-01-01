@@ -1,6 +1,7 @@
 package dev.dimension.flare
 
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ExperimentalComposeApi
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -22,12 +23,18 @@ import coil3.annotation.ExperimentalCoilApi
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.request.crossfade
 import dev.dimension.flare.common.DeeplinkHandler
+import dev.dimension.flare.data.database.CacheDatabaseMaintenance
 import dev.dimension.flare.di.DesktopKoinApplication
+import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.feature.plugin.management.ProvidePluginTextResolverV1
 import dev.dimension.flare.ui.component.PlatformTitleBar
 import dev.dimension.flare.ui.component.PlatformWindow
 import dev.dimension.flare.ui.component.proxyImageFetcherFactory
 import dev.dimension.flare.ui.component.status.ProvideDesktopTimelineMediaActions
+import dev.dimension.flare.ui.screen.manga.DesktopMangaReaderWindowCoordinator
+import dev.dimension.flare.ui.screen.manga.DesktopMangaReaderWindowsHost
+import dev.dimension.flare.ui.screen.manga.LocalDesktopMangaReaderWindowCoordinator
+import dev.dimension.flare.ui.screen.serviceselect.ProvideDesktopSessionChallengeHost
 import dev.dimension.flare.ui.theme.FlareTheme
 import dev.dimension.flare.ui.theme.ProvideComposeWindow
 import dev.dimension.flare.ui.theme.ProvideThemeSettings
@@ -37,6 +44,8 @@ import io.github.kdroidfilter.nucleus.core.runtime.DeepLinkHandler
 import io.github.kdroidfilter.nucleus.core.runtime.SingleInstanceManager
 import io.sentry.Sentry
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.apache.commons.lang3.SystemUtils
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -84,6 +93,17 @@ fun main(args: Array<String>) {
         return
     }
     startKoin<DesktopKoinApplication>()
+    val cacheDatabaseMaintenance = koinGet<CacheDatabaseMaintenance>()
+    cacheDatabaseMaintenance.scheduleIdleOptimize()
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            runBlocking {
+                withTimeoutOrNull(2.seconds) {
+                    cacheDatabaseMaintenance.checkpointPassive()
+                }
+            }
+        },
+    )
     application {
         setSingletonImageLoaderFactory { context ->
             ImageLoader
@@ -95,59 +115,67 @@ fun main(args: Array<String>) {
                 }.crossfade(true)
                 .build()
         }
+        val mangaReaderWindowCoordinator = remember { DesktopMangaReaderWindowCoordinator() }
         ProvideThemeSettings {
-            PlatformWindow(
-                onCloseRequest = {
-                    exitApplication()
-                },
-                title = stringResource(Res.string.app_name),
-                icon = painterResource(Res.drawable.flare_logo),
-                state =
-                    rememberWindowState(
-                        position = WindowPosition(Alignment.Center),
-                        size = DpSize(520.dp, 840.dp),
-                    ),
+            CompositionLocalProvider(
+                LocalDesktopMangaReaderWindowCoordinator provides mangaReaderWindowCoordinator,
             ) {
-                val restoreRequest by restoreRequestFlow.collectAsState()
-                LaunchedEffect(restoreRequest) {
-                    if (restoreRequest > 0) {
-                        window.toFront()
-                        window.requestFocus()
-                    }
-                }
-                val backButtonState =
-                    remember {
-                        NavigationBackButtonState()
-                    }
-                ProvidePluginTextResolverV1 {
-                    FlareTheme {
-                        ProvideComposeWindow {
-                            ProvideDesktopTimelineMediaActions {
-                                FlareApp(
-                                    backButtonState = backButtonState,
-                                )
-                            }
-                        }
-                        PlatformTitleBar {
-                            if (backButtonState.canGoBack) {
-                                NavigationDefaults.BackButton(
-                                    onClick = {
-                                        backButtonState.onClick.invoke()
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .let {
-                                                if (SystemUtils.IS_OS_WINDOWS) {
-                                                    it.width(70.dp)
-                                                } else {
-                                                    it
-                                                }
-                                            },
-                                )
-                            }
+                PlatformWindow(
+                    onCloseRequest = {
+                        exitApplication()
+                    },
+                    title = stringResource(Res.string.app_name),
+                    icon = painterResource(Res.drawable.flare_logo),
+                    state =
+                        rememberWindowState(
+                            position = WindowPosition(Alignment.Center),
+                            size = DpSize(520.dp, 840.dp),
+                        ),
+                ) {
+                    val restoreRequest by restoreRequestFlow.collectAsState()
+                    LaunchedEffect(restoreRequest) {
+                        if (restoreRequest > 0) {
+                            window.toFront()
+                            window.requestFocus()
                         }
                     }
+                    val backButtonState =
+                        remember {
+                            NavigationBackButtonState()
+                        }
+                    ProvidePluginTextResolverV1 {
+                        FlareTheme {
+                            ProvideComposeWindow {
+                                ProvideDesktopSessionChallengeHost {
+                                    ProvideDesktopTimelineMediaActions {
+                                        FlareApp(
+                                            backButtonState = backButtonState,
+                                        )
+                                    }
+                                }
+                            }
+                            PlatformTitleBar {
+                                if (backButtonState.canGoBack) {
+                                    NavigationDefaults.BackButton(
+                                        onClick = {
+                                            backButtonState.onClick.invoke()
+                                        },
+                                        modifier =
+                                            Modifier
+                                                .let {
+                                                    if (SystemUtils.IS_OS_WINDOWS) {
+                                                        it.width(70.dp)
+                                                    } else {
+                                                        it
+                                                    }
+                                                },
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
+                DesktopMangaReaderWindowsHost(coordinator = mangaReaderWindowCoordinator)
             }
         }
     }

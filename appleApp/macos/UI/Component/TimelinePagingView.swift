@@ -173,6 +173,7 @@ private struct MacTimelineMasonryView: View {
     private let loadingCount = 8
     private let columnSpacing: CGFloat = 8
     private let rowSpacing: CGFloat = 0
+    private let horizontalInset = TimelineHorizontalInsets.multiColumnGrid
 
     var body: some View {
         switch onEnum(of: data) {
@@ -220,9 +221,8 @@ private struct MacTimelineMasonryView: View {
     }
 
     private var columnWidth: CGFloat {
-        let horizontalPadding: CGFloat = 32
         let totalSpacing = columnSpacing * CGFloat(max(columnCount - 1, 0))
-        return max((availableWidth - horizontalPadding - totalSpacing) / CGFloat(max(columnCount, 1)), 1)
+        return max((availableWidth - horizontalInset * 2 - totalSpacing) / CGFloat(max(columnCount, 1)), 1)
     }
 
     private func placeholderColumns(count: Int) -> [MacTimelineMasonryColumn] {
@@ -249,7 +249,7 @@ private struct MacTimelineMasonryView: View {
                 .frame(maxWidth: .infinity)
             }
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, horizontalInset)
         .environment(\.isMultipleColumn, true)
     }
 
@@ -274,12 +274,29 @@ private struct MacTimelineMasonryView: View {
 }
 
 private struct MacTimelineMasonryRowView: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let row: MacTimelineMasonryRow
     let totalCount: Int
     let detailStatusKey: MicroBlogKey?
     let onDisplay: (Int) -> Void
 
     var body: some View {
+        let post = row.item?.timelineContentPost
+        let bottomPadding: CGFloat = if row.item == nil {
+            StatusPostLayoutMetrics.bottomPaddingWithoutActions
+        } else if let post {
+            StatusPostLayoutMetrics.bottomPadding(
+                showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                    actions: Array(post.actions),
+                    postActionStyle: postActionStyle,
+                    postActionLayout: postActionLayout,
+                    isDetail: detailStatusKey == post.statusKey
+                )
+            )
+        } else {
+            8
+        }
         ListCardView(index: row.index, totalCount: totalCount) {
             Group {
                 if let item = row.item {
@@ -288,10 +305,11 @@ private struct MacTimelineMasonryRowView: View {
                     TimelinePlaceholderView()
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, TimelineHorizontalInsets.content)
+            .padding(.top, row.item == nil || post != nil ? StatusPostLayoutMetrics.topPadding : 8)
+            .padding(.bottom, bottomPadding)
         }
-        .padding(.horizontal, 2)
+        .padding(.horizontal, TimelineHorizontalInsets.multiColumnCard)
         .padding(.vertical, 6)
         .timelineReadingItem(row.item)
         .onAppear {
@@ -301,12 +319,15 @@ private struct MacTimelineMasonryRowView: View {
 }
 
 private struct MacGalleryTimelineMasonryView: View {
+    @Environment(\.timelineAppearance.showMedia) private var showMedia
+    @Environment(\.timelineAppearance.galleryContentDisplay) private var galleryContentDisplay
+    @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.translateConfig) private var translateConfig
     let data: PagingState<UiTimelineV2>
     let columnCount: Int
     let availableWidth: CGFloat
 
-    private let loadingCount = 12
+    private let loadingCount = GalleryPlaceholderMetrics.loadingCount
     private let spacing: CGFloat = 8
 
     var body: some View {
@@ -340,7 +361,10 @@ private struct MacGalleryTimelineMasonryView: View {
                 columnCount: columnCount,
                 columnWidth: columnWidth,
                 rowSpacing: spacing,
-                showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
+                showMedia: showMedia,
+                showOriginalWithTranslation: translateConfig.showOriginalWithTranslation,
+                galleryContentDisplay: galleryContentDisplay,
+                expandContentWarning: expandContentWarning
             )
             VStack(spacing: 8) {
                 columnsView(columns: columns, totalCount: count) { index in
@@ -358,7 +382,14 @@ private struct MacGalleryTimelineMasonryView: View {
     }
 
     private func placeholderColumns(count: Int) -> [MacTimelineMasonryColumn] {
-        MacTimelineMasonryColumnBuilder.makePlaceholderColumns(count: count, columnCount: columnCount)
+        MacTimelineMasonryColumnBuilder.makeGalleryPlaceholderColumns(
+            count: count,
+            columnCount: columnCount,
+            columnWidth: columnWidth,
+            rowSpacing: spacing,
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
     }
 
     private func columnsView(
@@ -427,6 +458,32 @@ private enum MacTimelineMasonryColumnBuilder {
         return rows.enumerated().map { MacTimelineMasonryColumn(id: $0.offset, rows: $0.element) }
     }
 
+    static func makeGalleryPlaceholderColumns(
+        count: Int,
+        columnCount: Int,
+        columnWidth: CGFloat,
+        rowSpacing: CGFloat,
+        showMedia: Bool,
+        galleryContentDisplay: GalleryContentDisplay
+    ) -> [MacTimelineMasonryColumn] {
+        let resolvedColumnCount = max(columnCount, 1)
+        var columnHeights = Array(repeating: CGFloat.zero, count: resolvedColumnCount)
+        var rows = Array(repeating: [MacTimelineMasonryRow](), count: resolvedColumnCount)
+
+        for index in 0..<count {
+            let targetColumn = columnHeights.enumerated().min { $0.element < $1.element }?.offset ?? 0
+            rows[targetColumn].append(MacTimelineMasonryRow(index: index, item: nil))
+            columnHeights[targetColumn] += galleryPlaceholderEstimatedHeight(
+                variant: index,
+                columnWidth: columnWidth,
+                showMedia: showMedia,
+                galleryContentDisplay: galleryContentDisplay
+            ) + rowSpacing
+        }
+
+        return rows.enumerated().map { MacTimelineMasonryColumn(id: $0.offset, rows: $0.element) }
+    }
+
     static func makeTimelineColumns(
         success: PagingStateSuccess<UiTimelineV2>,
         count: Int,
@@ -440,7 +497,7 @@ private enum MacTimelineMasonryColumnBuilder {
             count: count,
             columnCount: columnCount,
             rowSpacing: rowSpacing,
-            estimateHeight: { item in
+            estimateHeight: { _, item in
                 timelineEstimatedHeight(
                     for: item,
                     columnWidth: columnWidth,
@@ -456,18 +513,25 @@ private enum MacTimelineMasonryColumnBuilder {
         columnCount: Int,
         columnWidth: CGFloat,
         rowSpacing: CGFloat,
-        showOriginalWithTranslation: Bool
+        showMedia: Bool,
+        showOriginalWithTranslation: Bool,
+        galleryContentDisplay: GalleryContentDisplay,
+        expandContentWarning: Bool
     ) -> [MacTimelineMasonryColumn] {
         makeColumns(
             success: success,
             count: count,
             columnCount: columnCount,
             rowSpacing: rowSpacing,
-            estimateHeight: { item in
+            estimateHeight: { index, item in
                 galleryEstimatedHeight(
                     for: item,
+                    placeholderVariant: index,
                     columnWidth: columnWidth,
-                    showOriginalWithTranslation: showOriginalWithTranslation
+                    showMedia: showMedia,
+                    showOriginalWithTranslation: showOriginalWithTranslation,
+                    galleryContentDisplay: galleryContentDisplay,
+                    expandContentWarning: expandContentWarning
                 )
             }
         )
@@ -478,7 +542,7 @@ private enum MacTimelineMasonryColumnBuilder {
         count: Int,
         columnCount: Int,
         rowSpacing: CGFloat,
-        estimateHeight: (UiTimelineV2?) -> CGFloat
+        estimateHeight: (Int, UiTimelineV2?) -> CGFloat
     ) -> [MacTimelineMasonryColumn] {
         let resolvedColumnCount = max(columnCount, 1)
         var columnHeights = Array(repeating: CGFloat.zero, count: resolvedColumnCount)
@@ -488,7 +552,7 @@ private enum MacTimelineMasonryColumnBuilder {
             let item = success.peek(index: Int32(index))
             let targetColumn = columnHeights.enumerated().min { $0.element < $1.element }?.offset ?? 0
             rows[targetColumn].append(MacTimelineMasonryRow(index: index, item: item))
-            columnHeights[targetColumn] += estimateHeight(item) + rowSpacing
+            columnHeights[targetColumn] += estimateHeight(index, item) + rowSpacing
         }
 
         return rows.enumerated().map { MacTimelineMasonryColumn(id: $0.offset, rows: $0.element) }
@@ -523,29 +587,73 @@ private enum MacTimelineMasonryColumnBuilder {
         }
     }
 
+    private static func galleryPlaceholderEstimatedHeight(
+        variant: Int,
+        columnWidth: CGFloat,
+        showMedia: Bool,
+        galleryContentDisplay: GalleryContentDisplay
+    ) -> CGFloat {
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
+        let mediaHeight = showMedia ? columnWidth / GalleryPlaceholderMetrics.aspectRatio(for: variant) : 0
+        let captionLines = showCaption ? GalleryPlaceholderMetrics.captionLineCount(for: variant, showMedia: showMedia) : 0
+        let captionHeight = showCaption ? CGFloat(captionLines) * 20 + (showMedia ? 12 : 16) : 0
+        return mediaHeight + captionHeight + 32
+    }
+
     private static func galleryEstimatedHeight(
         for item: UiTimelineV2?,
+        placeholderVariant: Int,
         columnWidth: CGFloat,
-        showOriginalWithTranslation: Bool
+        showMedia: Bool,
+        showOriginalWithTranslation: Bool,
+        galleryContentDisplay: GalleryContentDisplay,
+        expandContentWarning: Bool
     ) -> CGFloat {
-        guard let item else { return 220 }
+        guard let item else {
+            return galleryPlaceholderEstimatedHeight(
+                variant: placeholderVariant,
+                columnWidth: columnWidth,
+                showMedia: showMedia,
+                galleryContentDisplay: galleryContentDisplay
+            )
+        }
         switch onEnum(of: item) {
         case .post(let post):
-            if let media = post.images.first {
-                return 48 + columnWidth / CGFloat(max(media.aspectRatio ?? 1, 0.3))
+            if showMedia, let media = post.images.first {
+                let textHeight = galleryEstimatedMediaTextHeight(
+                    post: post,
+                    galleryContentDisplay: galleryContentDisplay,
+                    showOriginalWithTranslation: showOriginalWithTranslation,
+                    expandContentWarning: expandContentWarning
+                )
+                return 48 + columnWidth / CGFloat(max(media.aspectRatio ?? 1, 0.3)) + textHeight
             }
             return 140 + min(CGFloat(visibleContentLength(post, showOriginalWithTranslation)) * 0.35, 120)
         case .timelinePostItem:
             guard let post = item.timelineContentPost else {
                 return 180
             }
-            if let media = post.images.first {
-                return 48 + columnWidth / CGFloat(max(media.aspectRatio ?? 1, 0.3))
+            if showMedia, let media = post.images.first {
+                let textHeight = galleryEstimatedMediaTextHeight(
+                    post: post,
+                    galleryContentDisplay: galleryContentDisplay,
+                    showOriginalWithTranslation: showOriginalWithTranslation,
+                    expandContentWarning: expandContentWarning
+                )
+                return 48 + columnWidth / CGFloat(max(media.aspectRatio ?? 1, 0.3)) + textHeight
             }
             return 140 + min(CGFloat(visibleContentLength(post, showOriginalWithTranslation)) * 0.35, 120)
         case .feed(let feed):
-            if let media = feed.media {
-                return 48 + columnWidth / CGFloat(max(media.aspectRatio, 0.3))
+            if showMedia, let media = feed.media {
+                let textHeight = galleryEstimatedMediaTextHeight(
+                    feed: feed,
+                    galleryContentDisplay: galleryContentDisplay,
+                    showOriginalWithTranslation: showOriginalWithTranslation
+                )
+                return 48 + columnWidth / CGFloat(max(media.aspectRatio, 0.3)) + textHeight
             }
             let titleHeight = CGFloat(feed.title?.count ?? 0) * 0.45
             let descriptionHeight = CGFloat(feed.description_?.count ?? 0) * 0.28

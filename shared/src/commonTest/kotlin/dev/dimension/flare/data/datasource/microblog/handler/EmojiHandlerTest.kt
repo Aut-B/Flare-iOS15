@@ -173,6 +173,77 @@ class EmojiHandlerTest : RobolectricTest() {
             assertNull(saved)
         }
 
+    @Test
+    fun skipsRefetchWithinTtlAndRefetchesAfterTtlExpires() =
+        runTest {
+            var nowMs = 1_000L
+            val ttlHandler =
+                EmojiHandler(
+                    host = host,
+                    loader = fakeLoader,
+                    refreshTtlMs = 30_000L,
+                    nowMs = { nowMs },
+                )
+            val firstBatch =
+                persistentMapOf(
+                    "People" to persistentListOf(createEmoji(shortcode = "smile", category = "People")),
+                )
+            val secondBatch =
+                persistentMapOf(
+                    "People" to persistentListOf(createEmoji(shortcode = "grin", category = "People")),
+                )
+            fakeLoader.nextResult = firstBatch
+
+            // First subscription fetches from network.
+            assertIs<LoadState.NotLoading>(ttlHandler.emoji.refreshState.drop(1).first())
+            assertEquals(1, fakeLoader.callCount)
+
+            // Re-subscribing within TTL serves memory cache immediately and skips network refetch.
+            nowMs += 10_000L
+            fakeLoader.nextResult = secondBatch
+            assertIs<LoadState.NotLoading>(ttlHandler.emoji.refreshState.drop(1).first())
+            assertEquals(1, fakeLoader.callCount)
+            val immediate = assertIs<CacheState.Success<ImmutableMap<String, ImmutableList<UiEmoji>>>>(
+                ttlHandler.emoji.data.first(),
+            )
+            assertEquals(firstBatch, immediate.data)
+
+            // Once TTL elapses, re-subscribing refreshes from network.
+            nowMs += 30_000L
+            assertIs<LoadState.NotLoading>(ttlHandler.emoji.refreshState.drop(1).first())
+            assertEquals(2, fakeLoader.callCount)
+            val refreshed = assertIs<CacheState.Success<ImmutableMap<String, ImmutableList<UiEmoji>>>>(
+                ttlHandler.emoji.data.first(),
+            )
+            assertEquals(secondBatch, refreshed.data)
+        }
+
+    @Test
+    fun clearsInMemoryCacheWhenDatabaseRowIsDeleted() =
+        runTest {
+            var nowMs = 1_000L
+            val ttlHandler =
+                EmojiHandler(
+                    host = host,
+                    loader = fakeLoader,
+                    refreshTtlMs = 30_000L,
+                    nowMs = { nowMs },
+                )
+            fakeLoader.nextResult =
+                persistentMapOf(
+                    "People" to persistentListOf(createEmoji(shortcode = "smile", category = "People")),
+                )
+
+            assertIs<LoadState.NotLoading>(ttlHandler.emoji.refreshState.drop(1).first())
+            assertEquals(1, fakeLoader.callCount)
+
+            db.emojiDao().clear()
+
+            nowMs += 1_000L
+            assertIs<LoadState.NotLoading>(ttlHandler.emoji.refreshState.drop(1).first())
+            assertEquals(2, fakeLoader.callCount)
+        }
+
     private fun createEmoji(
         shortcode: String,
         category: String,
@@ -187,9 +258,11 @@ class EmojiHandlerTest : RobolectricTest() {
 
     private class FakeEmojiLoader : EmojiLoader {
         var shouldFail = false
+        var callCount = 0
         var nextResult: ImmutableMap<String, ImmutableList<UiEmoji>> = persistentMapOf()
 
         override suspend fun emojis(): ImmutableMap<String, ImmutableList<UiEmoji>> {
+            callCount += 1
             if (shouldFail) {
                 error("loader failed")
             }

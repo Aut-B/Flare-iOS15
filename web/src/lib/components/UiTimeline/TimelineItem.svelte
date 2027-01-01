@@ -48,6 +48,7 @@
 		message={timelinePostItem.presentation.message}
 		inlineParents={timelinePostItem.presentation.inlineParents}
 		quotes={timelinePostItem.presentation.quotes}
+		replyPreview={timelinePostItem.presentation.replyPreview}
 	/>
 {:else if item.type === 'Feed'}
 	<UiTimelineFeed feed={item} />

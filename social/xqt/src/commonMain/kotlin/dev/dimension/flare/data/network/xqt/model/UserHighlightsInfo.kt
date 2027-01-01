@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserHighlightsInfo (
+internal class UserHighlightsInfo (
 
     @SerialName(value = "can_highlight_tweets")
     val canHighlightTweets: kotlin.Boolean,

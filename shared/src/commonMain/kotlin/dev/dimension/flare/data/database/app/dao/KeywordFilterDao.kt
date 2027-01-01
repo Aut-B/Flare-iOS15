@@ -15,6 +15,9 @@ internal interface KeywordFilterDao {
     @Query("SELECT * FROM DbKeywordFilter")
     fun selectAll(): Flow<List<DbKeywordFilter>>
 
+    @Query("SELECT * FROM DbKeywordFilter")
+    suspend fun selectAllSync(): List<DbKeywordFilter>
+
     @Query("SELECT * FROM DbKeywordFilter WHERE expired_at = 0 OR expired_at > :currentTime")
     fun selectAllNotExpired(currentTime: Long): Flow<List<DbKeywordFilter>>
 
@@ -27,6 +30,16 @@ internal interface KeywordFilterDao {
         forNotification: Long,
         forSearch: Long,
     ): Flow<List<DbKeywordFilter>>
+
+    @Query(
+        "SELECT * FROM DbKeywordFilter WHERE (expired_at = 0 OR expired_at > :currentTime) AND (for_timeline = :forTimeline OR for_notification = :forNotification OR for_search = :forSearch)",
+    )
+    suspend fun selectNotExpiredForSync(
+        currentTime: Long,
+        forTimeline: Long,
+        forNotification: Long,
+        forSearch: Long,
+    ): List<DbKeywordFilter>
 
     @Query("SELECT * FROM DbKeywordFilter WHERE keyword = :keyword")
     fun selectByKeyword(keyword: String): Flow<DbKeywordFilter?>

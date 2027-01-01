@@ -1,6 +1,6 @@
 {
   "name": "flare-plugin-sdk",
-  "version": "0.1.0-beta.10",
+  "version": "0.1.0-beta.15",
   "description": "Types, tooling, templates and authoring references for Flare plugins",
   "license": "SEE LICENSE IN LICENSE",
   "homepage": "https://github.com/flaresocialapp/Flare#plugins-beta",
@@ -35,5 +35,16 @@
     "ajv": "8.20.0",
     "esbuild": "0.28.2",
     "typescript": "6.0.3"
+  },
+  "exports": {
+    ".": {
+      "types": "./skill/flare-plugin/flare-plugin.d.ts"
+    },
+    "./settings": {
+      "types": "./skill/flare-plugin/settings-sdk.d.ts",
+      "default": "./skill/flare-plugin/settings-sdk.mjs"
+    },
+    "./skill/*": "./skill/*",
+    "./package.json": "./package.json"
   }
 }

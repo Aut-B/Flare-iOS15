@@ -9,27 +9,30 @@ import dev.dimension.flare.data.repository.DebugRepository
 import dev.dimension.flare.data.repository.newDraftGroupId
 import dev.dimension.flare.data.repository.toComposeDraftBundle
 import dev.dimension.flare.data.repository.tryRun
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiAccount
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.koin.core.annotation.Provided
-import org.koin.core.annotation.Single
 
-@Single
 internal class ComposeUseCase(
     private val scope: CoroutineScope,
-    @Provided private val inAppNotification: InAppNotification,
+    private val inAppNotification: InAppNotification,
     private val appDataStore: AppDataStore,
     private val saveDraftUseCase: SaveDraftUseCase,
     private val sendDraftUseCase: SendDraftUseCase,
+    private val accountMutationMutex: Mutex = Mutex(),
+    private val accountExists: suspend (MicroBlogKey) -> Boolean = { true },
 ) {
     operator fun invoke(
         accounts: List<UiAccount>,
         data: ComposeData,
         groupId: String,
+        persistLastAccounts: Boolean = data.referenceStatus == null,
         onPrepared: suspend () -> Unit = {},
         onPreparationFailed: suspend () -> Unit = {},
     ) {
@@ -37,6 +40,7 @@ internal class ComposeUseCase(
             accounts = accounts,
             data = data,
             groupId = groupId,
+            persistLastAccounts = persistLastAccounts,
             onPrepared = onPrepared,
             onPreparationFailed = onPreparationFailed,
         ) {
@@ -65,6 +69,7 @@ internal class ComposeUseCase(
         accounts: List<UiAccount>,
         data: ComposeData,
         groupId: String,
+        persistLastAccounts: Boolean = data.referenceStatus == null,
         onPrepared: suspend () -> Unit = {},
         onPreparationFailed: suspend () -> Unit = {},
         progress: suspend (ComposeProgressState) -> Unit,
@@ -73,16 +78,22 @@ internal class ComposeUseCase(
             var prepared = false
             tryRun {
                 progress.invoke(ComposeProgressState.Progress(0, 1))
-                appDataStore.composeConfigData.updateData {
-                    it.copy(
-                        visibility = data.visibility,
-                        lastAccounts =
-                            if (data.referenceStatus == null) {
-                                accounts.map { account -> account.accountKey }
+                accountMutationMutex.withLock {
+                    appDataStore.composeConfigData.updateData { config ->
+                        val updatedLastAccounts =
+                            if (persistLastAccounts && data.referenceStatus == null) {
+                                accounts
+                                    .map { account -> account.accountKey }
+                                    .filter { key -> accountExists(key) }
+                                    .ifEmpty { config.lastAccounts }
                             } else {
-                                it.lastAccounts
-                            },
-                    )
+                                config.lastAccounts
+                            }
+                        config.copy(
+                            visibility = data.visibility,
+                            lastAccounts = updatedLastAccounts,
+                        )
+                    }
                 }
                 sendDraftUseCase(
                     bundle = data.toComposeDraftBundle(accounts = accounts, groupId = groupId),

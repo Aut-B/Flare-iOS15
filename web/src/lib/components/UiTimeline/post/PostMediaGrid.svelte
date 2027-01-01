@@ -105,7 +105,7 @@
 	}
 
 	.media-grid.quote-media {
-		border-radius: var(--post-corner-radius);
+		border-radius: var(--post-embedded-radius, var(--post-corner-radius));
 	}
 
 	.media-count-1.single-actual-ratio {

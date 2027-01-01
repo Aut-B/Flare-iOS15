@@ -23,6 +23,7 @@ public data class UiDateTime internal constructor(
     val relative: String by lazy { value.relative() }
     val full: String by lazy { value.full() }
     val absolute: String by lazy { value.absolute() }
+    val isKnown: Boolean get() = value > Instant.DISTANT_PAST
 
     val shouldShowFull: Boolean by lazy {
         val compareTo = Clock.System.now()

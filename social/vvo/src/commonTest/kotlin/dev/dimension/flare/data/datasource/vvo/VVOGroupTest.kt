@@ -19,6 +19,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.flowOf
@@ -117,6 +118,13 @@ class VVOGroupTest {
             assertFailsWith<CancellationException> {
                 catalog(service { throw CancellationException("cancelled") })
             }
+        }
+
+    @Test
+    fun unauthorizedCatalogDoesNotLookEmpty() =
+        runTest {
+            val result = catalog(service(status = HttpStatusCode.Unauthorized) { "{}" })
+            assertIs<LoginExpiredException>(assertIs<PagingSource.LoadResult.Error<Int, *>>(result).throwable)
         }
 
     @Test
@@ -345,6 +353,7 @@ class VVOGroupTest {
 
     private fun service(
         loggedIn: Boolean = true,
+        status: HttpStatusCode = HttpStatusCode.OK,
         response: (HttpRequestData) -> String,
     ): VVOService =
         VVOService(
@@ -359,7 +368,11 @@ class VVOGroupTest {
                             } else {
                                 response(request)
                             }
-                        respond(body, headers = headersOf(HttpHeaders.ContentType, "application/json"))
+                        respond(
+                            body,
+                            status = if (request.url.encodedPath == "/api/config") HttpStatusCode.OK else status,
+                            headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                        )
                     },
                     config,
                 )

@@ -22,9 +22,10 @@ import kotlinx.serialization.Serializable
  * *
  * @param id * @param createdAt * @param user * @param type */
 @Serializable
-internal data class NoteReaction(
+internal class NoteReaction(
     @SerialName(value = "id") val id: kotlin.String,
     @SerialName(value = "createdAt") val createdAt: kotlin.String,
     @SerialName(value = "user") val user: UserLite,
     @SerialName(value = "type") val type: kotlin.String,
+    @SerialName(value = "note") val note: Note? = null,
 )

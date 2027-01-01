@@ -20,6 +20,9 @@ internal interface EmojiDao {
     @Query("SELECT content FROM DbEmoji WHERE host = :host")
     fun getContent(host: String): Flow<ByteArray?>
 
+    @Query("SELECT COUNT(*) FROM DbEmoji WHERE host = :host")
+    suspend fun countByHost(host: String): Int
+
     @Query("DELETE FROM DbEmoji WHERE host = :host")
     suspend fun delete(host: String)
 

@@ -9,4 +9,10 @@
     <style name="DialogWindowTheme" parent="android:Theme.Dialog">
         <item name="android:windowClipToOutline">false</item>
     </style>
+
+    <style name="Theme.Flare.ShortcutCompose" parent="Theme.Flare">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
 </resources>

@@ -1,3 +1,4 @@
+@testable import FlareAppleUI
 import XCTest
 
 final class MediaPlaybackMemoryTests: XCTestCase {
@@ -73,6 +74,7 @@ final class MediaPlaybackMemoryTests: XCTestCase {
         XCTAssertTrue(arbiter.acquire(timeline))
     }
 
+    @MainActor
     func testReturnedVideoWaitsForVisibilityAndImageKeepsTimelineQuiet() {
         var policy = TimelineAutoplayPolicy()
         let a = TimelineAutoplayPolicy.Candidate(id: "a", groupID: "post", isVisible: true, canStart: true, distance: 0, mediaURL: "a")

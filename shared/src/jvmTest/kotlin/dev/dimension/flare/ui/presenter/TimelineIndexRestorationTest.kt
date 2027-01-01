@@ -96,6 +96,17 @@ class TimelineIndexRestorationTest {
 
     @Test fun emptyCacheFallsBackThenLoadsNormally() = startup(57, count = 0)
 
+    @Test
+    fun launchRefreshRetainsSavedFirstPagePostAcrossLargePrepend() = largePrependRefresh(savedIndex = 5, launchRefresh = true)
+
+    @Test
+    fun manualRefreshWithoutPriorAccessRetainsCurrentReadingPostAcrossLargePrepend() =
+        largePrependRefresh(savedIndex = 5, launchRefresh = false)
+
+    @Test
+    fun manualRefreshRetainsDeepSavedPostAfterCachePrefixFillAcrossLargePrepend() =
+        largePrependRefresh(savedIndex = 57, launchRefresh = false)
+
     private fun startup(
         index: Int,
         count: Int = 80,
@@ -212,6 +223,164 @@ class TimelineIndexRestorationTest {
                 withTimeout(5_000) { models.filterNotNull().first { it.reading?.restorePosition == null } }
                 if (refresh) withTimeout(5_000) { network.await() }
             }
+        } finally {
+            scope.coroutineContext.job.cancelAndJoin()
+            stopKoin()
+            cache.close()
+            app.close()
+            Dispatchers.resetMain()
+            main.close()
+            deleteTestRootPath(root)
+        }
+    }
+
+    private fun largePrependRefresh(
+        savedIndex: Int,
+        launchRefresh: Boolean,
+    ) = runBlocking {
+        val main = Executors.newSingleThreadExecutor { Thread(it, "timeline-ui") }.asCoroutineDispatcher()
+        Dispatchers.setMain(main)
+        val root = createTestRootPath()
+        val storage = OkioFileStorage(createTestFileSystem(), root)
+        val cache =
+            Room
+                .memoryDatabaseBuilder<CacheDatabase>()
+                .setDriver(createDatabaseDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
+                .build()
+        val app =
+            Room
+                .memoryDatabaseBuilder<AppDatabase>()
+                .setDriver(createDatabaseDriver())
+                .setQueryCoroutineContext(Dispatchers.IO)
+                .build()
+        val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        try {
+            val appData = AppDataStore(storage)
+            appData.appSettingsStore.updateData {
+                it.copy(
+                    rememberHomeTimelinePosition = true,
+                    refreshHomeTimelineOnLaunch = launchRefresh,
+                    mxgaEnabled = false,
+                )
+            }
+            val settings =
+                SettingsRepository(storage, appData, TimelineResolver(testPlatformRuntimeData(), unavailableAccountService()), cache)
+            val notifications =
+                object : InAppNotification {
+                    override fun onProgress(
+                        message: Message,
+                        progress: Int,
+                        total: Int,
+                    ) = Unit
+
+                    override fun onSuccess(message: Message) = Unit
+
+                    override fun onError(
+                        message: Message,
+                        throwable: Throwable,
+                    ) = Unit
+                }
+            startKoin {
+                modules(
+                    module {
+                        testSingle { cache }
+                        testSingle { appData }
+                        testSingle { settings }
+                        testSingle<CoroutineScope> { scope }
+                        testSingle<PreTranslationService> { NoopPreTranslationService }
+                        testSingle { LocalFilterRepository(app, scope) }
+                        testSingle { MxgaRepository(storage, settings, scope) }
+                        testSingle<PlatformRegistry> { testPlatformRegistry() }
+                        testSingle<InAppNotification> { notifications }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+            val oldPosts = (79 downTo 0).map(::post)
+            val savedPost = oldPosts[savedIndex]
+            appData.homeTimelinePreferences.updateData {
+                it.copy(
+                    positions =
+                        mapOf(
+                            "home" to
+                                HomeTimelinePosition(
+                                    "large-prepend",
+                                    TimelineReadingPosition(savedIndex, -17.5),
+                                    1,
+                                ),
+                        ),
+                )
+            }
+            cache.connect {
+                saveToDatabase(
+                    cache,
+                    TimelinePagingMapper.toDb(
+                        oldPosts,
+                        "large-prepend",
+                        sortIds = oldPosts.indices.map { index -> index * 1_000_000L },
+                    ),
+                )
+                cache.pagingTimelineDao().insertPagingKey(DbPagingKey("large-prepend", nextKey = "old-remote"))
+            }
+            val loader =
+                object : CacheableRemoteLoader<UiTimelineV2> {
+                    override val pagingKey = "large-prepend"
+
+                    override suspend fun load(
+                        pageSize: Int,
+                        request: PagingRequest,
+                    ): PagingResult<UiTimelineV2> =
+                        PagingResult(
+                            data = (139 downTo 100).map(::post),
+                            nextKey = "more-new",
+                        )
+                }
+            val presenter = TimelinePresenter(tabId = "home", loader = flowOf(loader), isHomeTimeline = true)
+            val models = MutableStateFlow<TimelineState?>(null)
+            scope.launch(Dispatchers.Main) {
+                moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { models.value = it }
+            }
+            val ready =
+                withTimeout(10_000) {
+                    models.filterNotNull().first { model ->
+                        val items = model.listState as? dev.dimension.flare.common.PagingState.Success
+                        val target = model.reading?.restorePosition
+                        target != null && items != null && target.index < items.itemCount
+                    }
+                }
+            val savedKey =
+                requireNotNull(
+                    (ready.listState as dev.dimension.flare.common.PagingState.Success)
+                        .peek(savedIndex)
+                        ?.takeIf { it.statusKey == savedPost.statusKey }
+                        ?.stableItemKey,
+                )
+            // Simulate iOS: read items with peek() only, without calling listState[index].
+            withContext(Dispatchers.Main) { ready.reading?.restorationFinished() }
+            withTimeout(5_000) { models.filterNotNull().first { it.reading?.restorePosition == null } }
+            if (!launchRefresh) {
+                withContext(Dispatchers.Main) { ready.refresh() }
+            }
+            val refreshed =
+                withTimeout(10_000) {
+                    models.filterNotNull().first { model ->
+                        val items = model.listState as? dev.dimension.flare.common.PagingState.Success ?: return@first false
+                        !items.isRefreshing &&
+                            (0 until items.itemCount).any { items.peek(it)?.statusKey?.id == "139" }
+                    }
+                }
+            val list = refreshed.listState as dev.dimension.flare.common.PagingState.Success
+            val keys = (0 until list.itemCount).mapNotNull { list.peek(it)?.stableItemKey }
+            assertTrue(
+                (0 until list.itemCount).any { list.peek(it) is UiTimelineV2.Gap },
+                "Expected pagination gap after large prepend",
+            )
+            assertTrue(
+                savedKey in keys,
+                "Large prepend refresh must retain saved post $savedKey, keys=$keys",
+            )
+            assertTrue(list.itemCount >= 40 + 1 + savedIndex, "Expected extended window including gap and anchor")
         } finally {
             scope.coroutineContext.job.cancelAndJoin()
             stopKoin()

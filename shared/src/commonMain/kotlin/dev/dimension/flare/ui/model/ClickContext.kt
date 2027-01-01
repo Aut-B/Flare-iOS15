@@ -67,11 +67,15 @@ public fun ClickEvent.postEventOrNull(): ClickPostEvent? =
             DeeplinkEvent
                 .parse(url)
                 ?.let { event ->
-                    event.postEvent?.let { postEvent ->
+                    val accountKey = event.accountKey
+                    val postEvent = event.postEvent
+                    if (accountKey != null && postEvent != null) {
                         ClickPostEvent(
-                            accountKey = event.accountKey,
+                            accountKey = accountKey,
                             postEvent = postEvent,
                         )
+                    } else {
+                        null
                     }
                 }
         }

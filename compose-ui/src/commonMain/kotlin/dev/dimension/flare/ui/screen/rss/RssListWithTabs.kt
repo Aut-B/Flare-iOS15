@@ -23,16 +23,6 @@ import compose.icons.fontawesomeicons.solid.Pen
 import compose.icons.fontawesomeicons.solid.Thumbtack
 import compose.icons.fontawesomeicons.solid.ThumbtackSlash
 import compose.icons.fontawesomeicons.solid.Trash
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.delete_rss_source
-import dev.dimension.flare.compose.ui.edit_rss_source
-import dev.dimension.flare.compose.ui.empty_rss_sources
-import dev.dimension.flare.compose.ui.mastodon_federated_timeline
-import dev.dimension.flare.compose.ui.mastodon_local_timeline
-import dev.dimension.flare.compose.ui.mastodon_trending_statuses
-import dev.dimension.flare.compose.ui.more
-import dev.dimension.flare.compose.ui.tab_settings_add
-import dev.dimension.flare.compose.ui.tab_settings_remove
 import dev.dimension.flare.data.database.app.model.SubscriptionType
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.ui.component.FAIcon
@@ -45,8 +35,9 @@ import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.model.UiRssSource
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.model.toUiImage
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 public fun LazyListScope.rssListWithTabs(
     state: RssListWithTabsPresenter.State,
@@ -68,11 +59,11 @@ public fun LazyListScope.rssListWithTabs(
             ) {
                 FAIcon(
                     FontAwesomeIcons.Solid.File,
-                    contentDescription = stringResource(Res.string.empty_rss_sources),
+                    contentDescription = composeString(ComposeUiString.empty_rss_sources),
                     modifier = Modifier.size(48.dp),
                 )
                 PlatformText(
-                    text = stringResource(Res.string.empty_rss_sources),
+                    text = composeString(ComposeUiString.empty_rss_sources),
                     style = PlatformTheme.typography.headline,
                 )
             }
@@ -96,9 +87,9 @@ public fun LazyListScope.rssListWithTabs(
                     val displayUrl =
                         when (it.type) {
                             SubscriptionType.RSS -> it.url
-                            SubscriptionType.MASTODON_TRENDS -> "${it.url} - ${stringResource(Res.string.mastodon_trending_statuses)}"
-                            SubscriptionType.MASTODON_PUBLIC -> "${it.url} - ${stringResource(Res.string.mastodon_federated_timeline)}"
-                            SubscriptionType.MASTODON_LOCAL -> "${it.url} - ${stringResource(Res.string.mastodon_local_timeline)}"
+                            SubscriptionType.MASTODON_TRENDS -> "${it.url} - ${composeString(ComposeUiString.mastodon_trending_statuses)}"
+                            SubscriptionType.MASTODON_PUBLIC -> "${it.url} - ${composeString(ComposeUiString.mastodon_federated_timeline)}"
+                            SubscriptionType.MASTODON_LOCAL -> "${it.url} - ${composeString(ComposeUiString.mastodon_local_timeline)}"
                         }
                     PlatformText(displayUrl)
                 },
@@ -135,12 +126,12 @@ public fun LazyListScope.rssListWithTabs(
                                     if (it) {
                                         FAIcon(
                                             imageVector = FontAwesomeIcons.Solid.ThumbtackSlash,
-                                            contentDescription = stringResource(Res.string.tab_settings_add),
+                                            contentDescription = composeString(ComposeUiString.tab_settings_add),
                                         )
                                     } else {
                                         FAIcon(
                                             imageVector = FontAwesomeIcons.Solid.Thumbtack,
-                                            contentDescription = stringResource(Res.string.tab_settings_remove),
+                                            contentDescription = composeString(ComposeUiString.tab_settings_remove),
                                         )
                                     }
                                 }
@@ -154,7 +145,7 @@ public fun LazyListScope.rssListWithTabs(
                             Box {
                                 FAIcon(
                                     imageVector = FontAwesomeIcons.Solid.EllipsisVertical,
-                                    contentDescription = stringResource(Res.string.more),
+                                    contentDescription = composeString(ComposeUiString.more),
                                 )
                                 PlatformDropdownMenu(
                                     expanded = showDropdown,
@@ -163,7 +154,7 @@ public fun LazyListScope.rssListWithTabs(
                                     PlatformDropdownMenuItem(
                                         text = {
                                             PlatformText(
-                                                text = stringResource(Res.string.edit_rss_source),
+                                                text = composeString(ComposeUiString.edit_rss_source),
                                             )
                                         },
                                         onClick = {
@@ -173,14 +164,14 @@ public fun LazyListScope.rssListWithTabs(
                                         leadingIcon = {
                                             FAIcon(
                                                 imageVector = FontAwesomeIcons.Solid.Pen,
-                                                contentDescription = stringResource(Res.string.edit_rss_source),
+                                                contentDescription = composeString(ComposeUiString.edit_rss_source),
                                             )
                                         },
                                     )
                                     PlatformDropdownMenuItem(
                                         text = {
                                             PlatformText(
-                                                text = stringResource(Res.string.delete_rss_source),
+                                                text = composeString(ComposeUiString.delete_rss_source),
                                                 color = PlatformTheme.colorScheme.error,
                                             )
                                         },
@@ -191,7 +182,7 @@ public fun LazyListScope.rssListWithTabs(
                                         leadingIcon = {
                                             FAIcon(
                                                 imageVector = FontAwesomeIcons.Solid.Trash,
-                                                contentDescription = stringResource(Res.string.delete_rss_source),
+                                                contentDescription = composeString(ComposeUiString.delete_rss_source),
                                                 tint = PlatformTheme.colorScheme.error,
                                             )
                                         },

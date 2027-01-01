@@ -8,9 +8,13 @@ import dev.dimension.flare.feature.plugin.host.PluginInvocationContextV1
 import dev.dimension.flare.feature.plugin.host.PluginInvocationScopeV1
 import dev.dimension.flare.feature.plugin.host.PluginUrlPolicy
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
+import dev.dimension.flare.feature.plugin.storage.PluginStorageV1
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,13 +26,41 @@ import kotlinx.serialization.json.JsonElement
 import okio.FileSystem
 import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public data class PluginRuntimeKeyV1 private constructor(
     val pluginId: String,
     val packageHash: String,
     val scope: PluginInvocationScopeV1,
     val identity: String,
+    val accountEpoch: String? = null,
+    val workerLane: String? = null,
+    val workerSlot: Int = 0,
 ) {
+    internal fun withWorker(
+        lane: String,
+        slot: Int,
+    ): PluginRuntimeKeyV1 {
+        require(lane.isNotBlank() && lane.length <= MAX_WORKER_LANE_LENGTH && lane.none(Char::isISOControl)) {
+            "Invalid worker lane"
+        }
+        require(slot >= 0) { "Invalid worker slot" }
+        return copy(workerLane = lane, workerSlot = slot)
+    }
+
+    internal fun baseAccountIdentity(): String = if (accountEpoch == null) identity else identity.removeSuffix("\u0000$accountEpoch")
+
     public companion object {
+        public fun extension(
+            pluginId: String,
+            packageHash: String,
+            accountId: String,
+        ): PluginRuntimeKeyV1 = create(pluginId, packageHash, PluginInvocationScopeV1.Extension, accountId)
+
+        public fun plugin(
+            pluginId: String,
+            packageHash: String,
+        ): PluginRuntimeKeyV1 = create(pluginId, packageHash, PluginInvocationScopeV1.Plugin, pluginId)
+
         public fun detector(
             pluginId: String,
             packageHash: String,
@@ -46,7 +78,9 @@ public data class PluginRuntimeKeyV1 private constructor(
             packageHash: String,
             origin: String,
             accountId: String,
-        ): PluginRuntimeKeyV1 = create(pluginId, packageHash, PluginInvocationScopeV1.Account, accountIdentity(origin, accountId))
+            epoch: String? = null,
+        ): PluginRuntimeKeyV1 =
+            create(pluginId, packageHash, PluginInvocationScopeV1.Account, accountIdentity(origin, accountId, epoch), epoch)
 
         public fun guest(
             pluginId: String,
@@ -59,11 +93,12 @@ public data class PluginRuntimeKeyV1 private constructor(
             packageHash: String,
             scope: PluginInvocationScopeV1,
             identity: String,
+            epoch: String? = null,
         ): PluginRuntimeKeyV1 {
             require(pluginId.isNotBlank() && HASH.matches(packageHash) && identity.isNotBlank() && identity.length <= 1_024) {
                 "Invalid Runtime key"
             }
-            return PluginRuntimeKeyV1(pluginId, packageHash, scope, identity)
+            return PluginRuntimeKeyV1(pluginId, packageHash, scope, identity, epoch)
         }
     }
 }
@@ -81,6 +116,7 @@ public class PluginRuntimePool(
     private val transportFactory: () -> PluginHttpTransport,
     private val dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val nowMillis: () -> Long = monotonicMillis(),
+    private val storage: PluginStorageV1? = null,
 ) {
     private val mutex = Mutex()
     private val loader = PluginPackageScriptLoader(fileSystem, dispatcher)
@@ -111,11 +147,64 @@ public class PluginRuntimePool(
         responseSerializer: KSerializer<Response>,
         timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
         validate: (Response) -> Unit = {},
+    ): Response =
+        invokeTyped(
+            plugin = plugin,
+            key = key,
+            context = context,
+            method = method,
+            request = request,
+            requestSerializer = requestSerializer,
+            responseSerializer = responseSerializer,
+            timeout = timeout,
+            validate = validate,
+        )
+
+    /** Invokes [method] across up to [maxWorkers] isolated worker slots for [lane], reusing the lowest idle slot lazily. */
+    public suspend fun <Request, Response> invokeOnWorkerLane(
+        plugin: RunningPluginV1,
+        key: PluginRuntimeKeyV1,
+        context: PluginInvocationContextV1,
+        method: String,
+        request: Request,
+        requestSerializer: KSerializer<Request>,
+        responseSerializer: KSerializer<Response>,
+        lane: String = DEFAULT_WORKER_LANE,
+        maxWorkers: Int = DEFAULT_MAX_WORKERS,
+        timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
+        validate: (Response) -> Unit = {},
+    ): Response =
+        invokeTyped(
+            plugin = plugin,
+            key = key,
+            context = context,
+            method = method,
+            request = request,
+            requestSerializer = requestSerializer,
+            responseSerializer = responseSerializer,
+            lane = lane,
+            maxWorkers = maxWorkers,
+            timeout = timeout,
+            validate = validate,
+        )
+
+    private suspend fun <Request, Response> invokeTyped(
+        plugin: RunningPluginV1,
+        key: PluginRuntimeKeyV1,
+        context: PluginInvocationContextV1,
+        method: String,
+        request: Request,
+        requestSerializer: KSerializer<Request>,
+        responseSerializer: KSerializer<Response>,
+        lane: String? = null,
+        maxWorkers: Int = 1,
+        timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
+        validate: (Response) -> Unit = {},
     ): Response {
         var decoded: Any? = null
         var decodedSet = false
         val value = PluginJsonV1.encodeToJsonElement(requestSerializer, request)
-        invokeJson(plugin, key, context, method, value, timeout) { response ->
+        invokeSession(plugin, key, context, method, value, lane, maxWorkers, timeout) { response ->
             val result = PluginJsonV1.decodeFromJsonElement(responseSerializer, response)
             validate(result)
             decoded = result
@@ -135,17 +224,61 @@ public class PluginRuntimePool(
         timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
         validate: (JsonElement) -> Unit = {},
     ): JsonElement =
+        invokeSession(
+            plugin = plugin,
+            key = key,
+            context = context,
+            method = method,
+            request = request,
+            timeout = timeout,
+            validate = validate,
+        )
+
+    public suspend fun invokeJsonOnWorkerLane(
+        plugin: RunningPluginV1,
+        key: PluginRuntimeKeyV1,
+        context: PluginInvocationContextV1,
+        method: String,
+        request: JsonElement,
+        lane: String = DEFAULT_WORKER_LANE,
+        maxWorkers: Int = DEFAULT_MAX_WORKERS,
+        timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
+        validate: (JsonElement) -> Unit = {},
+    ): JsonElement =
+        invokeSession(
+            plugin = plugin,
+            key = key,
+            context = context,
+            method = method,
+            request = request,
+            lane = lane,
+            maxWorkers = maxWorkers,
+            timeout = timeout,
+            validate = validate,
+        )
+
+    private suspend fun invokeSession(
+        plugin: RunningPluginV1,
+        key: PluginRuntimeKeyV1,
+        context: PluginInvocationContextV1,
+        method: String,
+        request: JsonElement,
+        lane: String? = null,
+        maxWorkers: Int = 1,
+        timeout: PluginCallTimeoutV1 = PluginCallTimeoutV1.Normal,
+        validate: (JsonElement) -> Unit = {},
+    ): JsonElement =
         plugin.session.invoke(method) {
             // Record only method and outcome; arguments, responses and exception text may contain credentials.
             plugin.diagnostic?.invoke(plugin, "$method: started")
             try {
-                invokeCurrent(plugin, key, context, method, request, timeout, validate).also {
+                invokeCurrent(plugin, key, context, method, request, timeout, lane, maxWorkers, validate).also {
                     plugin.diagnostic?.invoke(plugin, "$method: completed")
                 }
             } catch (error: Throwable) {
                 plugin.diagnostic?.invoke(
                     plugin,
-                    "$method: ${if (error is kotlinx.coroutines.CancellationException) "cancelled" else "failed"}",
+                    "$method: ${if (error is CancellationException) "cancelled" else "failed"}",
                 )
                 throw error
             }
@@ -158,30 +291,63 @@ public class PluginRuntimePool(
         method: String,
         request: JsonElement,
         timeout: PluginCallTimeoutV1,
+        lane: String? = null,
+        maxWorkers: Int = 1,
         validate: (JsonElement) -> Unit,
     ): JsonElement {
         validateInvocation(plugin, key, context)
-        if (key.scope == PluginInvocationScopeV1.Detector) {
+        if (lane != null) {
+            require(key.workerLane == null && key.workerSlot == 0) { "Base runtime key must not specify a worker lane" }
+            require(lane.isNotBlank() && lane.length <= MAX_WORKER_LANE_LENGTH && lane.none(Char::isISOControl)) {
+                "Invalid worker lane"
+            }
+            require(maxWorkers in 1..MAX_WORKERS_LIMIT) { "Invalid maxWorkers" }
+        }
+        if (key.scope == PluginInvocationScopeV1.Detector || key.scope == PluginInvocationScopeV1.Extension ||
+            method == "capabilities.accountCapabilities.negotiate"
+        ) {
             return invokeTemporary(plugin, context, method, request, timeout, validate)
         }
-        val holder =
-            mutex.withLock {
-                check(!closed) { "Plugin Runtime pool is closed" }
-                plugin.session.ensureActive()
-                if (plugin.installed.pluginId in paused) throw PluginRuntimePausedException(plugin.installed.pluginId)
-                holders.getOrPut(key) { Holder(createRuntime(plugin)) }.also { it.activeCalls++ }
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val (selectedKey, holder, staleToClose) =
+                mutex.withLock {
+                    check(!closed) { "Plugin Runtime pool is closed" }
+                    plugin.session.ensureActive()
+                    if (plugin.installed.pluginId in paused) throw PluginRuntimePausedException(plugin.installed.pluginId)
+                    val stale = evictStaleAccountEpochsLocked(key)
+                    val targetKey =
+                        if (lane != null) {
+                            selectWorkerSlotKeyLocked(key, lane, maxWorkers)
+                        } else {
+                            key
+                        }
+                    val targetHolder = holders.getOrPut(targetKey) { Holder(createRuntime(plugin)) }.also { it.activeCalls++ }
+                    Triple(targetKey, targetHolder, stale)
+                }
+            try {
+                if (staleToClose.isNotEmpty()) {
+                    withContext(NonCancellable) {
+                        staleToClose.forEach { it.runtime.close() }
+                    }
+                }
+                return holder.runtime.invoke(method, request, context, timeout, validate)
+            } catch (error: PluginRuntimeFatalException) {
+                withContext(NonCancellable) { handleFatal(plugin.installed.pluginId, selectedKey, holder, error) }
+                val cause = error.cause ?: error
+                if (cause is CancellationException && !error.countsTowardPause) throw cause
+                if (error.retiredByCancellation) {
+                    currentCoroutineContext().ensureActive()
+                    continue
+                }
+                throw PluginRuntimeUnavailableException(plugin.installed.pluginId, cause)
+            } finally {
+                withContext(NonCancellable) { release(holder) }
             }
-        return try {
-            holder.runtime.invoke(method, request, context, timeout, validate)
-        } catch (error: PluginRuntimeFatalException) {
-            withContext(NonCancellable) { handleFatal(plugin.installed.pluginId, key, holder, error) }
-            val cause = error.cause ?: error
-            if (cause is kotlinx.coroutines.CancellationException && !error.countsTowardPause) throw cause
-            throw PluginRuntimeUnavailableException(plugin.installed.pluginId, cause)
-        } finally {
-            withContext(NonCancellable) { release(holder) }
         }
     }
+
+    internal suspend fun holderKeys(): Set<PluginRuntimeKeyV1> = mutex.withLock { holders.keys.toSet() }
 
     public suspend fun close(key: PluginRuntimeKeyV1) {
         val holder = mutex.withLock { holders.remove(key) }
@@ -253,9 +419,12 @@ public class PluginRuntimePool(
         return try {
             runtime.invoke(method, request, context, timeout, validate)
         } catch (error: PluginRuntimeFatalException) {
-            withContext(NonCancellable) { recordFailure(plugin.installed.pluginId, error.countsTowardPause) }
+            // Optional metadata negotiation must never pause the account's working runtime.
+            if (method != "capabilities.accountCapabilities.negotiate") {
+                withContext(NonCancellable) { recordFailure(plugin.installed.pluginId, error.countsTowardPause) }
+            }
             val cause = error.cause ?: error
-            if (cause is kotlinx.coroutines.CancellationException && !error.countsTowardPause) throw cause
+            if (cause is CancellationException && !error.countsTowardPause) throw cause
             throw PluginRuntimeUnavailableException(plugin.installed.pluginId, cause)
         } finally {
             withContext(NonCancellable) { runtime.close() }
@@ -263,7 +432,16 @@ public class PluginRuntimePool(
     }
 
     private fun createRuntime(plugin: RunningPluginV1): IsolatedPluginRuntime =
-        IsolatedPluginRuntime(plugin, loader, gateway.value, dispatcher)
+        IsolatedPluginRuntime(
+            plugin,
+            loader,
+            gateway.value,
+            dispatcher,
+            storageAccess =
+                storage?.access(plugin.installed.pluginId) {
+                    plugin.session.ensureActive()
+                },
+        )
 
     private suspend fun handleFatal(
         pluginId: String,
@@ -303,8 +481,55 @@ public class PluginRuntimePool(
         }
     }
 
+    private fun selectWorkerSlotKeyLocked(
+        baseKey: PluginRuntimeKeyV1,
+        lane: String,
+        maxWorkers: Int,
+    ): PluginRuntimeKeyV1 {
+        var bestSlot = 0
+        var bestCalls = Int.MAX_VALUE
+        for (slot in 0 until maxWorkers) {
+            val slotKey = baseKey.withWorker(lane, slot)
+            val calls = holders[slotKey]?.activeCalls ?: 0
+            if (calls < bestCalls) {
+                bestCalls = calls
+                bestSlot = slot
+                if (calls == 0) break
+            }
+        }
+        return baseKey.withWorker(lane, bestSlot)
+    }
+
+    private fun evictStaleAccountEpochsLocked(key: PluginRuntimeKeyV1): List<Holder> {
+        if (key.scope != PluginInvocationScopeV1.Account) return emptyList()
+        val baseIdentity = key.baseAccountIdentity()
+        val staleKeys =
+            holders.keys.filter { existing ->
+                existing.pluginId == key.pluginId &&
+                    existing.scope == PluginInvocationScopeV1.Account &&
+                    existing.baseAccountIdentity() == baseIdentity &&
+                    existing.accountEpoch != key.accountEpoch
+            }
+        if (staleKeys.isEmpty()) return emptyList()
+        val idleToClose = mutableListOf<Holder>()
+        for (staleKey in staleKeys) {
+            val staleHolder = holders.remove(staleKey) ?: continue
+            if (staleHolder.activeCalls == 0) {
+                idleToClose += staleHolder
+            } else {
+                staleHolder.retired = true
+            }
+        }
+        return idleToClose
+    }
+
     private suspend fun release(holder: Holder) {
-        mutex.withLock { holder.activeCalls-- }
+        val closeNow =
+            mutex.withLock {
+                holder.activeCalls--
+                holder.retired && holder.activeCalls == 0
+            }
+        if (closeNow) holder.runtime.close()
     }
 
     private fun validateInvocation(
@@ -319,15 +544,35 @@ public class PluginRuntimePool(
             "Invocation context does not match Runtime key"
         }
         require(context.metadata.scope == key.scope) { "Invocation scope does not match Runtime key" }
+        require(
+            (key.workerLane == null && key.workerSlot == 0) ||
+                (
+                    key.workerLane != null &&
+                        key.workerLane.isNotBlank() &&
+                        key.workerLane.length <= MAX_WORKER_LANE_LENGTH &&
+                        key.workerLane.none(Char::isISOControl) &&
+                        key.workerSlot >= 0
+                ),
+        ) {
+            "Invalid worker lane key"
+        }
         when (key.scope) {
+            PluginInvocationScopeV1.Extension -> {
+                require(key.identity == context.metadata.accountId && context.accountHttp != null) { "Extension Runtime key mismatch" }
+            }
+
             PluginInvocationScopeV1.Account -> {
                 require(
-                    key.identity == accountIdentity(context.metadata.origin, requireNotNull(context.metadata.accountId)),
+                    key.identity == accountIdentity(context.metadata.origin, requireNotNull(context.metadata.accountId), key.accountEpoch),
                 ) { "Account Runtime key mismatch" }
             }
 
             PluginInvocationScopeV1.Guest -> {
                 require(key.identity == context.metadata.origin) { "Guest Runtime key mismatch" }
+            }
+
+            PluginInvocationScopeV1.Plugin -> {
+                require(key.identity == context.metadata.pluginId) { "Plugin Runtime key mismatch" }
             }
 
             PluginInvocationScopeV1.Detector,
@@ -341,13 +586,16 @@ public class PluginRuntimePool(
     private class Holder(
         val runtime: IsolatedPluginRuntime,
         var activeCalls: Int = 0,
+        var retired: Boolean = false,
     )
 }
 
+@HiddenFromObjC
 public class PluginRuntimePausedException(
     pluginId: String,
 ) : IllegalStateException("Plugin is paused for this process: $pluginId")
 
+@HiddenFromObjC
 public class PluginRuntimeUnavailableException(
     pluginId: String,
     cause: Throwable,
@@ -362,12 +610,17 @@ private fun monotonicMillis(): () -> Long {
 
 private const val FAILURE_LIMIT = 3
 private const val FAILURE_WINDOW_MILLIS = 60_000L
+private const val DEFAULT_WORKER_LANE = "manga.pageImage"
+private const val DEFAULT_MAX_WORKERS = 3
+private const val MAX_WORKER_LANE_LENGTH = 128
+private const val MAX_WORKERS_LIMIT = 64
 private val HASH = Regex("[0-9a-f]{64}")
 
 private fun accountIdentity(
     origin: String,
     accountId: String,
+    epoch: String? = null,
 ): String {
     require(accountId.isNotBlank() && accountId.length <= 512) { "Invalid account ID" }
-    return "${PluginUrlPolicy.requireOrigin(origin)}\u0000$accountId"
+    return "${PluginUrlPolicy.requireOrigin(origin)}\u0000$accountId" + (epoch?.let { "\u0000$it" } ?: "")
 }

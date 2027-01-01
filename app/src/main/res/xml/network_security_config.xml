@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Keep platform default HTTPS-only for all remote hosts. -->
+    <base-config cleartextTrafficPermitted="false" />
+
+    <!-- Permit cleartext HTTP for local loopback and mDNS (.local) endpoints,
+         such as on-device or local OpenAI-compatible gateways. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">::1</domain>
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
+</network-security-config>

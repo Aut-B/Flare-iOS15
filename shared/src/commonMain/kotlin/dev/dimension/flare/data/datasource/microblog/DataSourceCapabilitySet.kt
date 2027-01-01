@@ -1,12 +1,17 @@
 package dev.dimension.flare.data.datasource.microblog
 
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.MangaDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.TimelinePageDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelineTabConfigurationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
@@ -36,7 +41,11 @@ public data class DataSourceCapabilitySet(
     public val directMessage: DirectMessageDataSource? = null,
     public val article: ArticleDataSource? = null,
     public val gallery: GalleryDataSource? = null,
+    public val manga: MangaDataSource? = null,
     public val tabCatalog: TabCatalogCapability? = null,
+    public val timelinePage: TimelinePageDataSource? = null,
+    public val accountHttp: AccountHttpCapability? = null,
+    public val accountSettings: AccountSettingsCapability? = null,
 )
 
 @HiddenFromObjC
@@ -78,9 +87,33 @@ public class TimelineCapability(
 }
 
 @HiddenFromObjC
+public enum class SearchOperation {
+    Posts,
+    Profiles,
+    DiscoverPosts,
+    DiscoverProfiles,
+    DiscoverHashtags,
+}
+
+@HiddenFromObjC
 public class SearchCapability(
     private val delegate: MicroblogDataSource,
 ) {
+    public fun supports(operation: SearchOperation): Boolean = operation in delegate.searchOperations
+
+    public val canSearch: Boolean
+        get() =
+            supports(SearchOperation.Posts) ||
+                supports(SearchOperation.Profiles) ||
+                delegate.searchTabs("").isNotEmpty()
+
+    public fun searchTabs(query: String): ImmutableList<SearchTab> = delegate.searchTabs(query)
+
+    public val supportsRemoteSuggestions: Boolean
+        get() = delegate.supportsRemoteSearchSuggestions
+
+    public suspend fun searchSuggestions(query: String): SearchSuggestions? = delegate.searchSuggestions(query)
+
     public fun searchStatus(query: String): RemoteLoader<UiTimelineV2> = delegate.searchStatus(query)
 
     public fun searchUser(query: String): RemoteLoader<UiProfile> = delegate.searchUser(query)
@@ -105,6 +138,9 @@ public class ProfileCapability(
     public fun following(userKey: MicroBlogKey): RemoteLoader<UiProfile> = delegate.following(userKey)
 
     public fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = delegate.fans(userKey)
+
+    public val dynamicProfileTabs: DynamicProfileTabsDataSource?
+        get() = delegate as? DynamicProfileTabsDataSource
 
     public suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> = delegate.profileTabs(userKey)
 }
@@ -136,7 +172,7 @@ private fun MicroblogDataSource.legacyCapabilitySet(): DataSourceCapabilitySet {
     val pinnableTabs = this as? PinnableTimelineTabDataSource
     return DataSourceCapabilitySet(
         timeline = TimelineCapability(this),
-        search = SearchCapability(this),
+        search = if (searchOperations.isNotEmpty() || searchTabs("").isNotEmpty()) SearchCapability(this) else null,
         profile = (this as? UserDataSource)?.let { ProfileCapability(this, it) },
         post = (this as? PostDataSource)?.let { PostCapability(this, it) },
         relation = this as? RelationDataSource,
@@ -151,11 +187,15 @@ private fun MicroblogDataSource.legacyCapabilitySet(): DataSourceCapabilitySet {
         directMessage = this as? DirectMessageDataSource,
         article = this as? ArticleDataSource,
         gallery = this as? GalleryDataSource,
+        manga = this as? MangaDataSource,
         tabCatalog =
             if (tabConfiguration != null || pinnableTabs != null) {
                 TabCatalogCapability(tabConfiguration, pinnableTabs)
             } else {
                 null
             },
+        timelinePage = this as? TimelinePageDataSource,
+        accountHttp = this as? AccountHttpCapability,
+        accountSettings = (this as? AccountSettingsDataSource)?.accountSettingsCapability,
     )
 }

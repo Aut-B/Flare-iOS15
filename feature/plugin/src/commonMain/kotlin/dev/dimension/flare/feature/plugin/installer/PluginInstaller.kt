@@ -4,6 +4,8 @@ import dev.dimension.flare.data.model.PluginPermission
 import dev.dimension.flare.data.model.PluginPermissionType
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.github.COMMIT_SHA
+import dev.dimension.flare.feature.plugin.github.gitBlobHash
+import dev.dimension.flare.feature.plugin.github.normalizePluginRepositoryPath
 import dev.dimension.flare.feature.plugin.github.stableGitHubVersion
 import dev.dimension.flare.feature.plugin.lifecycle.InstalledPluginV1
 import dev.dimension.flare.feature.plugin.lifecycle.PluginCleanupResultV1
@@ -28,6 +30,7 @@ import okio.Source
 import okio.buffer
 import okio.use
 import kotlin.native.HiddenFromObjC
+import kotlin.random.Random
 
 @HiddenFromObjC
 public class PluginInstaller(
@@ -39,6 +42,25 @@ public class PluginInstaller(
     private val preparationMutex = Mutex()
     private var preparing = false
     private var activePreview: PreparedPluginInstallV1? = null
+    private val activeDownloads = mutableSetOf<Path>()
+
+    internal suspend fun withRepositoryDownload(block: suspend (Path) -> Unit) {
+        val path = stateStore.paths.staging / "${Random.nextBytes(16).toByteString().hex()}.github"
+        mutex.withLock {
+            ensureDirectories()
+            activeDownloads += path
+        }
+        try {
+            block(path)
+        } finally {
+            withContext(NonCancellable) {
+                mutex.withLock {
+                    activeDownloads -= path
+                    fileSystem.delete(path, mustExist = false)
+                }
+            }
+        }
+    }
 
     /** Authored plugins already have an immutable, reviewed candidate; do not consume a file-import preview. */
     internal suspend fun persistAuthored(
@@ -59,6 +81,10 @@ public class PluginInstaller(
                     manifest = validated.manifest,
                     catalogs = validated.catalogs,
                     runtimeGeneration = generation,
+                    ownedPlatformId =
+                        stateStore.desired.value.plugins[validated.manifest.id]
+                            ?.ownedPlatformId
+                            ?: validated.manifest.platform?.id,
                 )
             stateStore.validateInstall(record)
             ensureDirectories()
@@ -78,27 +104,51 @@ public class PluginInstaller(
         path: Path,
         installSource: PluginInstallSourceV1 = PluginInstallSourceV1.Local,
         expectedPluginId: String? = null,
-    ): PreparedPluginInstallV1 = fileSystem.source(path).buffer().use { source -> inspect(source, installSource, expectedPluginId) }
+    ): PreparedPluginInstallV1 =
+        prepareInstall(installSource, expectedPluginId) { limit ->
+            fileSystem.source(path).buffer().use { source -> stage(source, limit) }
+        }
 
     public suspend fun inspect(
         source: Source,
         installSource: PluginInstallSourceV1 = PluginInstallSourceV1.Local,
         expectedPluginId: String? = null,
+    ): PreparedPluginInstallV1 = prepareInstall(installSource, expectedPluginId) { limit -> stage(source, limit) }
+
+    private suspend fun prepareInstall(
+        installSource: PluginInstallSourceV1,
+        expectedPluginId: String?,
+        stageInput: (Long) -> String,
     ): PreparedPluginInstallV1 =
         preparationMutex.withLock {
             mutex.withLock {
-                activePreview?.let { discardLocked(it) }
+                check(activePreview == null) { "Finish the pending plugin installation first" }
                 ensureDirectories()
                 fileSystem.delete(stateStore.paths.incoming, mustExist = false)
                 preparing = true
             }
             try {
-                val stagedHash = stage(source)
+                val limit =
+                    if (installSource is PluginInstallSourceV1.GitHub) {
+                        FppLimits.MAX_REPOSITORY_BYTES
+                    } else {
+                        FppLimits.MAX_PACKAGE_BYTES
+                    }
+                val stagedHash = stageInput(limit)
                 val hash =
                     if (installSource is PluginInstallSourceV1.GitHub) {
                         installSource.repository.requireValid()
                         require(COMMIT_SHA.matches(installSource.commitSha)) { "Invalid GitHub tag commit" }
-                        val files = FppArchiveReader(fileSystem).read(stateStore.paths.incoming, repositoryArchive = true).files
+                        require(
+                            normalizePluginRepositoryPath(installSource.path) == installSource.path,
+                        ) { "Invalid plugin repository path" }
+                        val files =
+                            FppArchiveReader(fileSystem)
+                                .read(
+                                    stateStore.paths.incoming,
+                                    repositoryArchive = true,
+                                    repositoryPath = installSource.path,
+                                ).files
                         fileSystem.write(stateStore.paths.incoming) { write(encodePluginArchive(files)) }
                         hash(stateStore.paths.incoming)
                     } else {
@@ -108,16 +158,22 @@ public class PluginInstaller(
                 require(expectedPluginId == null || validated.manifest.id == expectedPluginId) { "GitHub update changed the plugin ID" }
                 if (installSource is PluginInstallSourceV1.GitHub) {
                     require(
-                        stableGitHubVersion(installSource.tag) == validated.manifest.version,
-                    ) { "GitHub tag does not match manifest.version" }
+                        stableGitHubVersion(installSource.tag) != null,
+                    ) { "Invalid stable GitHub tag" }
                 }
                 val packageSize = requireNotNull(fileSystem.metadata(stateStore.paths.incoming).size)
                 val existing = stateStore.desired.value.plugins[validated.manifest.id]
-                require(existing == null || existing.manifest.platform.id == validated.manifest.platform.id) {
+                require(
+                    existing == null || existing.ownedPlatformId == null || validated.manifest.platform == null ||
+                        existing.ownedPlatformId == validated.manifest.platform.id,
+                ) {
                     "Plugin platform ID cannot change during an update"
                 }
                 if (expectedPluginId != null && installSource is PluginInstallSourceV1.GitHub) {
-                    require((existing?.source as? PluginInstallSourceV1.GitHub)?.repository?.id == installSource.repository.id) {
+                    val previous = existing?.source as? PluginInstallSourceV1.GitHub
+                    require(
+                        previous != null && previous.repository.id == installSource.repository.id && previous.path == installSource.path,
+                    ) {
                         "GitHub update changed the installation source"
                     }
                 }
@@ -149,12 +205,22 @@ public class PluginInstaller(
         preview: PreparedPluginInstallV1,
         confirmed: Boolean,
         activate: suspend (InstalledPluginV1) -> Unit,
+    ): InstalledPluginV1 = commit(preview, confirmed, null, activate)
+
+    internal suspend fun commit(
+        preview: PreparedPluginInstallV1,
+        confirmed: Boolean,
+        updatedAt: String?,
+        activate: suspend (InstalledPluginV1) -> Unit,
     ): InstalledPluginV1 =
         mutex.withLock {
             require(activePreview === preview) { "Install preview is no longer active" }
             require(!preview.requiresConfirmation || confirmed) { "Installation was not confirmed" }
             val existing = stateStore.desired.value.plugins[preview.pluginId]
-            require(existing == null || existing.manifest.platform.id == preview.platformId) {
+            require(
+                existing == null || existing.ownedPlatformId == null || preview.platformId.isEmpty() ||
+                    existing.ownedPlatformId == preview.platformId,
+            ) {
                 "Plugin platform ID cannot change during an update"
             }
             val packagePath = stateStore.paths.packagePath(preview.packageHash)
@@ -170,8 +236,13 @@ public class PluginInstaller(
                             .toLong(),
                     iconExtension = preview.validated.iconExtension,
                     source = preview.source,
+                    updatedAt =
+                        updatedAt ?: existing?.takeIf { it.packageHash == preview.packageHash && it.source == preview.source }?.updatedAt,
                     manifest = preview.validated.manifest,
                     catalogs = preview.validated.catalogs,
+                    ownedPlatformId =
+                        existing?.ownedPlatformId ?: preview.validated.manifest.platform
+                            ?.id,
                 )
             stateStore.validateInstall(record)
             persistPackage(packagePath, preview.packageSize)
@@ -183,7 +254,10 @@ public class PluginInstaller(
 
     public suspend fun discard(preview: PreparedPluginInstallV1) {
         mutex.withLock {
-            if (activePreview === preview) discardLocked(preview)
+            if (activePreview === preview) {
+                activePreview = null
+                fileSystem.delete(stateStore.paths.incoming, mustExist = false)
+            }
         }
     }
 
@@ -191,7 +265,10 @@ public class PluginInstaller(
         activePlugins: Collection<dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1>,
     ): PluginCleanupResultV1 =
         mutex.withLock {
-            stateStore.cleanup(setOfNotNull(stateStore.paths.incoming.takeIf { preparing || activePreview != null }), activePlugins)
+            stateStore.cleanup(
+                activeDownloads + setOfNotNull(stateStore.paths.incoming.takeIf { preparing || activePreview != null }),
+                activePlugins,
+            )
         }
 
     /** Explicit recovery for a corrupt index. It never runs during startup. */
@@ -234,7 +311,15 @@ public class PluginInstaller(
             PluginIndexRebuildResultV1(restored = recovered.size, skipped = skipped)
         }
 
-    private fun stage(source: Source): String {
+    internal fun packageFingerprint(plugin: InstalledPluginV1): Map<String, String> =
+        FppArchiveReader(fileSystem).read(stateStore.paths.packagePath(plugin.packageHash)).files.mapValues { (_, bytes) ->
+            gitBlobHash(bytes)
+        }
+
+    private fun stage(
+        source: Source,
+        limit: Long,
+    ): String {
         val hashingSink = HashingSink.sha256(fileSystem.sink(stateStore.paths.incoming))
         try {
             hashingSink.buffer().use { sink ->
@@ -244,7 +329,7 @@ public class PluginInstaller(
                     val read = source.read(buffer, COPY_BUFFER_BYTES)
                     if (read == -1L) break
                     total += read
-                    require(total <= FppLimits.MAX_PACKAGE_BYTES) { "Package exceeds the compressed size limit" }
+                    require(total <= limit) { "Package exceeds the compressed size limit" }
                     sink.write(buffer, read)
                 }
             }
@@ -322,15 +407,9 @@ public class PluginInstaller(
     private fun ensureDirectories() {
         fileSystem.createDirectories(stateStore.paths.staging)
     }
-
-    private fun discardLocked(preview: PreparedPluginInstallV1) {
-        if (activePreview === preview) {
-            activePreview = null
-            fileSystem.delete(stateStore.paths.incoming, mustExist = false)
-        }
-    }
 }
 
+@HiddenFromObjC
 public class PreparedPluginInstallV1 internal constructor(
     public val packageHash: String,
     public val packageSize: Long,
@@ -340,12 +419,40 @@ public class PreparedPluginInstallV1 internal constructor(
     internal val validated: ValidatedPluginPackage,
 ) {
     public val pluginId: String get() = validated.manifest.id
-    public val platformId: String get() = validated.manifest.platform.id
+    public val platformId: String get() =
+        validated.manifest.platform
+            ?.id
+            .orEmpty()
     public val nameFallback: String get() = validated.manifest.name.fallbackText
     public val version: String get() = validated.manifest.version
     public val capabilities: Map<String, Set<String>> =
-        validated.manifest.platform.capabilities
-            .mapValues { (_, capability) -> capability.operations.keys }
+        validated.manifest.platform
+            ?.capabilities
+            .orEmpty()
+            .mapValues { (_, capability) -> capability.operations.keys } +
+            (
+                if (validated.manifest.translation !=
+                    null
+                ) {
+                    mapOf("flare.translation/v1" to setOf("translateDocumentJson", "translateBatchDocumentJson"))
+                } else {
+                    emptyMap()
+                }
+            ) +
+            (if (validated.manifest.settings != null) mapOf("flare.settings/v1" to setOf("open")) else emptyMap()) +
+            (
+                validated.manifest.platformExtension?.let {
+                    mapOf("flare.platform-extension/v1" to it.actions.mapTo(mutableSetOf()) { action -> action.id })
+                }
+                    ?: emptyMap()
+            ) +
+            (
+                if (validated.manifest.timelineProcessor != null) {
+                    mapOf("flare.timeline-processor/v1" to setOf("processBatch"))
+                } else {
+                    emptyMap()
+                }
+            )
     public val permissions: Set<PluginPermission> = validated.manifest.sensitivePermissions()
 }
 
@@ -355,6 +462,7 @@ public data class PluginInstallWarningV1(
     val permission: PluginPermission? = null,
 )
 
+@HiddenFromObjC
 public data class PluginIndexRebuildResultV1(
     val restored: Int,
     val skipped: Int,
@@ -379,11 +487,25 @@ private fun buildWarnings(
 ): List<PluginInstallWarningV1> =
     buildList {
         if (source == PluginInstallSourceV1.Local) add(PluginInstallWarningV1(PluginInstallWarningTypeV1.UnverifiedLocal))
+        if (manifest.apiVersion >= 2 && (existing == null || existing.manifest.apiVersion < 2)) {
+            add(
+                PluginInstallWarningV1(
+                    PluginInstallWarningTypeV1.Compatibility,
+                    "API v2 can read application response headers, including Set-Cookie, from its approved HTTP origins.",
+                ),
+            )
+        }
         if (existing != null) {
             val sourceChanged =
                 when (val previous = existing.source) {
-                    PluginInstallSourceV1.Local -> source != PluginInstallSourceV1.Local
-                    is PluginInstallSourceV1.GitHub -> (source as? PluginInstallSourceV1.GitHub)?.repository?.id != previous.repository.id
+                    PluginInstallSourceV1.Local -> {
+                        source != PluginInstallSourceV1.Local
+                    }
+
+                    is PluginInstallSourceV1.GitHub -> {
+                        source !is PluginInstallSourceV1.GitHub || source.repository.id != previous.repository.id ||
+                            source.path != previous.path
+                    }
                 }
             if (sourceChanged) add(PluginInstallWarningV1(PluginInstallWarningTypeV1.SourceChanged))
             val previousGitHub = existing.source as? PluginInstallSourceV1.GitHub
@@ -414,7 +536,13 @@ private fun buildWarnings(
 
 internal fun PluginManifestV1.sensitivePermissions(): Set<PluginPermission> =
     buildSet {
-        add(PluginPermission(PluginPermissionType.NetworkOrigin, PluginAbiV1.ACCOUNT_ORIGIN))
+        platform?.capabilities?.get(PluginAbiV1.Capabilities.ACCOUNT_HTTP)?.authOrigins?.forEach {
+            add(PluginPermission(PluginPermissionType.AccountHttpOrigin, it, platformId = requireNotNull(platform).id))
+        }
+        platformExtension?.targets?.forEach { target ->
+            target.authOrigins.forEach { add(PluginPermission(PluginPermissionType.AccountHttpOrigin, it, platformId = target.platformId)) }
+        }
+        if (platform != null) add(PluginPermission(PluginPermissionType.NetworkOrigin, PluginAbiV1.ACCOUNT_ORIGIN))
         permissions.authOrigins.forEach { origin ->
             add(PluginPermission(PluginPermissionType.NetworkOrigin, origin))
         }
@@ -424,7 +552,10 @@ internal fun PluginManifestV1.sensitivePermissions(): Set<PluginPermission> =
         if (permissions.mediaNetwork) {
             add(PluginPermission(PluginPermissionType.MediaNetwork, "*"))
         }
-        platform.loginMethods.forEach { method ->
+        if (timelineProcessor != null) {
+            add(PluginPermission(PluginPermissionType.TimelinePostAccess, "*"))
+        }
+        platform?.loginMethods.orEmpty().forEach { method ->
             method.cookie?.probes?.forEach { probe ->
                 probe.cookies.forEach { cookie ->
                     add(
@@ -435,6 +566,17 @@ internal fun PluginManifestV1.sensitivePermissions(): Set<PluginPermission> =
                         ),
                     )
                 }
+            }
+        }
+        platform?.capabilities?.get(PluginAbiV1.Capabilities.SESSION_CHALLENGE)?.challengeProbes.orEmpty().forEach { probe ->
+            probe.cookies.forEach { cookie ->
+                add(
+                    PluginPermission(
+                        type = PluginPermissionType.Cookie,
+                        origin = probe.url,
+                        cookieName = cookie.name,
+                    ),
+                )
             }
         }
     }

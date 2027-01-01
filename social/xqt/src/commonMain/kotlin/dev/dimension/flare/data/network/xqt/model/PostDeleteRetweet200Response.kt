@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class PostDeleteRetweet200Response(
+internal class PostDeleteRetweet200Response(
     @SerialName(value = "data")
     val `data`: DeleteRetweetResponseData,
     @SerialName(value = "errors")

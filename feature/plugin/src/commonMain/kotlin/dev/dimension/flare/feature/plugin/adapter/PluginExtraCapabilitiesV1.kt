@@ -12,6 +12,9 @@ import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSourc
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.MangaDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.MangaPageImageResolveReason
+import dev.dimension.flare.data.datasource.microblog.datasource.MangaPagesChunk
 import dev.dimension.flare.data.datasource.microblog.datasource.NotificationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
@@ -33,6 +36,7 @@ import dev.dimension.flare.data.datasource.microblog.loader.RelationLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
 import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
+import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.datasource.microblog.paging.toPagingSource
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineSpec
@@ -40,6 +44,7 @@ import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
 import dev.dimension.flare.feature.plugin.manifest.NotificationFilterKindV1
 import dev.dimension.flare.feature.plugin.manifest.RelationActionKindV1
+import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.manifest.toUiText
 import dev.dimension.flare.feature.plugin.wire.ArticleV1
 import dev.dimension.flare.feature.plugin.wire.BooleanResultV1
@@ -56,6 +61,13 @@ import dev.dimension.flare.feature.plugin.wire.EntityRequestV1
 import dev.dimension.flare.feature.plugin.wire.GalleryV1
 import dev.dimension.flare.feature.plugin.wire.ListMemberRequestV1
 import dev.dimension.flare.feature.plugin.wire.ListMutationRequestV1
+import dev.dimension.flare.feature.plugin.wire.MangaChapterGroupV1
+import dev.dimension.flare.feature.plugin.wire.MangaPageImageReasonV1
+import dev.dimension.flare.feature.plugin.wire.MangaPageImageRequestV1
+import dev.dimension.flare.feature.plugin.wire.MangaPagesRequestV1
+import dev.dimension.flare.feature.plugin.wire.MangaPagesV1
+import dev.dimension.flare.feature.plugin.wire.MangaV1
+import dev.dimension.flare.feature.plugin.wire.MediaV1
 import dev.dimension.flare.feature.plugin.wire.MutationRequestV1
 import dev.dimension.flare.feature.plugin.wire.MutationResultV1
 import dev.dimension.flare.feature.plugin.wire.NotificationPageRequestV1
@@ -73,6 +85,7 @@ import dev.dimension.flare.feature.plugin.wire.UgoiraMetadataV1
 import dev.dimension.flare.feature.plugin.wire.requireDeleteResult
 import dev.dimension.flare.feature.plugin.wire.requireRelationMutationResult
 import dev.dimension.flare.feature.plugin.wire.requireValid
+import dev.dimension.flare.feature.plugin.wire.requireValidMangaPageMedia
 import dev.dimension.flare.media.UgoiraFrame
 import dev.dimension.flare.media.UgoiraMetadata
 import dev.dimension.flare.model.AccountType
@@ -81,11 +94,15 @@ import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiList
+import dev.dimension.flare.ui.model.UiMangaDetail
+import dev.dimension.flare.ui.model.UiMangaPage
+import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiRelation
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asType
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -112,9 +129,14 @@ internal class PluginExtraCapabilitiesV1(
     private val dynamicTimelineSpec: TimelineSpec<PluginTimelineDataV1>?,
 ) {
     private val galleryChanges = MutableSharedFlow<MicroBlogKey>()
+    private val mangaChanges = MutableSharedFlow<MicroBlogKey>()
 
     suspend fun refreshGallery(key: MicroBlogKey) {
         galleryChanges.emit(key)
+    }
+
+    suspend fun refreshManga(key: MicroBlogKey) {
+        mangaChanges.emit(key)
     }
 
     val relation: RelationDataSource? by lazy {
@@ -162,12 +184,19 @@ internal class PluginExtraCapabilitiesV1(
         GalleryAdapter()
     }
 
-    val pinnableTabs: PinnableTimelineTabDataSource? by lazy {
+    val manga: MangaDataSource? by lazy {
+        if (plugin.installed.manifest.apiVersion < 2 || !capabilities.canExpose(PluginAbiV1.Capabilities.MANGA)) return@lazy null
+        MangaAdapter()
+    }
+
+    internal val dynamicTabCatalog: DynamicTabCatalog? by lazy {
         val account = accountKey ?: return@lazy null
         val spec = dynamicTimelineSpec ?: return@lazy null
         if (!capabilities.hasOperation(PluginAbiV1.Capabilities.TAB_CATALOG, "page")) return@lazy null
         DynamicTabCatalog(account, spec)
     }
+
+    val pinnableTabs: PinnableTimelineTabDataSource? get() = dynamicTabCatalog
 
     internal suspend fun applyRelation(value: RelationV1) {
         val adapter = relation as? RelationAdapter ?: return
@@ -181,7 +210,7 @@ internal class PluginExtraCapabilitiesV1(
         private val loader =
             object : RelationLoader {
                 override val supportedTypes: Set<RelationActionType> =
-                    plugin.installed.manifest.platform.capabilities
+                    plugin.installed.manifest.socialPlatform.capabilities
                         .getValue(PluginAbiV1.Capabilities.RELATION)
                         .relationActions
                         .mapTo(linkedSetOf(), RelationActionKindV1::toHost)
@@ -245,7 +274,7 @@ internal class PluginExtraCapabilitiesV1(
         NotificationDataSource,
         MicroblogDataSource by base {
         override val supportedNotificationFilter: List<NotificationFilter> =
-            plugin.installed.manifest.platform.capabilities
+            plugin.installed.manifest.socialPlatform.capabilities
                 .getValue(PluginAbiV1.Capabilities.NOTIFICATION)
                 .notificationFilters
                 .map(NotificationFilterKindV1::toHost)
@@ -291,7 +320,7 @@ internal class PluginExtraCapabilitiesV1(
     internal inner class ListAdapter(
         private val account: MicroBlogKey,
     ) : ListDataSource {
-        private val cached = MutableStateFlow<Map<String, SocialListV1>>(emptyMap())
+        private val cached = MutableStateFlow<Map<String, ListAccess>>(emptyMap())
         private val listLoader =
             object : ListLoader<UiList.List> {
                 override suspend fun load(
@@ -305,7 +334,7 @@ internal class PluginExtraCapabilitiesV1(
                         serializer = SocialListV1.serializer(),
                         validate = SocialListV1::requireValid,
                         map = mapper::socialList,
-                        onItem = { value -> cached.update { it + (value.id to value) } },
+                        onItem = ::rememberList,
                     )
 
                 override suspend fun info(listId: String): UiList.List = this@ListAdapter.info(listId)
@@ -324,7 +353,9 @@ internal class PluginExtraCapabilitiesV1(
                 override val supportedMetaData = persistentListOf(ListMetaDataType.TITLE)
             }
 
-        internal suspend fun info(listId: String): UiList.List =
+        internal suspend fun info(listId: String): UiList.List = mapper.socialList(loadInfo(listId))
+
+        private suspend fun loadInfo(listId: String): SocialListV1 =
             invoker
                 .invoke(
                     capabilityId = PluginAbiV1.Capabilities.LIST,
@@ -332,9 +363,21 @@ internal class PluginExtraCapabilitiesV1(
                     request = EntityRequestV1(EntityKeyV1(listId, account.host), cached.value[listId]?.entityToken),
                     requestSerializer = EntityRequestV1.serializer(),
                     responseSerializer = SocialListV1.serializer(),
-                    validate = SocialListV1::requireValid,
-                ).also { value -> cached.update { it + (value.id to value) } }
-                .let(mapper::socialList)
+                    validate = { value ->
+                        value.requireValid()
+                        require(value.id == listId) { "Plugin list detail identity mismatch" }
+                    },
+                ).also(::rememberList)
+
+        private fun rememberList(value: SocialListV1) {
+            cached.update { it + (value.id to value.toListAccess()) }
+        }
+
+        private suspend fun writableListToken(listId: String): String? {
+            val access = cached.value[listId] ?: loadInfo(listId).toListAccess()
+            require(!access.readOnly) { "Plugin list is read-only" }
+            return access.entityToken
+        }
 
         private suspend fun create(metaData: ListMetaData): UiList.List =
             invoker
@@ -345,7 +388,7 @@ internal class PluginExtraCapabilitiesV1(
                     requestSerializer = ListMutationRequestV1.serializer(),
                     responseSerializer = SocialListV1.serializer(),
                     validate = SocialListV1::requireValid,
-                ).also { value -> cached.update { it + (value.id to value) } }
+                ).also(::rememberList)
                 .let(mapper::socialList)
 
         internal suspend fun update(
@@ -356,18 +399,21 @@ internal class PluginExtraCapabilitiesV1(
                 .invoke(
                     capabilityId = PluginAbiV1.Capabilities.LIST,
                     operation = "update",
-                    request = ListMutationRequestV1(id = listId, title = metaData.title, entityToken = cached.value[listId]?.entityToken),
+                    request = ListMutationRequestV1(id = listId, title = metaData.title, entityToken = writableListToken(listId)),
                     requestSerializer = ListMutationRequestV1.serializer(),
                     responseSerializer = SocialListV1.serializer(),
-                    validate = SocialListV1::requireValid,
-                ).also { value -> cached.update { it + (value.id to value) } }
+                    validate = { value ->
+                        value.requireValid()
+                        require(value.id == listId) { "Plugin list update identity mismatch" }
+                    },
+                ).also(::rememberList)
                 .let(mapper::socialList)
 
         private suspend fun delete(listId: String) {
             invoker.invoke(
                 capabilityId = PluginAbiV1.Capabilities.LIST,
                 operation = "delete",
-                request = ListMutationRequestV1(id = listId, entityToken = cached.value[listId]?.entityToken),
+                request = ListMutationRequestV1(id = listId, entityToken = writableListToken(listId)),
                 requestSerializer = ListMutationRequestV1.serializer(),
                 responseSerializer = MutationResultV1.serializer(),
                 validate = MutationResultV1::requireDeleteResult,
@@ -375,7 +421,7 @@ internal class PluginExtraCapabilitiesV1(
             cached.update { it - listId }
         }
 
-        private val memberLoader =
+        internal val memberLoader: ListMemberLoader =
             object : ListMemberLoader {
                 override suspend fun loadMembers(
                     pageSize: Int,
@@ -398,7 +444,7 @@ internal class PluginExtraCapabilitiesV1(
                         .invoke(
                             capabilityId = PluginAbiV1.Capabilities.LIST,
                             operation = "addMember",
-                            request = ListMemberRequestV1(listId, userKey.toWire(), cached.value[listId]?.entityToken),
+                            request = ListMemberRequestV1(listId, userKey.toWire(), writableListToken(listId)),
                             requestSerializer = ListMemberRequestV1.serializer(),
                             responseSerializer = ProfileV1.serializer(),
                             validate = ProfileV1::requireValid,
@@ -411,7 +457,7 @@ internal class PluginExtraCapabilitiesV1(
                     invoker.invoke(
                         capabilityId = PluginAbiV1.Capabilities.LIST,
                         operation = "removeMember",
-                        request = ListMemberRequestV1(listId, userKey.toWire(), cached.value[listId]?.entityToken),
+                        request = ListMemberRequestV1(listId, userKey.toWire(), writableListToken(listId)),
                         requestSerializer = ListMemberRequestV1.serializer(),
                         responseSerializer = MutationResultV1.serializer(),
                         validate = MutationResultV1::requireDeleteResult,
@@ -429,8 +475,15 @@ internal class PluginExtraCapabilitiesV1(
                         page = request.toWire(pageSize),
                         serializer = SocialListV1.serializer(),
                         validate = SocialListV1::requireValid,
-                        map = { mapper.socialList(it) },
+                        map = { value -> mapper.socialList(value.copy(readOnly = value.readOnly ?: cached.value[value.id]?.readOnly)) },
                         entity = userKey,
+                        onItem = { value ->
+                            cached.update { current ->
+                                val token = value.entityToken ?: current[value.id]?.entityToken
+                                val readOnly = value.readOnly ?: current[value.id]?.readOnly ?: false
+                                current + (value.id to ListAccess(token, readOnly))
+                            }
+                        },
                     )
             }
 
@@ -439,8 +492,9 @@ internal class PluginExtraCapabilitiesV1(
                 PluginAbiV1.Capabilities.LIST,
                 "timeline",
                 MicroBlogKey(listId, account.host),
-                cached.value[listId]?.entityToken,
-            )
+            ) {
+                cached.value[listId]?.entityToken
+            }
 
         override val listHandler: ListHandler<UiList.List> = ListHandler("plugin_lists_$account", account, listLoader)
         override val listMemberHandler: ListMemberHandler = ListMemberHandler("plugin_lists_$account", account, memberLoader)
@@ -451,12 +505,12 @@ internal class PluginExtraCapabilitiesV1(
         scope: CoroutineScope,
     ) : DirectMessageDataSource,
         MicroblogDataSource by base {
-        private val rooms = MutableStateFlow<Map<MicroBlogKey, DirectMessageRoomV1>>(emptyMap())
-        private val messages = MutableStateFlow<Map<MicroBlogKey, DirectMessageV1>>(emptyMap())
+        private val roomTokens = MutableStateFlow<Map<MicroBlogKey, String?>>(emptyMap())
+        private val messageTokens = MutableStateFlow<Map<MicroBlogKey, String?>>(emptyMap())
         private val newerCursors = MutableStateFlow<Map<MicroBlogKey, String?>>(emptyMap())
         internal val loader =
             object : DirectMessageLoader {
-                override val platformId: String = plugin.installed.manifest.platform.id
+                override val platformId: String = plugin.installed.manifest.socialPlatform.id
 
                 override suspend fun loadRooms(
                     pageSize: Int,
@@ -469,7 +523,7 @@ internal class PluginExtraCapabilitiesV1(
                         serializer = DirectMessageRoomV1.serializer(),
                         validate = DirectMessageRoomV1::requireValid,
                         map = mapper::directMessageRoom,
-                        onItem = { value -> rooms.update { it + (value.key.toKey() to value) } },
+                        onItem = { value -> roomTokens.update { it + (value.key.toKey() to value.entityToken) } },
                     )
 
                 override suspend fun loadMessages(
@@ -493,14 +547,15 @@ internal class PluginExtraCapabilitiesV1(
                                     DirectMessagePageRequestV1(
                                         roomKey.toWire(),
                                         pageRequest,
-                                        rooms.value[roomKey]?.entityToken,
+                                        roomTokens.value[roomKey],
                                     ),
                                 requestSerializer = DirectMessagePageRequestV1.serializer(),
                                 responseSerializer = PageV1.serializer(DirectMessageV1.serializer()),
                                 validate = { value -> value.requireValid(DirectMessageV1::requireValid) },
                             )
                     val result = page.toPagingResult { mapper.directMessage(it).copy(remoteCursor = page.newerCursor) }
-                    page.items.forEach { value -> messages.update { it + (value.key.toKey() to value) } }
+                    val tokens = page.items.associate { it.key.toKey() to it.entityToken }
+                    messageTokens.update { it + tokens }
                     if (request !is PagingRequest.Append) {
                         newerCursors.update { it + (roomKey to page.newerCursor) }
                     }
@@ -567,11 +622,11 @@ internal class PluginExtraCapabilitiesV1(
                 .invoke(
                     capabilityId = PluginAbiV1.Capabilities.DIRECT_MESSAGE,
                     operation = "room",
-                    request = EntityRequestV1(roomKey.toWire(), rooms.value[roomKey]?.entityToken),
+                    request = EntityRequestV1(roomKey.toWire(), roomTokens.value[roomKey]),
                     requestSerializer = EntityRequestV1.serializer(),
                     responseSerializer = DirectMessageRoomV1.serializer(),
                     validate = DirectMessageRoomV1::requireValid,
-                ).also { value -> rooms.update { it + (value.key.toKey() to value) } }
+                ).also { value -> roomTokens.update { it + (value.key.toKey() to value.entityToken) } }
                 .let(mapper::directMessageRoom)
 
         private suspend fun sendMessage(
@@ -582,11 +637,11 @@ internal class PluginExtraCapabilitiesV1(
                 .invoke(
                     capabilityId = PluginAbiV1.Capabilities.DIRECT_MESSAGE,
                     operation = "send",
-                    request = DirectMessageSendRequestV1(roomKey.toWire(), message, rooms.value[roomKey]?.entityToken),
+                    request = DirectMessageSendRequestV1(roomKey.toWire(), message, roomTokens.value[roomKey]),
                     requestSerializer = DirectMessageSendRequestV1.serializer(),
                     responseSerializer = DirectMessageV1.serializer(),
                     validate = DirectMessageV1::requireValid,
-                ).also { value -> messages.update { it + (value.key.toKey() to value) } }
+                ).also { value -> messageTokens.update { it + (value.key.toKey() to value.entityToken) } }
                 .let { mapper.directMessage(it).copy(remoteCursor = newerCursors.value[roomKey]) }
 
         private suspend fun deleteMessage(
@@ -600,26 +655,26 @@ internal class PluginExtraCapabilitiesV1(
                     DirectMessageDeleteRequestV1(
                         roomKey.toWire(),
                         messageKey.toWire(),
-                        rooms.value[roomKey]?.entityToken,
-                        messages.value[messageKey]?.entityToken,
+                        roomTokens.value[roomKey],
+                        messageTokens.value[messageKey],
                     ),
                 requestSerializer = DirectMessageDeleteRequestV1.serializer(),
                 responseSerializer = MutationResultV1.serializer(),
                 validate = MutationResultV1::requireDeleteResult,
             )
-            messages.update { it - messageKey }
+            messageTokens.update { it - messageKey }
         }
 
         private suspend fun leaveRoom(roomKey: MicroBlogKey) {
             invoker.invoke(
                 capabilityId = PluginAbiV1.Capabilities.DIRECT_MESSAGE,
                 operation = "leave",
-                request = EntityRequestV1(roomKey.toWire(), rooms.value[roomKey]?.entityToken),
+                request = EntityRequestV1(roomKey.toWire(), roomTokens.value[roomKey]),
                 requestSerializer = EntityRequestV1.serializer(),
                 responseSerializer = MutationResultV1.serializer(),
                 validate = MutationResultV1::requireDeleteResult,
             )
-            rooms.update { it - roomKey }
+            roomTokens.update { it - roomKey }
             newerCursors.update { it - roomKey }
         }
 
@@ -636,7 +691,7 @@ internal class PluginExtraCapabilitiesV1(
                                 requestSerializer = EntityRequestV1.serializer(),
                                 responseSerializer = DirectMessageRoomV1.serializer(),
                                 validate = DirectMessageRoomV1::requireValid,
-                            ).also { value -> rooms.update { it + (value.key.toKey() to value) } }
+                            ).also { value -> roomTokens.update { it + (value.key.toKey() to value.entityToken) } }
                             .let(mapper::directMessageRoom)
                     emit(UiState.Success(room))
                 } catch (error: Throwable) {
@@ -716,11 +771,203 @@ internal class PluginExtraCapabilitiesV1(
             entityTimelineLoader(PluginAbiV1.Capabilities.GALLERY, "recommendations", statusKey)
     }
 
-    private inner class DynamicTabCatalog(
+    private inner class MangaAdapter : MangaDataSource {
+        private val mangaTokens = BoundedLruMap<MicroBlogKey, String>(MAX_MANGA_ENTITY_TOKENS)
+        private val chapterTokens = BoundedLruMap<MangaChapterKey, String>(MAX_MANGA_CHAPTER_TOKENS)
+
+        override val supportsComments: Boolean
+            get() = capabilities.hasOperation(PluginAbiV1.Capabilities.MANGA, "comments")
+
+        override val supportsRecommendations: Boolean
+            get() = capabilities.hasOperation(PluginAbiV1.Capabilities.MANGA, "recommendations")
+
+        override fun mangaDetail(mangaKey: MicroBlogKey): Cacheable<UiMangaDetail> {
+            val mediaNetwork = plugin.installed.manifest.permissions.mediaNetwork
+            val cache = MutableStateFlow<UiMangaDetail?>(null)
+            lateinit var detail: Cacheable<UiMangaDetail>
+            detail =
+                Cacheable(
+                    fetchSource = {
+                        cache.value =
+                            invoker
+                                .invoke(
+                                    capabilityId = PluginAbiV1.Capabilities.MANGA,
+                                    operation = "detail",
+                                    request = EntityRequestV1(mangaKey.toWire(), mangaTokens.get(mangaKey)).also { it.key.requireValid() },
+                                    requestSerializer = EntityRequestV1.serializer(),
+                                    responseSerializer = MangaV1.serializer(),
+                                    validate = { it.requireValid(mediaNetwork = mediaNetwork) },
+                                ).also { rememberTokens(mangaKey, it) }
+                                .let(mapper::manga)
+                    },
+                    cacheSource = {
+                        channelFlow {
+                            launch(start = CoroutineStart.UNDISPATCHED) {
+                                mangaChanges.collect { key ->
+                                    if (key == mangaKey || key == cache.value?.mangaKey) detail.refresh()
+                                }
+                            }
+                            cache.filterNotNull().collect { send(it) }
+                        }
+                    },
+                )
+            return detail
+        }
+
+        override suspend fun chapterPages(
+            mangaKey: MicroBlogKey,
+            chapterId: String,
+        ): ImmutableList<UiMangaPage> =
+            invokePages(
+                mangaKey = mangaKey,
+                chapterId = chapterId,
+                offset = null,
+                limit = null,
+                cursor = null,
+            ).second.let(mapper::mangaPages)
+
+        override suspend fun chapterPagesChunk(
+            mangaKey: MicroBlogKey,
+            chapterId: String,
+            offset: Int,
+            limit: Int?,
+            cursor: String?,
+        ): MangaPagesChunk {
+            val requestOffset = offset.takeUnless { cursor != null && it == 0 }
+            val (request, response) =
+                invokePages(
+                    mangaKey = mangaKey,
+                    chapterId = chapterId,
+                    offset = requestOffset,
+                    limit = limit,
+                    cursor = cursor,
+                )
+            return mapper.mangaPagesChunk(response, request)
+        }
+
+        private suspend fun invokePages(
+            mangaKey: MicroBlogKey,
+            chapterId: String,
+            offset: Int?,
+            limit: Int?,
+            cursor: String?,
+        ): Pair<MangaPagesRequestV1, MangaPagesV1> {
+            val mediaNetwork = plugin.installed.manifest.permissions.mediaNetwork
+            require(mediaNetwork) { "Plugin has no media network permission" }
+            val pageImageSupported = capabilities.hasOperation(PluginAbiV1.Capabilities.MANGA, "pageImage")
+            val request =
+                MangaPagesRequestV1(
+                    key = mangaKey.toWire(),
+                    chapterId = chapterId,
+                    entityToken = mangaTokens.get(mangaKey),
+                    chapterToken = chapterTokens.get(MangaChapterKey(mangaKey, chapterId)),
+                    offset = offset,
+                    limit = limit,
+                    cursor = cursor,
+                ).also(MangaPagesRequestV1::requireValid)
+            val response =
+                invoker.invoke(
+                    capabilityId = PluginAbiV1.Capabilities.MANGA,
+                    operation = "pages",
+                    request = request,
+                    requestSerializer = MangaPagesRequestV1.serializer(),
+                    responseSerializer = MangaPagesV1.serializer(),
+                    validate = { it.requireValid(mediaNetwork = mediaNetwork, pageImageSupported = pageImageSupported, request = request) },
+                )
+            return request to response
+        }
+
+        override suspend fun resolvePageMedia(
+            mangaKey: MicroBlogKey,
+            chapterId: String,
+            pageId: String,
+            pageToken: String,
+        ): UiMedia =
+            resolvePageMedia(
+                mangaKey = mangaKey,
+                chapterId = chapterId,
+                pageId = pageId,
+                pageToken = pageToken,
+                attempt = 0,
+                reason = MangaPageImageResolveReason.Initial,
+                failedUrl = null,
+            )
+
+        override suspend fun resolvePageMedia(
+            mangaKey: MicroBlogKey,
+            chapterId: String,
+            pageId: String,
+            pageToken: String,
+            attempt: Int,
+            reason: MangaPageImageResolveReason,
+            failedUrl: String?,
+        ): UiMedia {
+            capabilities.requireOperation(PluginAbiV1.Capabilities.MANGA, "pageImage")
+            val mediaNetwork = plugin.installed.manifest.permissions.mediaNetwork
+            require(mediaNetwork) { "Plugin has no media network permission" }
+            val request =
+                MangaPageImageRequestV1(
+                    key = mangaKey.toWire(),
+                    chapterId = chapterId,
+                    pageId = pageId,
+                    pageToken = pageToken,
+                    entityToken = mangaTokens.get(mangaKey),
+                    chapterToken = chapterTokens.get(MangaChapterKey(mangaKey, chapterId)),
+                    attempt = attempt,
+                    reason = reason.toWire(),
+                    failedUrl = failedUrl,
+                ).also(MangaPageImageRequestV1::requireValid)
+            return invoker
+                .invoke(
+                    capabilityId = PluginAbiV1.Capabilities.MANGA,
+                    operation = "pageImage",
+                    request = request,
+                    requestSerializer = MangaPageImageRequestV1.serializer(),
+                    responseSerializer = MediaV1.serializer(),
+                    workerLane = MANGA_PAGE_IMAGE_WORKER_LANE,
+                    maxWorkers = MANGA_PAGE_IMAGE_MAX_WORKERS,
+                    validate = { it.requireValidMangaPageMedia(mediaNetwork) },
+                ).let(mapper::mangaPageMedia)
+        }
+
+        override fun mangaComments(mangaKey: MicroBlogKey): RemoteLoader<UiTimelineV2> {
+            if (!supportsComments) return notSupported()
+            return entityTimelineLoader(PluginAbiV1.Capabilities.MANGA, "comments", mangaKey) {
+                mangaTokens.get(mangaKey)
+            }
+        }
+
+        override fun mangaRecommendations(mangaKey: MicroBlogKey): RemoteLoader<UiTimelineV2> {
+            if (!supportsRecommendations) return notSupported()
+            return entityTimelineLoader(PluginAbiV1.Capabilities.MANGA, "recommendations", mangaKey) {
+                mangaTokens.get(mangaKey)
+            }
+        }
+
+        private fun rememberTokens(
+            requestedKey: MicroBlogKey,
+            value: MangaV1,
+        ) {
+            val keys = linkedSetOf(requestedKey, value.key.toKey())
+            mangaTokens.putAllAndEvict(keys.associateWith { value.entityToken })
+            val allChapters = value.chapters ?: value.chapterGroups?.flatMap(MangaChapterGroupV1::chapters).orEmpty()
+            if (allChapters.isNotEmpty()) {
+                val updates = LinkedHashMap<MangaChapterKey, String?>(allChapters.size * keys.size)
+                for (key in keys) {
+                    for (chapter in allChapters) {
+                        updates[MangaChapterKey(key, chapter.id)] = chapter.entityToken
+                    }
+                }
+                chapterTokens.putAllAndEvict(updates)
+            }
+        }
+    }
+
+    internal inner class DynamicTabCatalog(
         account: MicroBlogKey,
         spec: TimelineSpec<PluginTimelineDataV1>,
     ) : PinnableTimelineTabDataSource {
-        private val loader =
+        internal val loader =
             object : RemoteLoader<TimelineCandidate<*>> {
                 override suspend fun load(
                     pageSize: Int,
@@ -745,7 +992,7 @@ internal class PluginExtraCapabilitiesV1(
                             section.timelines.items.map { timeline ->
                                 val data = PluginTimelineDataV1(account, timeline.id, timeline.parameters)
                                 val title = timeline.title.toUiText(plugin.installed.pluginId)
-                                val icon = timeline.icon.toUiIcon().asType()
+                                val icon = mapper.tabIcon(timeline.icon, timeline.iconUrl)
                                 when (timeline.display) {
                                     TimelineDisplayV1.List -> spec.candidate(data, title, icon)
                                     TimelineDisplayV1.Grid -> spec.galleryCandidate(data, title, icon)
@@ -764,7 +1011,7 @@ internal class PluginExtraCapabilitiesV1(
             listOf(
                 PinnableTimelineTabSection(
                     title =
-                        plugin.installed.manifest.platform.name
+                        plugin.installed.manifest.socialPlatform.name
                             .toUiText(plugin.installed.pluginId),
                     data =
                         Pager(
@@ -779,7 +1026,7 @@ internal class PluginExtraCapabilitiesV1(
         capability: String,
         operation: String,
         key: MicroBlogKey,
-        entityToken: String? = null,
+        entityToken: () -> String? = { null },
     ): RemoteLoader<UiTimelineV2> =
         invoker.timelineLoader(
             capability = capability,
@@ -790,13 +1037,14 @@ internal class PluginExtraCapabilitiesV1(
                 invoker.invoke(
                     capabilityId = capability,
                     operation = operation,
-                    request = EntityPageRequestV1(key.toWire(), request.toWire(pageSize), entityToken),
+                    request = EntityPageRequestV1(key.toWire(), request.toWire(pageSize), entityToken()),
                     requestSerializer = EntityPageRequestV1.serializer(),
                     responseSerializer = PageV1.serializer(TimelineItemV1.serializer()),
                     validate = { page -> page.requireValid { it.requireValid() } },
                 )
             },
             map = mapper::timelineItem,
+            collapseReplies = capability == PluginAbiV1.Capabilities.LIST,
         )
 
     private suspend fun entityProfilePage(
@@ -872,6 +1120,13 @@ private fun MicroBlogKey.toWire(): EntityKeyV1 = EntityKeyV1(id, host)
 
 private fun EntityKeyV1.toKey(): MicroBlogKey = MicroBlogKey(id, host)
 
+private data class ListAccess(
+    val entityToken: String?,
+    val readOnly: Boolean,
+)
+
+private fun SocialListV1.toListAccess(): ListAccess = ListAccess(entityToken, readOnly == true)
+
 private fun NotificationFilter.toWire(): String? =
     when (this) {
         NotificationFilter.All -> null
@@ -901,3 +1156,76 @@ private fun <Wire : Any, Ui : Any> PageV1<Wire>.toPagingResult(map: (Wire) -> Ui
         nextKey = olderCursor.takeUnless { endReached },
         previousKey = newerCursor,
     )
+
+private const val MAX_MANGA_ENTITY_TOKENS = 128
+private const val MAX_MANGA_CHAPTER_TOKENS = 8_192
+private const val MANGA_PAGE_IMAGE_WORKER_LANE = "manga.pageImage"
+private const val MANGA_PAGE_IMAGE_MAX_WORKERS = 3
+
+private data class MangaChapterKey(
+    val mangaKey: MicroBlogKey,
+    val chapterId: String,
+)
+
+private fun MangaPageImageResolveReason.toWire(): MangaPageImageReasonV1 =
+    when (this) {
+        MangaPageImageResolveReason.Initial -> MangaPageImageReasonV1.Initial
+        MangaPageImageResolveReason.ResolveRetry -> MangaPageImageReasonV1.ResolveRetry
+        MangaPageImageResolveReason.ImageLoadFailed -> MangaPageImageReasonV1.ImageLoadFailed
+    }
+
+internal class BoundedLruMap<K : Any, V : Any>(
+    private val maxEntries: Int,
+) {
+    private class Snapshot<K, V>(
+        val map: Map<K, V>,
+        val lastKey: K?,
+    )
+
+    private val state = MutableStateFlow(Snapshot<K, V>(emptyMap(), null))
+
+    fun get(key: K): V? {
+        val snapshot = state.value
+        val existing = snapshot.map[key] ?: return null
+        if (snapshot.lastKey == key) return existing
+        var resolved: V? = null
+        state.update { current ->
+            val value = current.map[key]
+            resolved = value
+            if (value == null || current.lastKey == key) {
+                current
+            } else {
+                val next =
+                    LinkedHashMap<K, V>(current.map.size).apply {
+                        for ((k, v) in current.map) {
+                            if (k != key) put(k, v)
+                        }
+                        put(key, value)
+                    }
+                Snapshot(next, key)
+            }
+        }
+        return resolved
+    }
+
+    fun putAllAndEvict(updates: Map<K, V?>) {
+        if (updates.isEmpty()) return
+        state.update { current ->
+            val next = LinkedHashMap<K, V>(minOf(current.map.size + updates.size, maxEntries + 1))
+            for ((k, v) in current.map) {
+                if (k !in updates) next[k] = v
+            }
+            for ((k, v) in updates) {
+                if (v != null) next[k] = v
+            }
+            while (next.size > maxEntries) {
+                val eldest = next.keys.first()
+                next.remove(eldest)
+            }
+            Snapshot(next, next.keys.lastOrNull())
+        }
+    }
+
+    val size: Int
+        get() = state.value.map.size
+}

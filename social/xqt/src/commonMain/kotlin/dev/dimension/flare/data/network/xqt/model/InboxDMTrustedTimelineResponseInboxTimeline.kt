@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
  * @param conversations
  */
 @Serializable
-internal data class InboxDMTrustedTimelineResponseInboxTimeline(
+internal class InboxDMTrustedTimelineResponseInboxTimeline(
     @SerialName(value = "status")
     val status: kotlin.String? = null,
     @SerialName(value = "min_entry_id")

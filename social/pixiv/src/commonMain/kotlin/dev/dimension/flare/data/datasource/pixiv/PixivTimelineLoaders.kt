@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.pixiv.PixivService
 import dev.dimension.flare.data.network.pixiv.PixivWorkType
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentListResponse
 import dev.dimension.flare.data.network.pixiv.model.PixivIllustListResponse
+import dev.dimension.flare.data.network.pixiv.model.PixivNovelListResponse
 import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -106,18 +107,49 @@ internal class PixivFollowingTimelineLoader(
         )
 }
 
+internal const val PIXIV_SEARCH_SORT_DATE_DESC = "date_desc"
+internal const val PIXIV_SEARCH_SORT_POPULAR = "popular"
+internal const val PIXIV_SEARCH_SORT_DATE_ASC = "date_asc"
+
 internal class PixivSearchTimelineLoader(
     service: PixivService,
     accountKey: MicroBlogKey,
     private val query: String,
+    private val sortOptionId: String = PIXIV_SEARCH_SORT_DATE_DESC,
+    private val credentialFlow: Flow<PixivCredential>,
 ) : PixivTimelineLoader(service, accountKey) {
-    override val pagingKey: String = "pixiv_search_${query}_$accountKey"
+    override val pagingKey: String = "pixiv_search_${sortOptionId}_${query}_$accountKey"
 
     override suspend fun loadFirstPage(pageSize: Int): PixivIllustListResponse =
-        service.searchIllusts(
-            word = query,
-            sort = PixivSearchSort.DateDesc,
-        )
+        when (sortOptionId) {
+            PIXIV_SEARCH_SORT_POPULAR -> {
+                val isPremium = credentialFlow.first().userIsPremium
+                if (isPremium) {
+                    service.searchIllusts(
+                        word = query,
+                        sort = PixivSearchSort.PopularDesc,
+                    )
+                } else {
+                    service.popularPreviewIllusts(
+                        word = query,
+                    )
+                }
+            }
+
+            PIXIV_SEARCH_SORT_DATE_ASC -> {
+                service.searchIllusts(
+                    word = query,
+                    sort = PixivSearchSort.DateAsc,
+                )
+            }
+
+            else -> {
+                service.searchIllusts(
+                    word = query,
+                    sort = PixivSearchSort.DateDesc,
+                )
+            }
+        }
 }
 
 internal class PixivUserTimelineLoader(
@@ -126,7 +158,7 @@ internal class PixivUserTimelineLoader(
     private val userKey: MicroBlogKey,
     private val type: PixivWorkType = PixivWorkType.Illust,
 ) : PixivTimelineLoader(service, accountKey) {
-    override val pagingKey: String = "pixiv_user_${type.value}_${userKey}_$accountKey"
+    override val pagingKey: String = pagingKey(userKey = userKey, accountKey = accountKey, type = type)
 
     override suspend fun loadFirstPage(pageSize: Int): PixivIllustListResponse {
         val userId = userKey.id.toLongOrNull() ?: return PixivIllustListResponse()
@@ -134,6 +166,86 @@ internal class PixivUserTimelineLoader(
             userId = userId,
             type = type,
         )
+    }
+
+    companion object {
+        fun pagingKey(
+            userKey: MicroBlogKey,
+            accountKey: MicroBlogKey,
+            type: PixivWorkType,
+        ): String = "pixiv_user_${type.value}_${userKey}_$accountKey"
+    }
+}
+
+internal class PixivUserNovelTimelineLoader(
+    private val service: PixivService,
+    private val accountKey: MicroBlogKey,
+    private val userKey: MicroBlogKey,
+) : CacheableRemoteLoader<UiTimelineV2> {
+    override val pagingKey: String = pagingKey(userKey = userKey, accountKey = accountKey)
+
+    override suspend fun load(
+        pageSize: Int,
+        request: PagingRequest,
+    ): PagingResult<UiTimelineV2> {
+        if (request is PagingRequest.Prepend) {
+            return PagingResult(endOfPaginationReached = true)
+        }
+
+        val response =
+            when (request) {
+                PagingRequest.Refresh -> loadFirstPage()
+                is PagingRequest.Append -> loadNextPage(request.nextKey)
+                is PagingRequest.Prepend -> error("Handled above")
+            }
+
+        return PagingResult(
+            data = response.novels.map { it.toUiTimeline(accountKey) },
+            nextKey = response.nextUrl,
+            endOfPaginationReached = response.nextUrl == null,
+        )
+    }
+
+    private suspend fun loadFirstPage(): PixivNovelListResponse {
+        val userId = userKey.id.toLongOrNull() ?: return PixivNovelListResponse()
+        return service.userNovels(userId = userId)
+    }
+
+    private suspend fun loadNextPage(nextUrl: String?): PixivNovelListResponse =
+        if (nextUrl == null) {
+            PixivNovelListResponse()
+        } else {
+            service.nextNovels(nextUrl)
+        }
+
+    companion object {
+        fun pagingKey(
+            userKey: MicroBlogKey,
+            accountKey: MicroBlogKey,
+        ): String = "pixiv_user_novel_${userKey}_$accountKey"
+    }
+}
+
+internal class PixivUserBookmarkTimelineLoader(
+    service: PixivService,
+    accountKey: MicroBlogKey,
+    private val userKey: MicroBlogKey,
+) : PixivTimelineLoader(service, accountKey) {
+    override val pagingKey: String = pagingKey(userKey = userKey, accountKey = accountKey)
+
+    override suspend fun loadFirstPage(pageSize: Int): PixivIllustListResponse {
+        val userId = userKey.id.toLongOrNull() ?: return PixivIllustListResponse()
+        return service.userBookmarkedIllusts(
+            userId = userId,
+            restrict = PixivRestrict.Public,
+        )
+    }
+
+    companion object {
+        fun pagingKey(
+            userKey: MicroBlogKey,
+            accountKey: MicroBlogKey,
+        ): String = "pixiv_user_bookmark_public_${userKey}_$accountKey"
     }
 }
 

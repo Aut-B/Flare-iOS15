@@ -9,6 +9,46 @@ import FlareAppleUI
 
 @MainActor
 final class ProxyImageLifecycleTests: XCTestCase {
+    func testFailedTabIconRetriesAtTheSameURLAfterItsAccountRouteChanges() async throws {
+        let presenter = KotlinPresenter(presenter: ProxySettingsPresenter())
+        let account = MicroBlogKey(id: UUID().uuidString, host: "tab-icons.example")
+        try await eventually { presenter.state.settings is UiStateSuccess<ProxySettings> }
+        let original = try XCTUnwrap((presenter.state.settings as? UiStateSuccess<ProxySettings>)?.data.global)
+        addTeardownBlock { @MainActor in
+            try await self.select(.inherit, account: account, presenter: presenter)
+            presenter.state.select(accountKey: nil, policy: original)
+            try await self.eventually { (presenter.state.settings as? UiStateSuccess<ProxySettings>)?.data.global == original }
+        }
+        try await select(.system, presenter: presenter)
+        try await select(.direct, account: account, presenter: presenter)
+        let server = try PendingImageServer(failFirstRequest: true)
+        defer { server.stop() }
+        try await eventually { (server.listener.port?.rawValue ?? 0) > 0 }
+        let icon = IconType.Url(url: server.url, fallback: .list, proxy: ProxyRef.Account(accountKey: account), pluginId: nil)
+        let loading = ShareImageLoading()
+        let host = UIHostingController(rootView: TabIcon(icon: icon, size: 32).environment(\.shareImageLoading, loading))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKey() }
+
+        try await eventually { server.requests.count == 1 }
+        // The failed request leaves the share tracker when the fallback replaces the image.
+        let deadline = ContinuousClock.now.advanced(by: .seconds(20))
+        while true {
+            do { try await loading.awaitReady(); break }
+            catch StatusShareRenderError.mediaUnavailable where ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        try await select(.inherit, account: account, presenter: presenter)
+        try await eventually { server.requests.count == 2 }
+        server.complete()
+        try await loading.awaitReady()
+    }
+
     func testInlineEmojiRetriesAfterRouteChangeWithoutReconfiguringText() async throws {
         let presenter = KotlinPresenter(presenter: ProxySettingsPresenter())
         addTeardownBlock { @MainActor in try await self.select(.system, presenter: presenter) }
@@ -118,11 +158,13 @@ private final class PendingImageServer {
     let listener: NWListener
     private(set) var requests: [Request] = []
     let imageSize = CGSize(width: 4, height: 2)
+    private let failFirstRequest: Bool
     private let bytes: Data
     private let path = UUID().uuidString
     var url: String { "http://127.0.0.1:\(listener.port!.rawValue)/\(path).png" }
 
-    init() throws {
+    init(failFirstRequest: Bool = false) throws {
+        self.failFirstRequest = failFirstRequest
         let size = imageSize
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -144,6 +186,14 @@ private final class PendingImageServer {
                 guard let self, data != nil else { connection.cancel(); return }
                 let request = Request(connection)
                 self.requests.append(request)
+                if self.failFirstRequest && self.requests.count == 1 {
+                    request.cancelled = true
+                    let failure = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(failure.utf8), isComplete: true, completion: .contentProcessed { _ in
+                        connection.cancel()
+                    })
+                    return
+                }
                 let headers = "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: \(self.bytes.count)\r\nConnection: close\r\n\r\n"
                 connection.send(content: Data(headers.utf8) + self.bytes.prefix(1), completion: .contentProcessed { _ in })
                 self.observeClosure(request)

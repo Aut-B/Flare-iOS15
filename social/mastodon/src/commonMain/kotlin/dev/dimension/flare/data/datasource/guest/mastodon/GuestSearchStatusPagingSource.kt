@@ -1,8 +1,8 @@
 package dev.dimension.flare.data.datasource.guest.mastodon
 
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.network.mastodon.GuestMastodonService
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
@@ -11,7 +11,10 @@ internal class GuestSearchStatusPagingSource(
     private val service: GuestMastodonService,
     private val host: String,
     private val query: String,
-) : RemoteLoader<UiTimelineV2> {
+) : CacheableRemoteLoader<UiTimelineV2> {
+    override val pagingKey = "mastodon_guest_search_${host}_$query"
+    override val collapseReplyChains = false
+
     override suspend fun load(
         pageSize: Int,
         request: PagingRequest,
@@ -42,7 +45,7 @@ internal class GuestSearchStatusPagingSource(
         return PagingResult(
             endOfPaginationReached = data.isEmpty(),
             data = data.map { it.render(host = host, accountKey = null) },
-            nextKey = data.lastOrNull()?.id,
+            nextKey = data.lastOrNull()?.id?.takeUnless { it == maxId },
         )
     }
 }

@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param user
  */
 @Serializable
-internal data class FollowResponseData(
+internal class FollowResponseData(
     @SerialName(value = "user")
     val user: FollowResponseUser,
 )

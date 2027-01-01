@@ -41,7 +41,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class GrokTranslatedPost (
+internal class GrokTranslatedPost (
 
     @Contextual @SerialName(value = "associated_data")
     val associatedData: kotlin.collections.Map<kotlin.String, kotlinx.serialization.json.JsonElement>? = null,

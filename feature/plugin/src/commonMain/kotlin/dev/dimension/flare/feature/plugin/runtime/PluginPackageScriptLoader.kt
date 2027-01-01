@@ -11,6 +11,7 @@ import okio.Path.Companion.toPath
 import okio.buffer
 import okio.openZip
 import okio.use
+import kotlin.native.HiddenFromObjC
 
 internal class PluginPackageScriptLoader(
     private val fileSystem: FileSystem,
@@ -41,7 +42,7 @@ internal class PluginPackageScriptLoader(
             bytes.decodeToString(throwOnInvalidSequence = true)
         }
 
-    private fun verify(plugin: RunningPluginV1) {
+    internal fun verify(plugin: RunningPluginV1) {
         val path = plugin.packagePath.toPath()
         val metadata = fileSystem.metadataOrNull(path) ?: throw PluginPackageChangedException()
         if (!metadata.isRegularFile || metadata.size != plugin.installed.packageSize) throw PluginPackageChangedException()
@@ -54,6 +55,7 @@ internal class PluginPackageScriptLoader(
     }
 }
 
+@HiddenFromObjC
 public class PluginPackageChangedException : IllegalStateException("Plugin package is missing or changed")
 
 private const val MAX_SCRIPT_BYTES = 4L * 1024 * 1024

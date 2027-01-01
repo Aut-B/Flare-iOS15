@@ -2,12 +2,15 @@ package dev.dimension.flare.feature.plugin.login
 
 import dev.dimension.flare.data.repository.AccountService
 import dev.dimension.flare.feature.plugin.adapter.addPluginAccount
+import dev.dimension.flare.feature.plugin.manifest.normalizePluginInvocationLocale
 import dev.dimension.flare.feature.plugin.wire.LoginSuccessV1
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.native.HiddenFromObjC
 
 /** Owns OAuth callback completion so a flow can finish with or without its original login UI. */
+@HiddenFromObjC
 public class PluginOAuthCallbackCoordinatorV1(
     private val oauth: PluginOAuthLoginCoordinatorV1,
     private val accountService: AccountService,
@@ -28,7 +31,7 @@ public class PluginOAuthCallbackCoordinatorV1(
             if (callback.flowId in completed) return@withLock true
             val listener = listeners[callback.flowId]
             try {
-                val result = oauth.resumeResult(url, locale)
+                val result = oauth.resumeResult(url, normalizePluginInvocationLocale(locale))
                 if (listener != null) {
                     listener(result.success)
                     listeners.remove(callback.flowId)

@@ -6,8 +6,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
-import androidx.paging.compose.collectAsLazyPagingItems
 import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.collectAsPagingItems
 import dev.dimension.flare.common.emptyFlow
 import dev.dimension.flare.common.toPagingState
 import dev.dimension.flare.data.datasource.microblog.capabilities
@@ -19,12 +19,14 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public interface ListMembersState {
     public val memberInfo: PagingState<UiProfile>
 }
 
+@HiddenFromObjC
 public class ListMembersPresenter(
     private val accountType: AccountType,
     private val listId: String,
@@ -50,7 +52,7 @@ public class ListMembersPresenter(
         val memberInfo =
             remember {
                 membersFlow.cachedIn(scope)
-            }.collectAsLazyPagingItems().toPagingState()
+            }.collectAsPagingItems().toPagingState()
 
         return object : ListMembersState {
             override val memberInfo: PagingState<UiProfile> = memberInfo

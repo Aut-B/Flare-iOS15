@@ -16,6 +16,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,25 +32,28 @@ import dev.dimension.flare.common.onEndOfList
 import dev.dimension.flare.common.onError
 import dev.dimension.flare.common.onLoading
 import dev.dimension.flare.common.onSuccess
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.status_empty
-import dev.dimension.flare.compose.ui.status_loadmore_end
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.ErrorContent
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformLinearProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.platform.PlatformTextStyle
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
+import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 public fun LazyStaggeredGridScope.status(
     pagingState: PagingState<UiTimelineV2>,
     detailStatusKey: MicroBlogKey? = null,
     onLoadGap: ((UiTimelineV2.Gap) -> Unit)? = null,
+    emptyContent: (@Composable () -> Unit)? = null,
 ): Unit =
     with(pagingState) {
         onSuccess {
@@ -75,7 +79,7 @@ public fun LazyStaggeredGridScope.status(
                 val mode = LocalEffectiveTimelineDisplayMode.current
                 val itemModifier = item?.let { Modifier.testTag("timeline-item:${it.stableItemKey}") } ?: Modifier
                 if (mode == TimelineDisplayMode.Gallery && item?.isPaginationGap != true) {
-                    GalleryTimelineItem(item = item, modifier = itemModifier)
+                    GalleryTimelineItem(item = item, modifier = itemModifier, placeholderVariant = index)
                 } else {
                     AdaptiveCard(
                         modifier = itemModifier,
@@ -114,55 +118,65 @@ public fun LazyStaggeredGridScope.status(
                     )
                 }
             }
-            appendStateUI(this@onSuccess)
+            appendStateUI(
+                this@onSuccess,
+                showEndOfList = detailStatusKey == null || itemCount == 0 || peek(0) !is UiTimelineV2.User,
+            )
         }
-        onError {
-            item(
-                span = StaggeredGridItemSpan.FullLine,
-            ) {
-                OnError(
-                    modifier = Modifier.fillMaxSize(),
-//                    modifier = Modifier.animateItem(),
-                    error = it,
-                    onRetry = onRetry,
-                )
-            }
-        }
+        pagingError(pagingState)
         onLoading {
-            statusLoadingPlaceholders()
+            statusLoadingPlaceholders(placeholderCount = GALLERY_LOADING_PLACEHOLDER_COUNT)
         }
         onEmpty {
             item(
                 span = StaggeredGridItemSpan.FullLine,
             ) {
-                ListEmptyView(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
+                if (emptyContent != null) {
+                    emptyContent()
+                } else {
+                    ListEmptyView(
+                        modifier =
+                            Modifier
+                                .fillMaxSize()
 //                            .animateItem()
-                            .clickable {
-                                refresh()
-                            },
-                )
+                                .clickable {
+                                    refresh()
+                                },
+                    )
+                }
             }
         }
     }
 
-public fun LazyStaggeredGridScope.statusLoadingPlaceholders() {
-    val placeholderCount = 10
-    items(placeholderCount) { index ->
-        AdaptiveCard(
-            index = index,
-            totalCount = placeholderCount,
-            respectTimelineMode = true,
-            content = {
-                OnLoading()
-            },
-        )
+public fun <T : Any> LazyStaggeredGridScope.pagingError(state: PagingState<T>) {
+    state.onError { error ->
+        item(span = StaggeredGridItemSpan.FullLine) {
+            OnError(modifier = Modifier.fillMaxSize(), error = error, onRetry = onRetry)
+        }
     }
 }
 
-public fun <T : Any> LazyStaggeredGridScope.appendStateUI(success: PagingState.Success<T>) {
+public fun LazyStaggeredGridScope.statusLoadingPlaceholders(placeholderCount: Int = 10) {
+    items(placeholderCount) { index ->
+        if (LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery) {
+            GalleryTimelineItem(item = null, placeholderVariant = index)
+        } else {
+            AdaptiveCard(
+                index = index,
+                totalCount = placeholderCount,
+                respectTimelineMode = true,
+                content = {
+                    OnLoading()
+                },
+            )
+        }
+    }
+}
+
+public fun <T : Any> LazyStaggeredGridScope.appendStateUI(
+    success: PagingState.Success<T>,
+    showEndOfList: Boolean = true,
+) {
     success.appendState
         .onError {
             item(
@@ -186,6 +200,7 @@ public fun <T : Any> LazyStaggeredGridScope.appendStateUI(success: PagingState.S
                 )
             }
         }.onEndOfList {
+            if (!showEndOfList) return@onEndOfList
             item(
                 span = StaggeredGridItemSpan.FullLine,
             ) {
@@ -198,7 +213,7 @@ public fun <T : Any> LazyStaggeredGridScope.appendStateUI(success: PagingState.S
                 ) {
                     Spacer(modifier = Modifier.height(8.dp))
                     PlatformText(
-                        text = stringResource(Res.string.status_loadmore_end),
+                        text = composeString(ComposeUiString.status_loadmore_end),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -209,7 +224,7 @@ public fun <T : Any> LazyStaggeredGridScope.appendStateUI(success: PagingState.S
 @Composable
 public fun ListEmptyView(
     modifier: Modifier = Modifier,
-    text: String = stringResource(Res.string.status_empty),
+    text: String = composeString(ComposeUiString.status_empty),
     icon: ImageVector = FontAwesomeIcons.Solid.File,
 ) {
     Column(
@@ -238,8 +253,10 @@ private fun OnLoading(modifier: Modifier = Modifier) {
             modifier =
                 Modifier
                     .padding(
-                        horizontal = screenHorizontalPadding,
-                        vertical = 8.dp,
+                        start = StatusComponentDefaults.horizontalPadding,
+                        top = StatusComponentDefaults.topPadding,
+                        end = StatusComponentDefaults.horizontalPadding,
+                        bottom = StatusComponentDefaults.postBottomPadding(showsActions = false),
                     ),
         )
     }
@@ -268,8 +285,10 @@ public fun StatusItem(
         Column(
             modifier =
                 modifier.padding(
-                    horizontal = screenHorizontalPadding,
-                    vertical = 8.dp,
+                    start = StatusComponentDefaults.horizontalPadding,
+                    top = StatusComponentDefaults.topPadding,
+                    end = StatusComponentDefaults.horizontalPadding,
+                    bottom = StatusComponentDefaults.postBottomPadding(showsActions = false),
                 ),
         ) {
             StatusPlaceholder()
@@ -284,26 +303,33 @@ public fun StatusItem(
 }
 
 @Composable
-public fun StatusPlaceholder(modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier,
+public fun StatusPlaceholder(modifier: Modifier = Modifier): Unit =
+    CompositionLocalProvider(
+        PlatformTextStyle provides PlatformTheme.typography.postBody,
+        PlatformContentColor provides StatusComponentDefaults.contentColor,
     ) {
-        Spacer(modifier = Modifier.height(4.dp))
-        UserPlaceholder()
-        Spacer(modifier = Modifier.height(8.dp))
-        PlatformText(
-            text =
-                "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Donec euismod, nisl eget ultricies" +
-                    " ultrices, nisl nisl aliquet nisl, nec aliquam nisl nisl nec.",
-            modifier =
-                Modifier
-                    .placeholder(true),
-        )
+        Column(
+            modifier = modifier,
+        ) {
+            Spacer(modifier = Modifier.height(4.dp))
+            UserPlaceholder(isPost = true)
+            Spacer(modifier = Modifier.height(8.dp))
+            PlatformText(
+                text =
+                    "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Donec euismod, nisl eget ultricies" +
+                        " ultrices, nisl nisl aliquet nisl, nec aliquam nisl nisl nec.",
+                modifier =
+                    Modifier
+                        .placeholder(true),
+            )
+        }
     }
-}
 
 @Composable
-public fun UserPlaceholder(modifier: Modifier = Modifier) {
+public fun UserPlaceholder(
+    modifier: Modifier = Modifier,
+    isPost: Boolean = false,
+) {
     Row(
         modifier =
             modifier
@@ -313,7 +339,7 @@ public fun UserPlaceholder(modifier: Modifier = Modifier) {
         Box(
             modifier =
                 Modifier
-                    .size(44.dp)
+                    .size(scaledAvatarSize(if (isPost) AvatarScaleRole.Post else AvatarScaleRole.Standard))
                     .clip(CircleShape)
                     .placeholder(true),
         )
@@ -328,8 +354,8 @@ public fun UserPlaceholder(modifier: Modifier = Modifier) {
             Spacer(modifier = Modifier.height(4.dp))
             PlatformText(
                 text = "username@Placeholder",
-                style = PlatformTheme.typography.caption,
-                color = PlatformTheme.colorScheme.caption,
+                style = profileHandleTextStyle(isPost),
+                color = if (isPost) StatusComponentDefaults.secondaryColor else PlatformTheme.colorScheme.caption,
                 modifier =
                     Modifier
                         .placeholder(true),

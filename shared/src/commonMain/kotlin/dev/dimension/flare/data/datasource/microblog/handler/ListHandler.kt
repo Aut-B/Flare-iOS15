@@ -10,6 +10,8 @@ import dev.dimension.flare.data.database.cache.CacheDatabase
 import dev.dimension.flare.data.database.cache.connect
 import dev.dimension.flare.data.database.cache.model.DbList
 import dev.dimension.flare.data.database.cache.model.DbListPaging
+import dev.dimension.flare.data.database.observeReaderFirst
+import dev.dimension.flare.data.database.readerFirstFlow
 import dev.dimension.flare.data.datasource.microblog.list.ListMetaData
 import dev.dimension.flare.data.datasource.microblog.list.ListMetaDataType
 import dev.dimension.flare.data.datasource.microblog.loader.ListLoader
@@ -92,7 +94,10 @@ public class ListHandler<T : UiList>(
     }
 
     public val cacheData: Flow<List<T>> by lazy {
-        database.listDao().getListKeysFlow(pagingKey).map { dbItems ->
+        readerFirstFlow(
+            initialRead = { database.listDao().getListKeysSync(pagingKey) },
+            observe = { database.listDao().getListKeysFlow(pagingKey) },
+        ).map { dbItems ->
             dbItems.map {
                 @Suppress("UNCHECKED_CAST")
                 it.list.content.data.withProxy(ProxyRef.forAccount(accountKey)) as T
@@ -119,11 +124,12 @@ public class ListHandler<T : UiList>(
             },
             cacheSource = {
                 database
-                    .listDao()
-                    .getList(
-                        listKey = listKey,
-                        accountType = accountType,
-                    ).mapNotNull { dbList ->
+                    .observeReaderFirst("DbList") {
+                        database.listDao().getListSync(
+                            listKey = listKey,
+                            accountType = accountType,
+                        )
+                    }.mapNotNull { dbList ->
                         @Suppress("UNCHECKED_CAST")
                         dbList?.content?.data?.withProxy(ProxyRef.forAccount(accountKey)) as T?
                     }

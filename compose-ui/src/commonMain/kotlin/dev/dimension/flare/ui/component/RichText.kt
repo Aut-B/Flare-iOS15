@@ -45,7 +45,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.model.direction
@@ -87,7 +89,16 @@ public fun RichText(
             textDecoration = TextDecoration.None,
         ),
     imageHeaders: ImmutableMap<String, String>? = null,
+    postLineSpacing: PostLineSpacing = PostLineSpacing.Standard,
 ) {
+    val parentStyle = PlatformTextStyle.current
+    val inheritedStyle = parentStyle.merge(textStyle)
+    val renderedStyle =
+        if (postLineSpacing == PostLineSpacing.Standard) {
+            textStyle
+        } else {
+            textStyle.copy(lineHeight = inheritedStyle.postLineHeight(postLineSpacing))
+        }
     val h1 = PlatformTheme.typography.h1
     val h2 = PlatformTheme.typography.h2
     val h3 = PlatformTheme.typography.h3
@@ -99,15 +110,15 @@ public fun RichText(
         LocalLayoutDirection provides layoutDirection,
     ) {
         CompositionLocalProvider(
-            PlatformTextStyle provides PlatformTextStyle.current.merge(textStyle),
+            PlatformTextStyle provides parentStyle.merge(renderedStyle),
         ) {
             val state =
-                remember(text, textStyle, linkStyle, color) {
+                remember(text, renderedStyle, linkStyle, color) {
                     RichTextState(
                         richText = text,
                         styleData =
                             StyleData(
-                                style = textStyle,
+                                style = renderedStyle,
                                 linkStyle = linkStyle,
                                 h1 = h1,
                                 h2 = h2,
@@ -122,7 +133,7 @@ public fun RichText(
 
             androidx.compose.foundation.layout.Column(
                 modifier = modifier,
-                verticalArrangement = Arrangement.spacedBy(with(LocalDensity.current) { PlatformTextStyle.current.lineHeight.toDp() / 2 }),
+                verticalArrangement = Arrangement.spacedBy(with(LocalDensity.current) { inheritedStyle.lineHeight.toDp() / 2 }),
             ) {
                 val inlineContentMap =
                     state.inlineContent
@@ -233,6 +244,13 @@ public fun RichText(
         }
     }
 }
+
+internal fun TextStyle.postLineHeight(spacing: PostLineSpacing): TextUnit =
+    if (spacing == PostLineSpacing.Standard || !lineHeight.isSp || !fontSize.isSp) {
+        lineHeight
+    } else {
+        (lineHeight.value + fontSize.value * spacing.emOffset).coerceAtLeast(fontSize.value).sp
+    }
 
 @Composable
 private fun renderInlineContent(

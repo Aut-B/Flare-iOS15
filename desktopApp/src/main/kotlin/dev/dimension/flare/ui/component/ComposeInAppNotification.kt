@@ -18,12 +18,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.dimension.flare.LocalWindowPadding
 import dev.dimension.flare.Res
+import dev.dimension.flare.account_edit_notification_error
+import dev.dimension.flare.account_edit_notification_success
 import dev.dimension.flare.common.Event
 import dev.dimension.flare.common.InAppNotification
 import dev.dimension.flare.common.Message
 import dev.dimension.flare.compose_notification_error
 import dev.dimension.flare.compose_notification_success
 import dev.dimension.flare.data.repository.LoginExpiredException
+import dev.dimension.flare.data.repository.RequireReLoginException
 import dev.dimension.flare.login_expired_relogin
 import dev.dimension.flare.notification_login_expired
 import dev.dimension.flare.plugin_operation_failed
@@ -88,20 +91,31 @@ internal class ComposeInAppNotification : InAppNotification {
                     success = false,
                     args =
                         listOfNotNull(
-                            if (throwable is LoginExpiredException) {
-                                throwable.accountKey
-                            } else {
-                                null
+                            when (throwable) {
+                                is LoginExpiredException -> throwable.accountKey
+                                is RequireReLoginException -> throwable.accountKey
+                                else -> null
                             },
                         ),
                     reloginTarget =
-                        if (throwable is LoginExpiredException) {
-                            ReloginTarget(
-                                accountKey = throwable.accountKey,
-                                platformId = throwable.platformId,
-                            )
-                        } else {
-                            null
+                        when (throwable) {
+                            is LoginExpiredException -> {
+                                ReloginTarget(
+                                    accountKey = throwable.accountKey,
+                                    platformId = throwable.platformId,
+                                )
+                            }
+
+                            is RequireReLoginException -> {
+                                ReloginTarget(
+                                    accountKey = throwable.accountKey,
+                                    platformId = throwable.platformId,
+                                )
+                            }
+
+                            else -> {
+                                null
+                            }
                         },
                 ),
             )
@@ -121,6 +135,7 @@ private val Message.successTitle
             Message.Compose -> Res.string.compose_notification_success
             Message.LoginExpired -> Res.string.notification_login_expired
             Message.Plugin -> Res.string.plugin_operation_failed
+            Message.AccountEdit -> Res.string.account_edit_notification_success
         }
 
 private val Message.errorTitle
@@ -129,6 +144,7 @@ private val Message.errorTitle
             Message.Compose -> Res.string.compose_notification_error
             Message.LoginExpired -> Res.string.notification_login_expired
             Message.Plugin -> Res.string.plugin_operation_failed
+            Message.AccountEdit -> Res.string.account_edit_notification_error
         }
 
 @Composable

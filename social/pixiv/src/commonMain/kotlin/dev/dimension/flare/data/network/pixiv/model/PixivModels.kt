@@ -63,6 +63,11 @@ internal data class PixivTrendingTagsResponse(
 )
 
 @Serializable
+internal data class PixivTagAutoCompleteResponse(
+    val tags: List<PixivTag> = emptyList(),
+)
+
+@Serializable
 internal data class PixivBookmarkDetailResponse(
     @SerialName("bookmark_detail")
     val bookmarkDetail: PixivBookmarkDetail,
@@ -326,7 +331,40 @@ internal data class PixivUgoiraFrame(
 )
 
 @Serializable
+internal data class PixivNovelListResponse(
+    val novels: List<PixivNovel> = emptyList(),
+    @SerialName("next_url")
+    val nextUrl: String? = null,
+)
+
+@Serializable
 internal data class PixivNovel(
     val id: Long,
     val title: String,
+    val caption: String = "",
+    val restrict: Int = 0,
+    @SerialName("x_restrict")
+    val xRestrict: Int = 0,
+    @SerialName("image_urls")
+    val imageUrls: PixivImageUrls? = null,
+    @SerialName("create_date")
+    val createDate: String = "",
+    val tags: List<PixivTag> = emptyList(),
+    @SerialName("page_count")
+    val pageCount: Int = 1,
+    @SerialName("text_length")
+    val textLength: Int = 0,
+    val user: PixivUser? = null,
+    val series: PixivSeries? = null,
+    @SerialName("is_bookmarked")
+    val isBookmarked: Boolean = false,
+    @SerialName("total_bookmarks")
+    val totalBookmarks: Long = 0,
+    @SerialName("total_view")
+    val totalView: Long = 0,
+    val visible: Boolean = true,
+    @SerialName("total_comments")
+    val totalComments: Long = 0,
+    @SerialName("is_muted")
+    val isMuted: Boolean = false,
 )

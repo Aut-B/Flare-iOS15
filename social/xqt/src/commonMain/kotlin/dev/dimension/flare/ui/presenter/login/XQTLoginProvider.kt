@@ -1,9 +1,12 @@
 package dev.dimension.flare.ui.presenter.login
 
+import de.jensklingenberg.ktorfit.Response
 import dev.dimension.flare.data.datasource.xqt.userById
 import dev.dimension.flare.data.network.xqt.XQTPlatformDetector
 import dev.dimension.flare.data.network.xqt.XQTService
+import dev.dimension.flare.data.network.xqt.model.GetUserByRestId200Response
 import dev.dimension.flare.data.network.xqt.model.User
+import dev.dimension.flare.data.network.xqt.model.UserUnavailable
 import dev.dimension.flare.data.platform.XQTCredential
 import dev.dimension.flare.data.platform.XQT_PLATFORM_ID
 import dev.dimension.flare.data.platform.XqtPlatformSpec
@@ -23,9 +26,11 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlin.native.HiddenFromObjC
 
 private const val LOGIN_ACTION = "login"
 
+@HiddenFromObjC
 public data object XQTLoginProvider : LoginPlatformProvider {
     override val platformId: String = XQT_PLATFORM_ID
     override val metadata: PlatformMetadata
@@ -115,17 +120,11 @@ private class XQTWebCookieLoginHandler(
 
     private suspend fun xqtLoginUseCase(chocolate: String) {
         val xqtService = XQTService(flowOf(chocolate), context.reloginTarget?.accountKey)
-        val userId = xqtService.getInitialUserId(chocolate = chocolate)
-        requireNotNull(userId)
         val account =
-            xqtService
-                .userById(userId)
-                .body()
-                ?.data
-                ?.user
-                ?.result
-        requireNotNull(account)
-        require(account is User)
+            resolveXqtLoginAccount(
+                getInitialUserId = { xqtService.getInitialUserId(chocolate = chocolate) },
+                fetchUserById = { xqtService.userById(it) },
+            )
         val accountKey =
             MicroBlogKey(
                 id = account.restId,
@@ -160,4 +159,44 @@ private class XQTWebCookieLoginHandler(
             loading = loading,
             error = error,
         )
+}
+
+internal suspend fun resolveXqtLoginAccount(
+    getInitialUserId: suspend () -> String?,
+    fetchUserById: suspend (String) -> Response<GetUserByRestId200Response>,
+): User {
+    val userId =
+        checkNotNull(getInitialUserId()?.trim()?.takeIf(String::isNotEmpty)) {
+            "Could not determine X user ID from session"
+        }
+    val response = fetchUserById(userId)
+    check(response.isSuccessful) {
+        "Could not load X account profile (HTTP ${response.code})"
+    }
+    val body =
+        checkNotNull(response.body()) {
+            "X returned an empty account profile response"
+        }
+    val result = body.data.user.result
+    if (result == null) {
+        val errorMessage = body.errors?.firstOrNull()?.message
+        error(
+            if (errorMessage.isNullOrBlank()) {
+                "X returned no user profile for ID $userId"
+            } else {
+                "Could not load X account profile: $errorMessage"
+            },
+        )
+    }
+    return when (result) {
+        is User -> {
+            check(result.restId.isNotBlank()) { "X returned an account profile without a user ID" }
+            result
+        }
+
+        is UserUnavailable -> {
+            val detail = result.message?.takeIf(String::isNotBlank) ?: result.reason.ifBlank { "Unknown reason" }
+            error("X account is unavailable: $detail")
+        }
+    }
 }

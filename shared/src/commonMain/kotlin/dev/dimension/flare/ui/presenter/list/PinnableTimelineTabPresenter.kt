@@ -6,9 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.paging.cachedIn
-import androidx.paging.compose.collectAsLazyPagingItems
 import androidx.paging.map
 import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.collectAsPagingItems
 import dev.dimension.flare.common.toPagingState
 import dev.dimension.flare.data.datasource.microblog.capabilities
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
@@ -53,7 +53,7 @@ public class PinnableTimelineTabPresenter(
     private val accountRepository: AccountRepository by koinInject()
 
     private data class Sections(
-        val builtInTabs: ImmutableList<TimelineCandidate<*>>,
+        val addableTabs: ImmutableList<TimelineCandidate<*>>,
         val pinnableTabs: List<PinnableTimelineTabSection>,
     )
 
@@ -64,10 +64,10 @@ public class PinnableTimelineTabPresenter(
         ).map { service ->
             val tabCatalog = service.capabilities.tabCatalog
             Sections(
-                builtInTabs =
+                addableTabs =
                     tabCatalog
                         ?.configuration
-                        ?.builtInTimelineTabs
+                        ?.addableTimelineTabs
                         ?: persistentListOf(),
                 pinnableTabs =
                     tabCatalog
@@ -86,14 +86,14 @@ public class PinnableTimelineTabPresenter(
         val tabs =
             sections.map { sections ->
                 val defaultSection =
-                    if (sections.builtInTabs.isEmpty()) {
+                    if (sections.addableTabs.isEmpty()) {
                         null
                     } else {
                         PinnableTimelineTab(
                             title = UiStrings.Default.asText(),
                             data =
                                 PagingState.Success.ImmutableSuccess(
-                                    sections.builtInTabs
+                                    sections.addableTabs
                                         .map<TimelineCandidate<*>, UiTimelineTabItem> { it.toUiTimelineTabItem() }
                                         .toImmutableList(),
                                 ),
@@ -108,7 +108,7 @@ public class PinnableTimelineTabPresenter(
                                         .map { pagingData ->
                                             pagingData.map { it.toUiTimelineTabItem() as UiTimelineTabItem }
                                         }.cachedIn(scope)
-                                }.collectAsLazyPagingItems().toPagingState()
+                                }.collectAsPagingItems().toPagingState()
                             PinnableTimelineTab(
                                 title = section.title,
                                 data = pagingState,

@@ -27,6 +27,7 @@ public class ShareRepliesLoader(
             focalKey = it.displayPost.statusKey
             ancestors += focalKey
         }
+        val pageKeys = result.data.mapTo(mutableSetOf()) { it.statusKey }
         val flattened =
             buildList {
                 fun append(
@@ -38,31 +39,18 @@ public class ShareRepliesLoader(
                     val body = post.displayPost
                     add(
                         post.copy(
-                            post =
-                                if (parent == null) {
-                                    body
-                                } else {
-                                    body.copy(
-                                        replyToHandle = body.replyToHandle ?: parent.user?.handle?.canonical,
-                                        references =
-                                            (
-                                                body.references +
-                                                    UiTimelineV2.Post.Reference(
-                                                        parent.statusKey,
-                                                        ReferenceType.Reply,
-                                                    )
-                                            ).toImmutableList(),
-                                    )
-                                },
+                            post = if (parent == null) body else body.asShareReplyTo(parent),
                             presentation =
                                 post.presentation.copy(
                                     inlineParents = persistentListOf(),
                                     repost = null,
-                                    quotes = if (comments) persistentListOf() else post.presentation.quotes,
+                                    replyPreview = null,
                                 ),
                         ),
                     )
-                    if (comments) post.presentation.quotes.forEach { append(it, body) }
+                    post.presentation.replyPreview?.items?.forEach {
+                        if (it.statusKey !in pageKeys) append(it, body)
+                    }
                 }
                 result.data.forEach { append(it) }
             }
@@ -76,3 +64,9 @@ public class ShareRepliesLoader(
         )
     }
 }
+
+internal fun UiTimelineV2.Post.asShareReplyTo(parent: UiTimelineV2.Post): UiTimelineV2.Post =
+    copy(
+        replyToHandle = replyToHandle ?: parent.user?.handle?.canonical,
+        references = (references + UiTimelineV2.Post.Reference(parent.statusKey, ReferenceType.Reply)).distinct().toImmutableList(),
+    )

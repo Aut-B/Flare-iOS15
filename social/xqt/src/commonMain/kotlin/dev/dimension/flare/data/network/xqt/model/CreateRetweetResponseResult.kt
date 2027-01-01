@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param retweetResults
  */
 @Serializable
-internal data class CreateRetweetResponseResult(
+internal class CreateRetweetResponseResult(
     @SerialName(value = "retweet_results")
     val retweetResults: CreateRetweet,
 )

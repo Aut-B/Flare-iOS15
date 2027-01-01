@@ -36,7 +36,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetCardPlatformData (
+internal class TweetCardPlatformData (
 
     @SerialName(value = "platform")
     val platform: TweetCardPlatform

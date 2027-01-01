@@ -2,17 +2,23 @@ package dev.dimension.flare.data.datasource.pixiv
 
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.PostActionFamily
+import dev.dimension.flare.data.datasource.microblog.PostEvent
+import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
+import dev.dimension.flare.data.datasource.microblog.datasource.GalleryOrientation
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.pixiv.PIXIV_IMAGE_REFERER
 import dev.dimension.flare.data.network.pixiv.model.PixivComment
 import dev.dimension.flare.data.network.pixiv.model.PixivCommentStamp
 import dev.dimension.flare.data.network.pixiv.model.PixivIllust
+import dev.dimension.flare.data.network.pixiv.model.PixivNovel
+import dev.dimension.flare.data.network.pixiv.model.PixivTag
 import dev.dimension.flare.data.network.pixiv.model.PixivTrendTag
 import dev.dimension.flare.data.network.pixiv.model.PixivUser
 import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
 import dev.dimension.flare.data.platform.PIXIV_HOST
 import dev.dimension.flare.data.platform.PIXIV_PLATFORM_ID
 import dev.dimension.flare.data.platform.PixivCredential
+import dev.dimension.flare.data.platform.PixivPlatformSpec
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
@@ -36,6 +42,7 @@ import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentMap
 import kotlin.time.Clock
@@ -45,6 +52,7 @@ internal fun PixivIllust.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Po
     val statusKey = pixivIllustKey(id)
     return UiTimelineV2.Post(
         platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
         images = toUiMedia(accountKey).toPersistentList(),
         sensitive = xRestrict > 0 || sanityLevel >= 6,
         contentWarning = UiTranslatableText(original = title.toUiPlainText()),
@@ -114,12 +122,100 @@ internal fun PixivIllust.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Po
     ).bindMediaProxy()
 }
 
+internal fun PixivNovel.toUiTimeline(accountKey: MicroBlogKey): UiTimelineV2.Post {
+    val statusKey = pixivNovelKey(id)
+    val novelUrl = "https://www.pixiv.net/novel/show.php?id=$id"
+    val headers = persistentMapOf("Referer" to PIXIV_IMAGE_REFERER)
+    val coverImages =
+        imageUrls
+            ?.toUiImage(
+                width = 0f,
+                height = 0f,
+                sensitive = xRestrict > 0,
+                headers = headers,
+            )?.let { persistentListOf<UiMedia>(it) }
+            ?: persistentListOf()
+    val htmlBody =
+        buildString {
+            if (title.isNotBlank()) {
+                append("<b>")
+                append(title.escapePixivHtml())
+                append("</b>")
+            }
+            if (caption.isNotBlank()) {
+                if (isNotEmpty()) append("<br/><br/>")
+                append(caption)
+            }
+            if (tags.isNotEmpty()) {
+                if (isNotEmpty()) append("<br/><br/>")
+                append(
+                    tags.joinToString(" ") {
+                        "<a href=\"${DeeplinkRoute.Search(
+                            AccountType.Specific(accountKey),
+                            "#${it.name}",
+                        ).toUri()}\">#${it.name.escapePixivHtml()}</a>"
+                    },
+                )
+            }
+        }
+    return UiTimelineV2.Post(
+        platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
+        images = coverImages,
+        sensitive = xRestrict > 0,
+        contentWarning = null,
+        user = user?.toUiProfile(accountKey),
+        content =
+            UiTranslatableText(
+                original = parseHtml(htmlBody, baseUri = novelUrl).toUi(),
+            ),
+        actions =
+            persistentListOf(
+                ActionMenu.Item(
+                    icon = UiIcon.Eye,
+                    count = UiNumber(totalView),
+                    clickEvent = ClickEvent.Noop,
+                ),
+                ActionMenu.Item(
+                    icon = if (isBookmarked) UiIcon.Unlike else UiIcon.Like,
+                    count = UiNumber(totalBookmarks),
+                    color = if (isBookmarked) ActionMenu.Item.Color.Red else null,
+                    clickEvent = ClickEvent.Noop,
+                    actionFamily = PostActionFamily.Like,
+                ),
+                ActionMenu.Item(
+                    icon = UiIcon.Share,
+                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Share),
+                    clickEvent =
+                        ClickEvent.Deeplink(
+                            DeeplinkRoute.Status
+                                .ShareSheet(
+                                    statusKey = statusKey,
+                                    accountType = AccountType.Specific(accountKey),
+                                    shareUrl = novelUrl,
+                                ),
+                        ),
+                    actionFamily = PostActionFamily.Share,
+                ),
+            ),
+        poll = null,
+        statusKey = statusKey,
+        card = null,
+        createdAt = parsePixivDate(createDate).toUi(),
+        visibility = null,
+        clickEvent = ClickEvent.Deeplink(novelUrl),
+        mediaClickPolicy = UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent,
+        accountType = AccountType.Specific(accountKey),
+    ).bindMediaProxy()
+}
+
 internal fun PixivComment.toUiTimeline(
     accountKey: MicroBlogKey,
     illustKey: MicroBlogKey,
 ): UiTimelineV2.Post =
     UiTimelineV2.Post(
         platformId = PIXIV_PLATFORM_ID,
+        preferredMediaLayout = PixivPlatformSpec.defaultMediaLayout,
         images =
             stamp
                 ?.toUiMedia()
@@ -158,6 +254,7 @@ internal fun PixivUser.toUiProfile(accountKey: MicroBlogKey? = null): UiProfile 
         nameInternal = name.toUiPlainText(),
         platformId = PIXIV_PLATFORM_ID,
         platformIcon = UiIcon.Pixiv.asType(),
+        url = "https://www.pixiv.net/users/$id",
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile.User(
@@ -190,6 +287,7 @@ internal fun PixivCredential.toUiProfile(accountKey: MicroBlogKey? = null): UiPr
         nameInternal = (userName ?: userAccount ?: userId.toString()).toUiPlainText(),
         platformId = PIXIV_PLATFORM_ID,
         platformIcon = UiIcon.Pixiv.asType(),
+        url = "https://www.pixiv.net/users/$userId",
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile.User(
@@ -249,7 +347,16 @@ internal fun PixivTrendTag.toUiHashtag(): UiHashtag =
         searchContent = tag,
     )
 
+internal fun PixivTag.toUiHashtag(): UiHashtag =
+    UiHashtag(
+        hashtag = name,
+        description = translatedName,
+        searchContent = name,
+    )
+
 internal fun pixivIllustKey(id: Long): MicroBlogKey = MicroBlogKey(id.toString(), PIXIV_HOST)
+
+internal fun pixivNovelKey(id: Long): MicroBlogKey = MicroBlogKey("novel:$id", PIXIV_HOST)
 
 private fun pixivCommentKey(
     illustKey: MicroBlogKey,
@@ -330,6 +437,12 @@ private fun dev.dimension.flare.data.network.pixiv.model.PixivImageUrls.toUiImag
     )
 }
 
+private fun String.escapePixivHtml(): String =
+    replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace("\"", "&quot;")
+
 private fun String.stripPixivHtml(): String =
     replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
         .replace(Regex("</p\\s*>", RegexOption.IGNORE_CASE), "\n")
@@ -347,3 +460,61 @@ private fun parsePixivDate(value: String): Instant =
     }.getOrElse {
         Clock.System.now()
     }
+
+internal fun UiTimelineV2.Post.toGalleryDetail(accountKey: MicroBlogKey): GalleryDetail {
+    val actionItems = actions.filterIsInstance<ActionMenu.Item>()
+    val favouriteAction =
+        actionItems.firstOrNull { action ->
+            val text = action.text as? ActionMenu.Item.Text.Localized
+            text?.type == ActionMenu.Item.Text.Localized.Type.Favorite ||
+                text?.type == ActionMenu.Item.Text.Localized.Type.UnFavorite
+        }
+    val favouriteText = favouriteAction?.text as? ActionMenu.Item.Text.Localized
+    val favourited = favouriteText?.type == ActionMenu.Item.Text.Localized.Type.UnFavorite
+    val favouriteCount = favouriteAction?.count?.value ?: 0L
+    return GalleryDetail(
+        orientation = GalleryOrientation.Vertical,
+        statusKey = statusKey,
+        accountType = accountType,
+        url = "https://www.pixiv.net/artworks/${statusKey.id}",
+        images = images,
+        title =
+            contentWarning
+                ?.original
+                ?.raw
+                .orEmpty(),
+        author = user,
+        createdAt = createdAt,
+        content = content.original.takeUnless { content -> content.isEmpty },
+        isBookmarked = favourited,
+        bookmarkAction =
+            ClickEvent.event(
+                accountKey = accountKey,
+                postEvent =
+                    PostEvent.Pixiv.Bookmark(
+                        postKey = statusKey,
+                        bookmarked = favourited,
+                        count = favouriteCount,
+                        accountKey = accountKey,
+                    ),
+            ),
+        translation =
+            GalleryDetail.Translation(
+                title = contentWarning?.translation?.raw,
+                content = content.translation,
+                state = translationDisplayState,
+                detectedSourceLanguage = detectedSourceLanguage,
+                suppressedAsUnchangedOrSameLanguage = translationSuppressed,
+                canTriggerTranslation = canTriggerTranslation,
+            ),
+        sourceLanguages = sourceLanguages,
+        matrix =
+            actionItems
+                .mapNotNull { action ->
+                    GalleryDetail.Matrix(
+                        icon = action.icon ?: return@mapNotNull null,
+                        count = action.count?.value ?: return@mapNotNull null,
+                    )
+                }.toImmutableList(),
+    )
+}

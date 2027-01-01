@@ -7,7 +7,6 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.contentPostOrNull
-import kotlinx.coroutines.flow.firstOrNull
 import org.koin.core.annotation.Single
 import kotlin.native.HiddenFromObjC
 
@@ -31,9 +30,7 @@ internal class DatabaseMicroblogCacheLookup(
         }
         return database
             .userDao()
-            .findByKeys(keys.distinct())
-            .firstOrNull()
-            .orEmpty()
+            .getByKeys(keys.distinct())
             .associate { it.userKey to it.content }
     }
 
@@ -43,10 +40,9 @@ internal class DatabaseMicroblogCacheLookup(
     ): UiTimelineV2.Post? =
         database
             .statusDao()
-            .get(
+            .getSync(
                 statusKey = statusKey,
                 accountType = accountType as DbAccountType,
-            ).firstOrNull()
-            ?.content
+            )?.content
             ?.contentPostOrNull()
 }

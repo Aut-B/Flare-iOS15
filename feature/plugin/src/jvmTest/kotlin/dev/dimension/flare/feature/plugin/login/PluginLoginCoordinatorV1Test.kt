@@ -14,7 +14,11 @@ import dev.dimension.flare.feature.plugin.installer.PluginInstaller
 import dev.dimension.flare.feature.plugin.installer.TestFppFactory
 import dev.dimension.flare.feature.plugin.lifecycle.PluginStateStore
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
+import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.runtime.PluginRuntimePool
+import dev.dimension.flare.feature.plugin.runtime.PluginRuntimeUnavailableException
+import dev.dimension.flare.feature.plugin.runtime.PluginSessionBusyException
+import dev.dimension.flare.feature.plugin.wire.CookieAttributesV2
 import dev.dimension.flare.feature.plugin.wire.CookieSnapshotV1
 import dev.dimension.flare.feature.plugin.wire.CookieValueV1
 import dev.dimension.flare.feature.plugin.wire.PluginAccountCredentialV1
@@ -25,17 +29,24 @@ import dev.dimension.flare.ui.presenter.login.LoginContext
 import dev.dimension.flare.ui.presenter.login.LoginCookieSnapshot
 import dev.dimension.flare.ui.presenter.login.LoginCookieValue
 import dev.dimension.flare.ui.presenter.login.LoginMethodType
+import dev.dimension.flare.ui.presenter.login.ReloginTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -697,26 +708,778 @@ class PluginLoginCoordinatorV1Test {
             }
         }
 
-    private fun cookieSnapshot(value: String) =
-        LoginCookieSnapshot(values = listOf(LoginCookieValue("$ORIGIN/api/cookie", "session", value)))
+    @Test
+    fun v2PendingSurvivesRuntimeEvictionAndReplacesOrClearsTheEntirePayload() =
+        runBlocking {
+            for (cleared in listOf("", ", pendingPayload: null")) {
+                plugin =
+                    install(
+                        cookieScript(
+                            """
+                if (session.value === "first") return { type: "pending", pendingPayload: { nonce: "rotated" } };
+                if (session.value === "second") {
+                  if (request.pendingPayload?.nonce !== "rotated") throw new Error("lost pending state");
+                  return { type: "pending" $cleared };
+                }
+                if (request.pendingPayload != null) throw new Error("pending state was not cleared");
+            """,
+                        ),
+                        v2Manifest(),
+                    )
+                val session = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+                try {
+                    assertIs<PluginCookieCheckResultV1.Pending>(session.check(wireSnapshot("first")))
+                    pool.closeIdle()
+                    assertIs<PluginCookieCheckResultV1.Pending>(session.check(wireSnapshot("second")))
+                    pool.closeIdle()
+                    assertIs<PluginCookieCheckResultV1.Success>(session.check(wireSnapshot("valid")))
+                } finally {
+                    session.close()
+                }
+            }
+        }
 
-    private fun CoroutineScope.cookieHandler(
+    @Test
+    fun v2PendingIsBoundedAndV1CannotOptIntoTheStateContract() =
+        runBlocking {
+            for ((manifest, state) in listOf(
+                v2Manifest() to "'x'.repeat(65536)",
+                LOGIN_MANIFEST to "{ nonce: 'requires-v2' }",
+            )) {
+                plugin = install(cookieScript("return { type: 'pending', pendingPayload: $state };"), manifest)
+                val session = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+                try {
+                    if (manifest == LOGIN_MANIFEST) {
+                        assertFailsWith<IllegalArgumentException> { session.check(wireSnapshot("valid")) }
+                    } else {
+                        assertFailsWith<PluginRuntimeUnavailableException> { session.check(wireSnapshot("valid")) }
+                    }
+                } finally {
+                    session.close()
+                }
+            }
+        }
+
+    @Test
+    fun v2CookieMetadataAndDuplicateNamesReachThePlugin() =
+        runBlocking {
+            plugin = install(LOGIN_SCRIPT, v2Manifest())
+            val session = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+            try {
+                val result =
+                    assertIs<PluginCookieCheckResultV1.Success>(
+                        session.check(
+                            CookieSnapshotV1(
+                                listOf(
+                                    CookieValueV1(
+                                        "$ORIGIN/api/cookie",
+                                        "session",
+                                        "valid",
+                                        CookieAttributesV2(domain = "plugin.example", path = "/api", session = true, secure = true),
+                                    ),
+                                    CookieValueV1("$ORIGIN/api/cookie", "session", "root", CookieAttributesV2(path = "/")),
+                                ),
+                            ),
+                        ),
+                    )
+                val cookies =
+                    result.value.credential.jsonObject
+                        .getValue("cookies")
+                        .jsonArray
+                assertEquals(2, cookies.size)
+                assertEquals(
+                    listOf("/api", "/"),
+                    cookies.map {
+                        it.jsonObject
+                            .getValue("attributes")
+                            .jsonObject
+                            .getValue("path")
+                            .jsonPrimitive.content
+                    },
+                )
+                assertNull(cookies[0].jsonObject.getValue("attributes").jsonObject["hostOnly"])
+            } finally {
+                session.close()
+            }
+        }
+
+    @Test
+    fun v2CookieLoginForwardsNormalizedUserAgentAndV1OmitsIt() =
+        runBlocking {
+            val captureScript =
+                LOGIN_SCRIPT.replace(
+                    "return session?.value === \"valid\" ? success(request, { cookies: request.cookies.cookies }) : { type: \"pending\" };",
+                    """
+                    return session?.value === "valid"
+                      ? success(request, {
+                          cookies: request.cookies.cookies,
+                          hasUserAgent: Object.prototype.hasOwnProperty.call(request, "userAgent"),
+                          userAgent: request.userAgent ?? null,
+                          hasNestedUserAgent: Object.prototype.hasOwnProperty.call(request.cookies, "userAgent")
+                        })
+                      : { type: "pending" };
+                    """.trimIndent(),
+                )
+
+            plugin = install(captureScript, v2Manifest())
+            val v2Accounts = RecordingAccountService()
+            val v2Handler = cookieHandler(v2Accounts)
+            try {
+                v2Handler.perform("login")
+                assertTrue(
+                    v2Handler.checkCookies(
+                        LoginCookieSnapshot(
+                            values = listOf(LoginCookieValue("$ORIGIN/api/cookie", "session", "valid")),
+                            userAgent = "  Mozilla/5.0 (FlareTest)  ",
+                        ),
+                    ),
+                )
+                val credential = assertIs<PluginAccountCredentialV1>(v2Accounts.added.single().second).credential.jsonObject
+                assertTrue(credential.getValue("hasUserAgent").jsonPrimitive.boolean)
+                assertEquals("Mozilla/5.0 (FlareTest)", credential.getValue("userAgent").jsonPrimitive.content)
+                assertFalse(credential.getValue("hasNestedUserAgent").jsonPrimitive.boolean)
+            } finally {
+                v2Handler.close()
+            }
+
+            plugin = install(captureScript, LOGIN_MANIFEST)
+            val v1Accounts = RecordingAccountService()
+            val v1Handler = cookieHandler(v1Accounts)
+            try {
+                v1Handler.perform("login")
+                assertTrue(
+                    v1Handler.checkCookies(
+                        LoginCookieSnapshot(
+                            values = listOf(LoginCookieValue("$ORIGIN/api/cookie", "session", "valid")),
+                            userAgent = "Mozilla/5.0 (FlareTest)",
+                        ),
+                    ),
+                )
+                val credential = assertIs<PluginAccountCredentialV1>(v1Accounts.added.single().second).credential.jsonObject
+                assertFalse(credential.getValue("hasUserAgent").jsonPrimitive.boolean)
+                assertFalse(credential.getValue("hasNestedUserAgent").jsonPrimitive.boolean)
+            } finally {
+                v1Handler.close()
+            }
+        }
+
+    @Test
+    fun invalidUserAgentIsSafelyDiscardedWithoutFailingCookieLogin() =
+        runBlocking {
+            val captureScript =
+                LOGIN_SCRIPT.replace(
+                    "return session?.value === \"valid\" ? success(request, { cookies: request.cookies.cookies }) : { type: \"pending\" };",
+                    """
+                    return session?.value === "valid"
+                      ? success(request, {
+                          cookies: request.cookies.cookies,
+                          hasUserAgent: Object.prototype.hasOwnProperty.call(request, "userAgent"),
+                          userAgent: request.userAgent ?? null
+                        })
+                      : { type: "pending" };
+                    """.trimIndent(),
+                )
+            plugin = install(captureScript, v2Manifest())
+
+            val invalidUserAgents =
+                listOf(
+                    "",
+                    "   ",
+                    "a".repeat(1_025),
+                    "a".repeat(100_000),
+                    "Mozilla/5.0\r",
+                    "Mozilla/5.0\n",
+                    "Mozilla/5.0\r\nX-Test: 1",
+                    "Mozilla/5.0\u0000",
+                    "Mozilla/5.0\u007f",
+                )
+            for (badUa in invalidUserAgents) {
+                val session = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+                try {
+                    val result =
+                        assertIs<PluginCookieCheckResultV1.Success>(
+                            session.check(
+                                CookieSnapshotV1(
+                                    cookies = listOf(CookieValueV1("$ORIGIN/api/cookie", "session", "valid")),
+                                    userAgent = badUa,
+                                ),
+                            ),
+                        )
+                    assertFalse(
+                        result.value.credential.jsonObject
+                            .getValue("hasUserAgent")
+                            .jsonPrimitive.boolean,
+                        "Expected bad UA to be omitted: $badUa",
+                    )
+                } finally {
+                    session.close()
+                }
+
+                val accounts = RecordingAccountService()
+                val handler = cookieHandler(accounts)
+                try {
+                    handler.perform("login")
+                    assertTrue(
+                        handler.checkCookies(
+                            LoginCookieSnapshot(
+                                values = listOf(LoginCookieValue("$ORIGIN/api/cookie", "session", "valid")),
+                                userAgent = badUa,
+                            ),
+                        ),
+                    )
+                    val saved = assertIs<PluginAccountCredentialV1>(accounts.added.single().second)
+                    assertFalse(
+                        saved.credential.jsonObject
+                            .getValue("hasUserAgent")
+                            .jsonPrimitive.boolean,
+                    )
+                } finally {
+                    handler.close()
+                }
+            }
+
+            val maxLenSession = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+            try {
+                val maxUa = "u".repeat(1_024)
+                val result =
+                    assertIs<PluginCookieCheckResultV1.Success>(
+                        maxLenSession.check(
+                            CookieSnapshotV1(
+                                cookies = listOf(CookieValueV1("$ORIGIN/api/cookie", "session", "valid")),
+                                userAgent = maxUa,
+                            ),
+                        ),
+                    )
+                assertEquals(
+                    maxUa,
+                    result.value.credential.jsonObject
+                        .getValue("userAgent")
+                        .jsonPrimitive.content,
+                )
+            } finally {
+                maxLenSession.close()
+            }
+        }
+
+    @Test
+    fun v2FlowExpiresWithoutExtendingItsLifetimeAndRejectsClosedOrRetiredResults() =
+        runBlocking {
+            plugin = install(LOGIN_SCRIPT, v2Manifest())
+            val session =
+                async {
+                    PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy, nowEpochMillis = { now }).begin(plugin, "cookie", ORIGIN, "en")
+                }.await()
+            assertIs<PluginCookieCheckResultV1.Pending>(async { session.check(wireSnapshot("pending")) }.await())
+            now += 15 * 60 * 1000L + 1
+            assertEquals("login.expired", assertFailsWith<PluginLoginException> { session.check(wireSnapshot("valid")) }.code)
+            session.close()
+            val retired = async { PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en") }.await()
+            assertIs<PluginCookieCheckResultV1.Success>(async { retired.check(wireSnapshot("valid")) }.await())
+            pool.retire(plugin)
+            assertFailsWith<CancellationException> { retired.check(wireSnapshot("valid")) }
+            retired.close()
+        }
+
+    @Test
+    fun closingCookieFlowRejectsAnInflightSuccessfulResult() =
+        runBlocking {
+            plugin = install(LOGIN_SCRIPT, v2Manifest())
+            pool.close()
+            val gate = GateTransport()
+            pool = PluginRuntimePool(fileSystem, gate)
+            val session = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy).begin(plugin, "cookie", ORIGIN, "en")
+            val checking = async { session.check(wireSnapshot("valid")) }
+            gate.started.await()
+            val closing = async(start = CoroutineStart.UNDISPATCHED) { session.close() }
+            gate.release.complete(Unit)
+            assertFailsWith<CancellationException> { checking.await() }
+            closing.await()
+        }
+
+    @Test
+    fun v2AccountSaveRetryReusesTheVerifiedResultWithoutReexchangingRemoteState() =
+        runBlocking {
+            plugin =
+                install("let checks = 0;\n" + cookieScript("if (++checks > 1) throw new Error('replayed login exchange');"), v2Manifest())
+            val accounts = RecordingAccountService().apply { addFailure = IllegalStateException("save failed") }
+            var completed = 0
+            val handler = cookieHandler(accounts) { completed++ }
+            try {
+                handler.perform("login")
+                assertFalse(handler.checkCookies(cookieSnapshot("valid")))
+                assertEquals("save failed", handler.state.value.error)
+                pool.closeIdle()
+                accounts.addFailure = null
+                assertTrue(handler.checkCookies(cookieSnapshot("pending")))
+                assertEquals(1, accounts.added.size)
+                assertEquals(1, completed)
+                assertFalse(handler.checkCookies(cookieSnapshot("valid")))
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun overlappingVerifiedCookieCallbacksSaveAndCompleteOnlyOnce() =
+        runBlocking {
+            plugin = install(LOGIN_SCRIPT, v2Manifest())
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val accounts =
+                RecordingAccountService().apply {
+                    beforeAdd = {
+                        started.complete(Unit)
+                        release.await()
+                    }
+                }
+            var completed = 0
+            val handler = cookieHandler(accounts) { completed++ }
+            try {
+                handler.perform("login")
+                val first = async { handler.checkCookies(cookieSnapshot("valid")) }
+                started.await()
+                val overlap = async(start = CoroutineStart.UNDISPATCHED) { handler.checkCookies(cookieSnapshot("valid")) }
+                val skipped = overlap.isCompleted
+                release.complete(Unit)
+                assertTrue(first.await())
+                val overlapResult = overlap.await()
+                assertTrue(skipped, "Overlapping save must be skipped immediately")
+                assertFalse(overlapResult)
+                assertEquals(1, accounts.added.size)
+                assertEquals(1, completed)
+            } finally {
+                release.complete(Unit)
+                handler.close()
+            }
+        }
+
+    @Test
+    fun closedOrExpiredCookieFlowsCannotCommitWhileAccountSaveWaits() =
+        runBlocking {
+            for (expire in listOf(false, true)) {
+                plugin = install(LOGIN_SCRIPT, v2Manifest())
+                val started = CompletableDeferred<Unit>()
+                val release = CompletableDeferred<Unit>()
+                val accounts =
+                    RecordingAccountService().apply {
+                        beforeAdd = {
+                            started.complete(Unit)
+                            release.await()
+                        }
+                    }
+                var completed = 0
+                val handler = cookieHandler(accounts, clock = { now }) { completed++ }
+                try {
+                    handler.perform("login")
+                    val checking = async { handler.checkCookies(cookieSnapshot("valid")) }
+                    started.await()
+                    if (expire) now += 15 * 60 * 1000L + 1 else handler.clear()
+                    release.complete(Unit)
+                    if (expire) assertFalse(checking.await()) else assertFailsWith<CancellationException> { checking.await() }
+                    assertTrue(accounts.added.isEmpty())
+                    assertEquals(0, completed)
+                } finally {
+                    release.complete(Unit)
+                    handler.close()
+                }
+            }
+        }
+
+    @Test
+    fun qrPollKeepsItsFlowAcrossRuntimeEvictionAndRetriesOnlyTheLocalSave() =
+        runBlocking {
+            var exchanges = 0
+            pool.close()
+            pool =
+                PluginRuntimePool(
+                    fileSystem,
+                    object : NoopTransport() {
+                        override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+                            exchanges++
+                            return super.execute(request)
+                        }
+                    },
+                )
+            plugin =
+                installQr(
+                    """
+                    if (request.pendingPayload.flow !== request.flowId) throw new Error("flow changed");
+                    if (!request.pendingPayload.scanned) {
+                      return { type: "qrPending", scanned: true, pendingPayload: { flow: request.flowId, scanned: true } };
+                    }
+                    await flare.http.request({ url: request.origin + "/exchange" });
+                    return success(request, { cookies: ["session=fake"], refreshToken: "fake-refresh" });
+                    """.trimIndent(),
+                )
+            val accounts = RecordingAccountService().apply { addFailure = IllegalStateException("save failed") }
+            val handler = qrHandler(accounts)
+            try {
+                val login = async { handler.perform("login") }
+                withTimeout(5_000) { handler.state.first { it.qrCode?.scanned == true } }
+                pool.closeIdle()
+                login.await()
+                assertEquals("save failed", handler.state.value.error)
+                assertTrue(accounts.added.isEmpty())
+                accounts.addFailure = null
+                pool.closeIdle()
+                handler.perform("login")
+                assertEquals(1, exchanges)
+                val saved = assertIs<PluginAccountCredentialV1>(accounts.added.single().second)
+                assertEquals(
+                    "fake-refresh",
+                    saved.credential.jsonObject
+                        .getValue("refreshToken")
+                        .jsonPrimitive.content,
+                )
+                assertNull(handler.state.value.qrCode)
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrRetirementBetweenPollsCancelsTheActiveCode() =
+        runBlocking {
+            plugin = installQr("return { type: 'qrPending', scanned: true };")
+            val accounts = RecordingAccountService()
+            val handler = qrHandler(accounts)
+            try {
+                val login = async { handler.perform("login") }
+                withTimeout(5_000) { handler.state.first { it.qrCode?.scanned == true } }
+                pool.retire(plugin)
+                assertFailsWith<CancellationException> { login.await() }
+                assertNull(handler.state.value.qrCode)
+                assertEquals("Plugin reloaded. Start login again.", handler.state.value.error)
+                assertTrue(accounts.added.isEmpty())
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrRetirementWaitsUntilTheCredentialWriteFinishes() =
+        runBlocking {
+            plugin = installQr("return success(request, { token: 'qr' });")
+            val checked = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val accounts =
+                RecordingAccountService().apply {
+                    afterCommitCheck = {
+                        withContext(NonCancellable) {
+                            checked.complete(Unit)
+                            release.await()
+                        }
+                    }
+                }
+            val handler = qrHandler(accounts)
+            try {
+                val login = async { handler.perform("login") }
+                withTimeout(5_000) { checked.await() }
+                withTimeout(5_000) {
+                    assertFailsWith<PluginSessionBusyException> { pool.retire(plugin) }
+                }
+                assertTrue(plugin.session.isActive)
+                release.complete(Unit)
+                login.await()
+                assertEquals(
+                    ACCOUNT_ID,
+                    accounts.added
+                        .single()
+                        .first.accountKey.id,
+                )
+                pool.retire(plugin)
+                assertFalse(plugin.session.isActive)
+            } finally {
+                release.complete(Unit)
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrCanReturnToWaitingForAScanWithoutReplacingTheCode() =
+        runBlocking {
+            plugin =
+                installQr(
+                    """
+                    const scanned = request.pendingPayload.step === undefined;
+                    return { type: "qrPending", scanned, pendingPayload: { step: 1 } };
+                    """.trimIndent(),
+                )
+            val handler = qrHandler(RecordingAccountService())
+            try {
+                val login = async { handler.perform("login") }
+                val scanned = withTimeout(5_000) { handler.state.first { it.qrCode?.scanned == true } }
+                val waiting = withTimeout(5_000) { handler.state.first { it.qrCode?.scanned == false } }
+                assertEquals(requireNotNull(scanned.qrCode?.content), waiting.qrCode?.content)
+                handler.perform("cancel")
+                assertFailsWith<CancellationException> { login.await() }
+                assertNull(handler.state.value.qrCode)
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrExpiryDropsTheCodeAndRetryCreatesANewChallenge() =
+        runBlocking {
+            plugin = installQr("return { type: 'qrExpired' };", content = "request.flowId")
+            val handler = qrHandler(RecordingAccountService())
+            try {
+                val codes = mutableListOf<String>()
+                repeat(2) {
+                    val login = async { handler.perform("login") }
+                    val active = withTimeout(5_000) { handler.state.first { it.qrCode?.content != null } }
+                    codes += requireNotNull(active.qrCode?.content)
+                    login.await()
+                    assertNull(requireNotNull(handler.state.value.qrCode).content)
+                }
+                assertEquals(2, codes.distinct().size)
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrHostExpiresBeforeAnyPollWhenTheChallengeLifetimeIsShorterThanTheInterval() =
+        runBlocking {
+            plugin = installQr("throw new Error('polled an expired code');", lifetime = 25)
+            val handler = qrHandler(RecordingAccountService())
+            try {
+                handler.perform("login")
+                assertNull(handler.state.value.error)
+                assertNull(requireNotNull(handler.state.value.qrCode).content)
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrCancellationWhileSavingPreventsACommit() =
+        runBlocking {
+            plugin = installQr("return success(request, { token: 'qr' });")
+            val started = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            val accounts =
+                RecordingAccountService().apply {
+                    beforeAdd = {
+                        started.complete(Unit)
+                        release.await()
+                    }
+                }
+            val handler = qrHandler(accounts)
+            try {
+                val login = async { handler.perform("login") }
+                withTimeout(5_000) { started.await() }
+                handler.clear()
+                release.complete(Unit)
+                assertFailsWith<CancellationException> { login.await() }
+                assertTrue(accounts.added.isEmpty())
+                assertNull(handler.state.value.qrCode)
+            } finally {
+                release.complete(Unit)
+                handler.close()
+            }
+        }
+
+    @Test
+    fun qrReloginRejectsTheWrongAccount() =
+        runBlocking {
+            plugin = installQr("return success(request, { token: 'qr' });")
+            val accounts = RecordingAccountService()
+            val target = ReloginTarget(MicroBlogKey("other-account", "plugin.example"), "TestPlugin")
+            val handler = qrHandler(accounts, target)
+            try {
+                handler.perform("login")
+                assertEquals("Relogin account does not match", handler.state.value.error)
+                assertTrue(accounts.added.isEmpty())
+            } finally {
+                handler.close()
+            }
+        }
+
+    @Test
+    fun apiV2LoginAcceptsMangaAndPostMutateWithoutPostDetail() =
+        runBlocking<Unit> {
+            val mangaManifest =
+                """
+                {
+                  "schemaVersion": 1,
+                  "apiVersion": 2,
+                  "id": "$PLUGIN_ID",
+                  "version": "1.0.0",
+                  "defaultLocale": "en",
+                  "name": "Manga login test",
+                  "permissions": { "mediaNetwork": true },
+                  "platform": {
+                    "id": "TestPlugin",
+                    "name": "Test platform",
+                    "capabilities": {
+                      "flare.datasource.manga/v1": {
+                        "operations": { "detail": {}, "pages": {} }
+                      },
+                      "flare.datasource.post/v1": {
+                        "operations": { "mutate": {} }
+                      }
+                    },
+                    "loginMethods": [
+                      {
+                        "id": "form",
+                        "interaction": "Form",
+                        "title": "Form",
+                        "fields": [
+                          { "id": "token", "type": "Secret", "label": "Token" },
+                          { "id": "mode", "type": "Text", "label": "Mode", "required": false }
+                        ]
+                      }
+                    ]
+                  }
+                }
+                """.trimIndent()
+            val mangaScript =
+                """
+                defineFlareSocialPlugin({
+                  login: {
+                    form: {
+                      async begin(request) {
+                        const capabilities =
+                          request.values.mode === "mutateOnly"
+                            ? { "flare.datasource.post/v1": ["mutate"] }
+                            : { "flare.datasource.manga/v1": ["detail", "pages"], "flare.datasource.post/v1": ["mutate"] };
+                        return {
+                          type: "success",
+                          value: {
+                            accountId: "account-1",
+                            origin: request.origin,
+                            credential: { token: request.values.token },
+                            profile: {
+                              key: { id: "account-1", host: "plugin.example" },
+                              handle: "test@plugin.example",
+                              displayName: "Test"
+                            },
+                            capabilities
+                          }
+                        };
+                      }
+                    }
+                  },
+                  capabilities: {
+                    manga: {
+                      async detail(req) { return { key: req.key, title: "Manga" }; },
+                      async pages() { return { pages: [] }; }
+                    },
+                    post: {
+                      async mutate() { return { type: "noChange" }; }
+                    }
+                  }
+                });
+                """.trimIndent()
+            val mangaPlugin = install(mangaScript, mangaManifest)
+            val coordinator = PluginFormLoginCoordinatorV1(pool, FixedEntropy)
+            val negotiated =
+                coordinator.login(
+                    plugin = mangaPlugin,
+                    methodId = "form",
+                    origin = ORIGIN,
+                    locale = "en",
+                    values = mapOf("token" to "secret", "mode" to "full"),
+                )
+            assertEquals(
+                mapOf(
+                    "flare.datasource.manga/v1" to setOf("detail", "pages"),
+                    "flare.datasource.post/v1" to setOf("mutate"),
+                ),
+                negotiated.capabilities,
+            )
+            // Negotiating post.mutate alone without any displayable capability must still fail
+            assertFailsWith<Exception> {
+                coordinator.login(
+                    plugin = mangaPlugin,
+                    methodId = "form",
+                    origin = ORIGIN,
+                    locale = "en",
+                    values = mapOf("token" to "secret", "mode" to "mutateOnly"),
+                )
+            }
+        }
+
+    private suspend fun installQr(
+        poll: String,
+        content: String = "'https://plugin.example/scan'",
+        lifetime: Long = 10_000,
+    ): RunningPluginV1 =
+        install(
+            LOGIN_SCRIPT.replace(
+                "login: {",
+                """
+                login: {
+                  qr: {
+                    begin(request) {
+                      return { type: "qrCode", content: $content, expiresInMillis: $lifetime, pollIntervalMillis: 1000,
+                        pendingPayload: { flow: request.flowId } };
+                    },
+                    async poll(request) { $poll }
+                  },
+                """.trimIndent(),
+            ),
+            v2Manifest().replace(
+                "\"loginMethods\": [",
+                "\"loginMethods\": [{ \"id\": \"qr\", \"interaction\": \"QrCode\", \"title\": \"Scan\" },",
+            ),
+        )
+
+    private fun CoroutineScope.qrHandler(
         accounts: AccountService,
-        onSuccess: () -> Unit = {},
+        target: ReloginTarget? = null,
     ): PluginLoginMethodHandlerV1 {
         val oauth = oauthCoordinator()
         return PluginLoginMethodHandlerV1(
             plugin = plugin,
             method =
-                plugin.installed.manifest.platform.loginMethods
-                    .single { it.id == "cookie" },
-            context = LoginContext(host = "plugin.example", methodType = LoginMethodType.WebCookie, onSuccess = onSuccess),
+                plugin.installed.manifest.socialPlatform.loginMethods
+                    .single { it.id == "qr" },
+            context = LoginContext("plugin.example", LoginMethodType.QrConnect, onSuccess = {}, reloginTarget = target),
             oauth = oauth,
             oauthCallbacks = PluginOAuthCallbackCoordinatorV1(oauth, accounts),
             form = PluginFormLoginCoordinatorV1(pool, FixedEntropy),
             webCookie = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy),
             accountService = accounts,
             coroutineScope = this,
+            runtimePool = pool,
+        )
+    }
+
+    private fun wireSnapshot(value: String) = CookieSnapshotV1(listOf(CookieValueV1("$ORIGIN/api/cookie", "session", value)))
+
+    private fun v2Manifest() = LOGIN_MANIFEST.replace("\"apiVersion\": 1", "\"apiVersion\": 2")
+
+    private fun cookieScript(check: String) =
+        LOGIN_SCRIPT.replace(
+            "const session = request.cookies.cookies.find(it => it.name === \"session\");",
+            "const session = request.cookies.cookies.find(it => it.name === \"session\");\n$check",
+        )
+
+    private fun cookieSnapshot(value: String) =
+        LoginCookieSnapshot(values = listOf(LoginCookieValue("$ORIGIN/api/cookie", "session", value)))
+
+    private fun CoroutineScope.cookieHandler(
+        accounts: AccountService,
+        clock: () -> Long = { System.currentTimeMillis() },
+        onSuccess: () -> Unit = {},
+    ): PluginLoginMethodHandlerV1 {
+        val oauth = oauthCoordinator()
+        return PluginLoginMethodHandlerV1(
+            plugin = plugin,
+            method =
+                plugin.installed.manifest.socialPlatform.loginMethods
+                    .single { it.id == "cookie" },
+            context = LoginContext(host = "plugin.example", methodType = LoginMethodType.WebCookie, onSuccess = onSuccess),
+            oauth = oauth,
+            oauthCallbacks = PluginOAuthCallbackCoordinatorV1(oauth, accounts),
+            form = PluginFormLoginCoordinatorV1(pool, FixedEntropy),
+            webCookie = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy, nowEpochMillis = clock),
+            accountService = accounts,
+            coroutineScope = this,
+            runtimePool = pool,
         )
     }
 
@@ -729,7 +1492,7 @@ class PluginLoginCoordinatorV1Test {
         PluginLoginMethodHandlerV1(
             plugin = plugin,
             method =
-                plugin.installed.manifest.platform.loginMethods
+                plugin.installed.manifest.socialPlatform.loginMethods
                     .single { it.id == "oauth" },
             context = LoginContext(host = "plugin.example", methodType = LoginMethodType.OAuth, onSuccess = onSuccess),
             oauth = oauth,
@@ -738,6 +1501,7 @@ class PluginLoginCoordinatorV1Test {
             webCookie = PluginWebCookieLoginCoordinatorV1(pool, FixedEntropy),
             accountService = accounts,
             coroutineScope = this,
+            runtimePool = pool,
         )
 
     private fun oauthCoordinator(
@@ -778,6 +1542,8 @@ private class RecordingAccountService : AccountService {
 
     val added = mutableListOf<Pair<UiAccount, Any>>()
     var addFailure: Throwable? = null
+    var beforeAdd: suspend () -> Unit = {}
+    var afterCommitCheck: suspend () -> Unit = {}
 
     override fun accountServiceFlow(accountType: AccountType): Flow<MicroblogDataSource> = emptyFlow()
 
@@ -787,7 +1553,11 @@ private class RecordingAccountService : AccountService {
         account: UiAccount,
         credential: T,
         serializer: KSerializer<T>,
+        beforeCommit: () -> Unit,
     ) {
+        beforeAdd()
+        beforeCommit()
+        afterCommitCheck()
         addFailure?.let { throw it }
         added += account to credential
     }

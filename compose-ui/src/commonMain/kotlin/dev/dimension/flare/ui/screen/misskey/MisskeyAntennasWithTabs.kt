@@ -7,15 +7,13 @@ import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Thumbtack
 import compose.icons.fontawesomeicons.solid.ThumbtackSlash
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.tab_settings_add
-import dev.dimension.flare.compose.ui.tab_settings_remove
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.platform.PlatformIconButton
 import dev.dimension.flare.ui.component.uiListItemComponent
 import dev.dimension.flare.ui.model.UiList
 import dev.dimension.flare.ui.model.onSuccess
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 public fun LazyListScope.misskeyAntennasWithTabs(
     state: MisskeyAntennasListWithTabsPresenter.State,
@@ -46,12 +44,12 @@ public fun LazyListScope.misskeyAntennasWithTabs(
                         if (it) {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.ThumbtackSlash,
-                                contentDescription = stringResource(Res.string.tab_settings_add),
+                                contentDescription = composeString(ComposeUiString.tab_settings_add),
                             )
                         } else {
                             FAIcon(
                                 imageVector = FontAwesomeIcons.Solid.Thumbtack,
-                                contentDescription = stringResource(Res.string.tab_settings_remove),
+                                contentDescription = composeString(ComposeUiString.tab_settings_remove),
                             )
                         }
                     }

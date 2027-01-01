@@ -26,7 +26,8 @@ before(async () => {
 	const imports = {
 		'@flare/web-presenters/homeTimelineWithTabs.svelte': './fixture.mjs',
 		'$lib/components/AppTopBar.svelte': './TopBar.mjs',
-		'$lib/components/FaIcon.svelte': './Empty.mjs',
+		'$lib/components/FaIcon.svelte': './FaIcon.mjs',
+		'$lib/components/tabIcon': new URL('../src/lib/components/tabIcon.ts', import.meta.url).href,
 		'$lib/components/home/HomeTimelineTabPanel.svelte': './Empty.mjs',
 		'$lib/i18n/uiStrings': './fixture.mjs',
 		'$lib/paraglide/messages.js': './fixture.mjs',
@@ -43,6 +44,7 @@ before(async () => {
 		'TopBar'
 	);
 	await compileComponent('', 'Empty');
+	await compileComponent('<script>let { name } = $props();</script><span data-icon={name}></span>', 'FaIcon');
 	await fs.writeFile(path.join(directory, 'fixture.mjs'), `
 		let tabs = [];
 		export function setTabs(value) { tabs = value; }
@@ -63,6 +65,20 @@ before(async () => {
 
 after(async () => {
 	if (directory) await fs.rm(directory, { recursive: true, force: true });
+});
+
+test('imported plugin tabs use their fallback while ordinary URL tabs load their image', () => {
+	const tab = {
+		type: 'UiSourceTimelineTabItem', id: 'forum', key: 'forum', enabled: true,
+		title: { type: 'Raw', string: 'Forum' },
+	};
+	const url = 'https://cdn.example/forum.png';
+	setTabs([{ ...tab, icon: { type: 'Url', url, pluginId: 'example.forums', fallback: 'Featured' } }]);
+	const imported = render(HomePage).body;
+	assert.doesNotMatch(imported, /<img\b/);
+	assert.match(imported, /data-icon="Featured"/);
+	setTabs([{ ...tab, icon: { type: 'Url', url } }]);
+	assert.ok(render(HomePage).body.includes(`src="${url}"`));
 });
 
 for (const type of ['UiSourceTimelineTabItem', 'UiGroupTimelineTabItem']) {

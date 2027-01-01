@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class NotificationsTimelineResponse (
+internal class NotificationsTimelineResponse (
 
     @SerialName(value = "data")
     val `data`: NotificationsTimelineData,

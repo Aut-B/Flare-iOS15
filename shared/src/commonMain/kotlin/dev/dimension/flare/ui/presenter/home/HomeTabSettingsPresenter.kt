@@ -229,6 +229,7 @@ public class HomeTabSettingsPresenter : PresenterBase<HomeTabSettingsPresenter.S
             override fun hasLayoutAppearanceOverride(tab: UiTimelineTabItem): Boolean =
                 tab.appearancePatch.hasAny(
                     AppearanceKeys.TimelineDisplayMode,
+                    AppearanceKeys.GalleryContentDisplay,
                     AppearanceKeys.FullWidthPost,
                     AppearanceKeys.PostActionStyle,
                     AppearanceKeys.ShowNumbers,
@@ -392,6 +393,9 @@ internal fun buildAppearancePatch(
                 .set(AppearanceKeys.FullWidthPost, fullWidthPost)
                 .set(AppearanceKeys.PostActionStyle, postActionStyle)
                 .set(AppearanceKeys.ShowNumbers, showNumbers)
+        if (existingPatch?.contains(AppearanceKeys.GalleryContentDisplay) == true) {
+            patch = patch.set(AppearanceKeys.GalleryContentDisplay, existingPatch[AppearanceKeys.GalleryContentDisplay])
+        }
     }
     if (displayEnabled) {
         patch =

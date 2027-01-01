@@ -2,15 +2,18 @@ package dev.dimension.flare.data.platform
 
 import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.pixiv.PixivDataSource
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.model.tab.accountLoader
 import dev.dimension.flare.data.network.pixiv.PixivRankingMode
 import dev.dimension.flare.data.network.pixiv.PixivRestrict
+import dev.dimension.flare.data.network.pixiv.pixivShortLink
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformDataSourceContext
 import dev.dimension.flare.model.PlatformDeepLink
 import dev.dimension.flare.model.PlatformMetadata
+import dev.dimension.flare.model.PlatformShortLink
 import dev.dimension.flare.model.PlatformSpec
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiStrings
@@ -38,6 +41,8 @@ public data object PixivPlatformSpec :
             agentAliases = listOf("pxv", "p站"),
         )
     override val order: Int = 50
+    override val shortLink: PlatformShortLink = pixivShortLink
+    override val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Carousel
 
     internal val bookmarkTimelineSpec =
         TimelineSpec(
@@ -140,6 +145,34 @@ public data object PixivPlatformSpec :
             mode = PixivRankingMode.DayManga,
         )
 
+    internal val rankingDayAiTimelineSpec =
+        pixivRankingTimelineSpec(
+            id = PIXIV_RANKING_DAY_AI,
+            title = UiStrings.PixivRankingDayAi,
+            mode = PixivRankingMode.DayAi,
+        )
+
+    internal val rankingDayR18TimelineSpec =
+        pixivRankingTimelineSpec(
+            id = PIXIV_RANKING_DAY_R18,
+            title = UiStrings.PixivRankingDayR18,
+            mode = PixivRankingMode.DayR18,
+        )
+
+    internal val rankingWeekR18TimelineSpec =
+        pixivRankingTimelineSpec(
+            id = PIXIV_RANKING_WEEK_R18,
+            title = UiStrings.PixivRankingWeekR18,
+            mode = PixivRankingMode.WeekR18,
+        )
+
+    internal val rankingDayR18AiTimelineSpec =
+        pixivRankingTimelineSpec(
+            id = PIXIV_RANKING_DAY_R18_AI,
+            title = UiStrings.PixivRankingDayR18Ai,
+            mode = PixivRankingMode.DayR18Ai,
+        )
+
     override val timelineSpecs: ImmutableList<TimelineSpec<out TimelineSpec.Data>> =
         persistentListOf(
             CommonTimelineSpecs.home,
@@ -155,6 +188,10 @@ public data object PixivPlatformSpec :
             rankingWeekOriginalTimelineSpec,
             rankingWeekRookieTimelineSpec,
             rankingDayMangaTimelineSpec,
+            rankingDayAiTimelineSpec,
+            rankingDayR18TimelineSpec,
+            rankingWeekR18TimelineSpec,
+            rankingDayR18AiTimelineSpec,
         )
 
     override fun deepLinks(accountKey: MicroBlogKey): ImmutableList<PlatformDeepLink<*>> =
@@ -238,6 +275,10 @@ private const val PIXIV_RANKING_DAY_FEMALE: String = "pixiv.ranking.day_female"
 private const val PIXIV_RANKING_WEEK_ORIGINAL: String = "pixiv.ranking.week_original"
 private const val PIXIV_RANKING_WEEK_ROOKIE: String = "pixiv.ranking.week_rookie"
 private const val PIXIV_RANKING_DAY_MANGA: String = "pixiv.ranking.day_manga"
+private const val PIXIV_RANKING_DAY_AI: String = "pixiv.ranking.day_ai"
+private const val PIXIV_RANKING_DAY_R18: String = "pixiv.ranking.day_r18"
+private const val PIXIV_RANKING_WEEK_R18: String = "pixiv.ranking.week_r18"
+private const val PIXIV_RANKING_DAY_R18_AI: String = "pixiv.ranking.day_r18_ai"
 
 private fun pixivRankingTimelineSpec(
     id: String,

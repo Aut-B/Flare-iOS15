@@ -2,8 +2,10 @@ package dev.dimension.flare.ui.model.mapper
 
 import com.fleeksoft.ksoup.Ksoup
 import dev.dimension.flare.data.database.app.model.RssDisplayMode
+import dev.dimension.flare.data.network.rss.extractRssThumbnailUrl
 import dev.dimension.flare.data.network.rss.hasRssContent
 import dev.dimension.flare.data.network.rss.model.Feed
+import dev.dimension.flare.data.network.rss.resolveHttpMediaUrl
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiMedia
@@ -50,50 +52,51 @@ internal fun Feed.Atom.Entry.render(
     sourceLanguage: String? = null,
 ): UiTimelineV2 {
     val rawHtml = content?.value?.takeIf { it.hasRssContent() } ?: summary?.value
+    val link = links.firstOrNull { it.rel == null || it.rel == "alternate" }?.href ?: id
     val descHtml =
         rawHtml?.let {
-            Ksoup.parse(it)
+            Ksoup.parse(it, link)
         }
-    val img = descHtml?.select("img")?.firstOrNull()?.attr("src") ?: media?.thumbnail?.url
-    val link = links.firstOrNull { it.rel == null || it.rel == "alternate" }?.href ?: id
-    return UiTimelineV2.Feed(
-        title = title?.value?.takeIf { it.isNotEmpty() && it.isNotBlank() },
-        description = descHtml?.text(),
-        descriptionHtml = rawHtml,
-        url = link,
-        sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
-        source =
-            UiTimelineV2.Feed.Source(
-                name = sourceName,
-                icon = sourceIcon,
-            ),
-        media =
-            img?.let {
-                UiMedia.Image(
-                    url = it,
-                    previewUrl = it,
-                    description = null,
-                    height = 0f,
-                    width = 0f,
-                    sensitive = false,
-                    customHeaders =
-                        persistentMapOf(
-                            "Referer" to "https://${Url(link).host}/",
-                        ),
-                )
-            },
-        clickEvent =
-            displayMode.toFeedClickEvent(
-                url = link,
-                descriptionHtml = rawHtml,
-                title = title?.value,
-            ),
-        createdAt =
-            (published ?: updated)
-                ?.let { input -> parseRssDateToInstant(input) }
-                ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
-        accountType = AccountType.Guest,
-    ).bindMediaProxy()
+    val img = extractRssThumbnailUrl(descHtml?.body(), link) ?: resolveHttpMediaUrl(media?.thumbnail?.url, link)
+    return UiTimelineV2
+        .Feed(
+            title = title?.value?.takeIf { it.isNotEmpty() && it.isNotBlank() },
+            description = descHtml?.text(),
+            descriptionHtml = rawHtml,
+            url = link,
+            sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = sourceName,
+                    icon = sourceIcon,
+                ),
+            media =
+                img?.let {
+                    UiMedia.Image(
+                        url = it,
+                        previewUrl = it,
+                        description = null,
+                        height = 0f,
+                        width = 0f,
+                        sensitive = false,
+                        customHeaders =
+                            persistentMapOf(
+                                "Referer" to "https://${Url(link).host}/",
+                            ),
+                    )
+                },
+            clickEvent =
+                displayMode.toFeedClickEvent(
+                    url = link,
+                    descriptionHtml = rawHtml,
+                    title = title?.value,
+                ),
+            createdAt =
+                (published ?: updated)
+                    ?.let { input -> parseRssDateToInstant(input) }
+                    ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
+            accountType = AccountType.Guest,
+        ).bindMediaProxy()
 }
 
 internal fun Feed.Rss20.Item.render(
@@ -106,52 +109,50 @@ internal fun Feed.Rss20.Item.render(
     val rawHtml = contentEncoded?.takeIf { it.hasRssContent() } ?: description
     val descHtml =
         rawHtml?.let {
-            Ksoup.parse(it)
+            Ksoup.parse(it, url)
         }
     val img =
-        descHtml
-            ?.select("img")
-            ?.firstOrNull()
-            ?.attr("src")
-            ?.takeIf { it.isNotEmpty() } ?: mediaContent.firstOrNull()?.url
-    return UiTimelineV2.Feed(
-        title = title,
-        description = descHtml?.text(),
-        descriptionHtml = rawHtml,
-        url = url,
-        sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
-        source =
-            UiTimelineV2.Feed.Source(
-                name = sourceName,
-                icon = sourceIcon,
-            ),
-        media =
-            img?.let {
-                UiMedia.Image(
-                    url = it,
-                    previewUrl = it,
-                    description = null,
-                    height = 0f,
-                    width = 0f,
-                    sensitive = false,
-                    customHeaders =
-                        persistentMapOf(
-                            "Referer" to "https://${Url(link).host}/",
-                        ),
-                )
-            },
-        clickEvent =
-            displayMode.toFeedClickEvent(
-                url = url,
-                descriptionHtml = rawHtml,
-                title = title,
-            ),
-        createdAt =
-            (pubDate ?: dcDate)
-                ?.let { input -> parseRssDateToInstant(input) }
-                ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
-        accountType = AccountType.Guest,
-    ).bindMediaProxy()
+        extractRssThumbnailUrl(descHtml?.body(), url)
+            ?: mediaContent.firstNotNullOfOrNull { resolveHttpMediaUrl(it.url, url) }
+    return UiTimelineV2
+        .Feed(
+            title = title,
+            description = descHtml?.text(),
+            descriptionHtml = rawHtml,
+            url = url,
+            sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = sourceName,
+                    icon = sourceIcon,
+                ),
+            media =
+                img?.let {
+                    UiMedia.Image(
+                        url = it,
+                        previewUrl = it,
+                        description = null,
+                        height = 0f,
+                        width = 0f,
+                        sensitive = false,
+                        customHeaders =
+                            persistentMapOf(
+                                "Referer" to "https://${Url(link).host}/",
+                            ),
+                    )
+                },
+            clickEvent =
+                displayMode.toFeedClickEvent(
+                    url = url,
+                    descriptionHtml = rawHtml,
+                    title = title,
+                ),
+            createdAt =
+                (pubDate ?: dcDate)
+                    ?.let { input -> parseRssDateToInstant(input) }
+                    ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
+            accountType = AccountType.Guest,
+        ).bindMediaProxy()
 }
 
 internal fun Feed.RDF.Item.render(
@@ -164,47 +165,48 @@ internal fun Feed.RDF.Item.render(
     val rawHtml = contentEncoded?.takeIf { it.hasRssContent() } ?: description
     val descHtml =
         rawHtml?.let {
-            Ksoup.parse(it)
+            Ksoup.parse(it, url)
         }
-    val img = descHtml?.select("img")?.firstOrNull()?.attr("src")
-    return UiTimelineV2.Feed(
-        title = title,
-        description = descHtml?.text(),
-        descriptionHtml = rawHtml,
-        url = url,
-        sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
-        source =
-            UiTimelineV2.Feed.Source(
-                name = sourceName,
-                icon = sourceIcon,
-            ),
-        media =
-            img?.let {
-                UiMedia.Image(
-                    url = it,
-                    previewUrl = it,
-                    description = null,
-                    height = 0f,
-                    width = 0f,
-                    sensitive = false,
-                    customHeaders =
-                        persistentMapOf(
-                            "Referer" to "https://${Url(link).host}/",
-                        ),
-                )
-            },
-        clickEvent =
-            displayMode.toFeedClickEvent(
-                url = url,
-                descriptionHtml = rawHtml,
-                title = title,
-            ),
-        createdAt =
-            date
-                ?.let { input -> parseRssDateToInstant(input) }
-                ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
-        accountType = AccountType.Guest,
-    ).bindMediaProxy()
+    val img = extractRssThumbnailUrl(descHtml?.body(), url)
+    return UiTimelineV2
+        .Feed(
+            title = title,
+            description = descHtml?.text(),
+            descriptionHtml = rawHtml,
+            url = url,
+            sourceLanguages = listOfNotNull(sourceLanguage).toPersistentList(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = sourceName,
+                    icon = sourceIcon,
+                ),
+            media =
+                img?.let {
+                    UiMedia.Image(
+                        url = it,
+                        previewUrl = it,
+                        description = null,
+                        height = 0f,
+                        width = 0f,
+                        sensitive = false,
+                        customHeaders =
+                            persistentMapOf(
+                                "Referer" to "https://${Url(link).host}/",
+                            ),
+                    )
+                },
+            clickEvent =
+                displayMode.toFeedClickEvent(
+                    url = url,
+                    descriptionHtml = rawHtml,
+                    title = title,
+                ),
+            createdAt =
+                date
+                    ?.let { input -> parseRssDateToInstant(input) }
+                    ?.toUi() ?: Instant.fromEpochMilliseconds(0L).toUi(),
+            accountType = AccountType.Guest,
+        ).bindMediaProxy()
 }
 
 private fun RssDisplayMode.toFeedClickEvent(

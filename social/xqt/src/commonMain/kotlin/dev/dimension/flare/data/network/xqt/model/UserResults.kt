@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param result
  */
 @Serializable
-internal data class UserResults(
+internal class UserResults(
     @SerialName(value = "result")
     val result: UserUnion? = null,
 )

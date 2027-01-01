@@ -1,5 +1,6 @@
 package dev.dimension.flare.common
 
+import android.os.Build
 import coil3.ImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.asImage
@@ -10,6 +11,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.github.penfeizhou.animation.webp.WebPDrawable
 import com.github.penfeizhou.animation.webp.decode.WebPParser
+import dev.dimension.flare.ui.component.staticFirstFrame
 
 internal class AnimatedWebPDecoder(
     private val source: ImageSource,
@@ -26,11 +28,15 @@ internal class AnimatedWebPDecoder(
             result: SourceFetchResult,
             options: Options,
             imageLoader: ImageLoader,
-        ): Decoder? =
-            if (WebPParser.isAWebP(result.source.file().toString())) {
+        ): Decoder? {
+            if (options.staticFirstFrame && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                return null
+            }
+            return if (WebPParser.isAWebP(result.source.file().toString())) {
                 AnimatedWebPDecoder(result.source)
             } else {
                 null
             }
+        }
     }
 }

@@ -876,6 +876,39 @@ class WebPresenterRendererTest {
         )
     }
 
+    @Test
+    fun rendersNonNullJsonArrayElementDecodingWithoutUnnecessarySafeCalls() {
+        val presenter =
+            counterPresenter(
+                actions =
+                    listOf(
+                        ActionModel(
+                            name = "selectIndexes",
+                            args =
+                                listOf(
+                                    ArgumentModel(
+                                        name = "indexes",
+                                        webType = null,
+                                        ref = null,
+                                        callback = null,
+                                        array =
+                                            ArrayModel(
+                                                item = WebValueModel(webType = WebType.Int),
+                                                type = "kotlin.collections.List<kotlin.Int>",
+                                            ),
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+
+        val kotlin = WebPresenterRenderer.renderKotlin(listOf(presenter))
+
+        kotlin.assertContains(
+            """indexes = requireNotNull(requireNotNull(args)["indexes"]?.takeUnless { it == JsonNull }?.jsonArray?.map { item -> requireNotNull(item.jsonPrimitive).int }),""",
+        )
+    }
+
     private fun counterPresenter(
         properties: List<PropertyModel> =
             listOf(

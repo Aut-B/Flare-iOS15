@@ -253,6 +253,37 @@ private val UiStrings.androidStringRes: Int
 
             UiStrings.QrConnect -> R.string.login_button
 
+            UiStrings.Comments, UiStrings.ByPopularity, UiStrings.ByTime, UiStrings.Replies,
+            UiStrings.Quotes, UiStrings.Relevance, UiStrings.Recency, UiStrings.Likes, UiStrings.Oldest,
+            UiStrings.RepostedBy, UiStrings.LikedBy, UiStrings.Reactions, UiStrings.AllReactions,
+            UiStrings.Users, UiStrings.Hashtags, UiStrings.Top, UiStrings.Latest,
+            UiStrings.Creators, UiStrings.Realtime,
+            UiStrings.QrLoginNewCode, UiStrings.QrLoginRetrySave,
+            UiStrings.AccountEditTitle, UiStrings.AccountSettingsTitle, UiStrings.AccountEditProfile,
+            UiStrings.AccountEditSave, UiStrings.AccountEditDiscardTitle, UiStrings.AccountEditDiscardMessage,
+            UiStrings.AccountEditDiscardConfirm, UiStrings.AccountEditDisplayName, UiStrings.AccountEditBio,
+            UiStrings.AccountEditAvatar, UiStrings.AccountEditBanner, UiStrings.AccountEditChooseImage,
+            UiStrings.AccountEditEnterImageUrl, UiStrings.AccountEditRemoveImage,
+            UiStrings.AccountEditSectionProfileInfo, UiStrings.AccountEditSectionProfileFields,
+            UiStrings.AccountEditSectionIdentityLinks, UiStrings.AccountEditSectionAccountOptions,
+            UiStrings.AccountEditSectionPostingDefaults, UiStrings.AccountEditSectionPrivacy,
+            UiStrings.AccountEditSectionAccountSettings, UiStrings.AccountEditFieldLocation,
+            UiStrings.AccountEditFieldWebsite, UiStrings.AccountEditFieldBirthday, UiStrings.AccountEditFieldName,
+            UiStrings.AccountEditFieldNip05, UiStrings.AccountEditFieldLud16, UiStrings.AccountEditFieldPronouns,
+            UiStrings.AccountEditFieldLocked, UiStrings.AccountEditFieldBot, UiStrings.AccountEditFieldCat,
+            UiStrings.AccountEditFieldDiscoverable, UiStrings.AccountEditFieldExplorable,
+            UiStrings.AccountEditFieldHideOnlineStatus, UiStrings.AccountEditFieldAlwaysMarkNsfw,
+            UiStrings.AccountEditFieldDefaultPrivacy, UiStrings.AccountEditFieldDefaultSensitive,
+            UiStrings.AccountEditFieldProtected, UiStrings.AccountEditFieldCustomFields,
+            UiStrings.AccountEditFieldKeyPlaceholder, UiStrings.AccountEditFieldValuePlaceholder,
+            UiStrings.AccountEditAddField, UiStrings.AccountEditPrivacyPublic, UiStrings.AccountEditPrivacyUnlisted,
+            UiStrings.AccountEditPrivacyPrivate, UiStrings.NostrManageRelays, UiStrings.AccountEditErrorTooLong,
+            UiStrings.AccountEditErrorBlank, UiStrings.AccountEditErrorInvalidUrl, UiStrings.AccountEditErrorInvalidDate,
+            UiStrings.AccountEditReset, UiStrings.AccountEditNone, UiStrings.AccountEditRetry, UiStrings.AccountEditSaveFailed,
+            UiStrings.Videos, UiStrings.Original, UiStrings.Gallery, UiStrings.Novels,
+            UiStrings.StarterPacks, UiStrings.Clips, UiStrings.Pages, UiStrings.Plans,
+            -> R.string.login_button
+
             UiStrings.CredentialImport -> R.string.login_button
 
             UiStrings.ExternalSigner -> R.string.login_button
@@ -276,6 +307,14 @@ private val UiStrings.androidStringRes: Int
             UiStrings.PixivRankingWeekRookie -> R.string.pixiv_ranking_week_rookie_title
 
             UiStrings.PixivRankingDayManga -> R.string.pixiv_ranking_day_manga_title
+
+            UiStrings.PixivRankingDayAi -> R.string.pixiv_ranking_day_ai_title
+
+            UiStrings.PixivRankingDayR18 -> R.string.pixiv_ranking_day_r18_title
+
+            UiStrings.PixivRankingWeekR18 -> R.string.pixiv_ranking_week_r18_title
+
+            UiStrings.PixivRankingDayR18Ai -> R.string.pixiv_ranking_day_r18_ai_title
 
             UiStrings.Illustrations -> R.string.illustrations_title
 

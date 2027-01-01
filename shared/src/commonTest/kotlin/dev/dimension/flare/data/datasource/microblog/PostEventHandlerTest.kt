@@ -9,6 +9,8 @@ import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.createDatabaseDriver
 import dev.dimension.flare.data.datasource.microblog.handler.PostEventHandler
+import dev.dimension.flare.data.repository.SessionChallengeException
+import dev.dimension.flare.data.repository.SessionChallengePromptBus
 import dev.dimension.flare.di.startKoin
 import dev.dimension.flare.di.testSingle
 import dev.dimension.flare.memoryDatabaseBuilder
@@ -67,6 +69,7 @@ class PostEventHandlerTest : RobolectricTest() {
 
     @AfterTest
     fun tearDown() {
+        SessionChallengePromptBus.clearForTesting()
         db.close()
         stopKoin()
     }
@@ -218,6 +221,187 @@ class PostEventHandlerTest : RobolectricTest() {
             assertEquals(listOf(1), updatedPoll.ownVotes)
             assertEquals(1, updatedPoll.options[0].votesCount)
             assertEquals(3, updatedPoll.options[1].votesCount)
+            assertEquals(0.25f, updatedPoll.options[0].percentage)
+            assertEquals(0.75f, updatedPoll.options[1].percentage)
+        }
+
+    @Test
+    fun pollEventRecalculatesPercentagesFromZeroVotes() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(1),
+                ),
+            )
+            advanceUntilIdle()
+
+            val updatedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(listOf(1), updatedPoll.ownVotes)
+            assertEquals(0L, updatedPoll.options[0].votesCount)
+            assertEquals(1L, updatedPoll.options[1].votesCount)
+            assertEquals(0f, updatedPoll.options[0].percentage)
+            assertEquals(1f, updatedPoll.options[1].percentage)
+        }
+
+    @Test
+    fun pollEventWithEmptyOptionsIsIgnored() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(),
+                ),
+            )
+            advanceUntilIdle()
+
+            val savedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(emptyList(), savedPoll.ownVotes)
+            assertEquals(0, fakeRemoteHandler.callCount)
+        }
+
+    @Test
+    fun pollEventWithOutOfRangeOptionsIsIgnored() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = false,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Misskey.Vote(
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(-1, 5),
+                ),
+            )
+            advanceUntilIdle()
+
+            val savedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(emptyList(), savedPoll.ownVotes)
+            assertEquals(listOf(0L, 0L), savedPoll.options.map { it.votesCount })
+            assertEquals(0, fakeRemoteHandler.callCount)
+        }
+
+    @Test
+    fun pollEventPreservesVotersCountDenominatorForMultipleChoicePolls() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val poll =
+                UiPoll(
+                    id = "poll-multi",
+                    options =
+                        persistentListOf(
+                            UiPoll.Option(title = "A", votesCount = 0, percentage = 0f),
+                            UiPoll.Option(title = "B", votesCount = 0, percentage = 0f),
+                        ),
+                    multiple = true,
+                    ownVotes = persistentListOf(),
+                    voteEvent = null,
+                    expiresAt = null,
+                    votersCount = 0L,
+                )
+            insertPost(createPost(poll = poll))
+
+            handler = PostEventHandler(accountType = AccountType.Specific(accountKey), handler = fakeRemoteHandler)
+            handler.handleEvent(
+                PostEvent.Mastodon.Vote(
+                    id = "poll-multi",
+                    accountKey = accountKey,
+                    postKey = postKey,
+                    options = persistentListOf(0, 1),
+                ),
+            )
+            advanceUntilIdle()
+
+            val updatedPoll = assertNotNull(readPost()?.poll)
+            assertEquals(listOf(0, 1), updatedPoll.ownVotes)
+            assertEquals(listOf(1L, 1L), updatedPoll.options.map { it.votesCount })
+            assertEquals(listOf(1f, 1f), updatedPoll.options.map { it.percentage })
         }
 
     @Test
@@ -305,6 +489,92 @@ class PostEventHandlerTest : RobolectricTest() {
             assertTrue(!exists)
         }
 
+    @Test
+    fun sessionChallengeOnMutationRevertsCacheEmitsPromptAndRetriesOnCompletion() =
+        runTest {
+            startKoin {
+                modules(
+                    module {
+                        testSingle { db }
+                        testSingle<CoroutineScope> { this@runTest }
+                        testSingle<PlatformFormatter> { TestFormatter() }
+                    },
+                )
+            }
+
+            val initialBookmarkMenu =
+                semanticPostActionMenu(
+                    postKey = postKey,
+                    action = SemanticPostAction.Bookmark,
+                    actionToken = "tok-1",
+                    count = 3,
+                    accountKey = accountKey,
+                )
+            val updatedMenu =
+                semanticPostActionMenu(
+                    postKey = postKey,
+                    action = SemanticPostAction.Unbookmark,
+                    actionToken = "tok-2",
+                    count = 4,
+                    accountKey = accountKey,
+                )
+            insertPost(createPost(actions = persistentListOf(initialBookmarkMenu)))
+
+            val challenge =
+                SessionChallengeException(
+                    challengeId = "bookmark-challenge-1",
+                    accountKey = accountKey,
+                    platformId = "MangaPlat",
+                    challengeUrl = "https://manga.example/challenge",
+                    displayMessage = "Verify to bookmark",
+                )
+            var attempts = 0
+            handler =
+                PostEventHandler(
+                    accountType = AccountType.Specific(accountKey),
+                    handler =
+                        object : PostEventHandler.Handler {
+                            override suspend fun handle(
+                                event: PostEvent,
+                                updater: DatabaseUpdater,
+                            ) {
+                                attempts++
+                                if (attempts == 1) {
+                                    throw challenge
+                                }
+                                updater.updateActionMenu(postKey, updatedMenu)
+                            }
+                        },
+                )
+
+            val event =
+                PostEvent.Semantic(
+                    postKey = postKey,
+                    action = SemanticPostAction.Bookmark,
+                    actionToken = "tok-1",
+                    count = 3,
+                    accountKey = accountKey,
+                )
+            handler.handleEvent(event)
+            advanceUntilIdle()
+
+            // First attempt failed -> cache reverted to initial unbookmarked state and prompt emitted on bus.
+            val reverted = readPost()
+            assertNotNull(reverted)
+            assertEquals(listOf<ActionMenu>(initialBookmarkMenu), reverted.actions)
+            val prompt = SessionChallengePromptBus.tryReceive()
+            assertNotNull(prompt)
+            assertEquals("bookmark-challenge-1", prompt.exception.challengeId)
+
+            // Completing the challenge retries the mutation and persists the bookmarked state.
+            prompt.complete()
+            advanceUntilIdle()
+            assertEquals(2, attempts)
+            val completed = readPost()
+            assertNotNull(completed)
+            assertEquals(listOf<ActionMenu>(updatedMenu), completed.actions)
+        }
+
     private suspend fun insertPost(post: UiTimelineV2.Post) {
         db.statusDao().insert(
             DbStatus(
@@ -312,7 +582,6 @@ class PostEventHandlerTest : RobolectricTest() {
                 accountType = AccountType.Specific(accountKey),
                 content = post,
                 renderHash = post.renderHash,
-                text = post.searchText,
             ),
         )
     }

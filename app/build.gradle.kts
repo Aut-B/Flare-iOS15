@@ -34,11 +34,18 @@ if (project.file("google-services.json").exists()) {
 
 kotlin {
     compilerOptions {
+        allWarningsAsErrors.set(true)
         optIn.add("androidx.compose.material3.ExperimentalMaterial3ExpressiveApi")
     }
 }
 
 android {
+    sourceSets.getByName("androidTest").assets.srcDirs(
+        rootProject.file("feature/plugin/sdk/skill/flare-plugin/examples/translation-settings"),
+        rootProject.file("feature/plugin/sdk/skill/flare-plugin/examples/pixelfed/assets"),
+        rootProject.file("feature/plugin/test-fixtures"),
+    )
+
     val fdroid = rootProject.file("fdroid.properties")
     val fdroidProp = Properties()
     fdroidProp.load(fdroid.inputStream())
@@ -160,7 +167,6 @@ dependencies {
     implementation(libs.bundles.navigation3)
     implementation(libs.richtext.ui.material3)
     implementation(libs.androidx.browser)
-    implementation("net.java.dev.jna:jna:${libs.versions.jna.get()}@aar")
 
     // START Non-FOSS component
     if (project.file("google-services.json").exists()) {
@@ -168,7 +174,7 @@ dependencies {
         implementation(libs.firebase.crashlytics.ktx)
         implementation(libs.firebase.analytics.ktx)
         implementation(libs.kotlinx.coroutines.play.services)
-        implementation("com.google.mlkit:genai-prompt:1.0.0-beta5")
+        implementation("com.google.mlkit:genai-prompt:1.0.0")
         implementation("com.google.mlkit:genai-summarization:1.0.0-beta1")
     }
     // END Non-FOSS component

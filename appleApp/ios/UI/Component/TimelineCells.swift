@@ -71,12 +71,15 @@ final class ProfileMediaCollectionViewCell: UICollectionViewCell {
 final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     var onPreferredHeightChanged: ((CGFloat, CGFloat) -> Void)?
     var cachedPreferredHeight: ((CGFloat) -> CGFloat?)?
+    // Nested post views can keep expansion state until their deferred cleanup.
+    private(set) var hasLocalHeightChanges = false
 
     private var hostedView: UIView?
     private var hostedConstraints: [NSLayoutConstraint] = []
     private var hostedBottomConstraint: NSLayoutConstraint?
     private var timelineViewStorage: TimelineUIView?
     private var timelineCardStorage: AdaptiveTimelineCardUIView?
+    private var timelinePaddingStorage: MutablePaddingContainerView?
     private var placeholderCardStorage: AdaptiveTimelineCardUIView?
 
     // Rebuild-skip signature. When the incoming data + appearance + detail-key are
@@ -85,7 +88,7 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     private var lastRenderHash: Int32?
     private var lastItemKey: String?
     private var lastAppearance: TimelineUIKitAppearance?
-    private var lastDetailStatusKey: String?
+    private var lastDetailStatusKey: MicroBlogKey?
     private var lastAiTldrEnabled: Bool?
     private var pendingFreshMeasurement = false
     private var lastMeasuredWidth: CGFloat?
@@ -95,6 +98,7 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
         // Natural card content can exceed the cell's estimated height for one layout pass.
         clipsToBounds = true
         backgroundColor = .clear
+        backgroundConfiguration = .clear()
         contentView.backgroundColor = .clear
     }
 
@@ -125,6 +129,7 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
         if window == nil || hostedView !== timelineCardStorage {
             resetRenderSignature()
             timelineView.prepareForDeferredReuseCleanup()
+            hasLocalHeightChanges = false
         } else {
             timelineView.performDeferredPoolCleanup()
         }
@@ -157,6 +162,26 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     ) {
         let timelineView = resolvedTimelineView()
         let timelineCard = resolvedTimelineCard()
+        let horizontalPadding = TimelineHorizontalInsets.content
+        let post = data.timelineContentPost
+        let bottomPadding: CGFloat = if let post {
+            StatusPostLayoutMetrics.bottomPadding(
+                showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                    actions: Array(post.actions),
+                    postActionStyle: appearance.status.postActionStyle,
+                    postActionLayout: appearance.status.postActionLayout,
+                    isDetail: detailStatusKey == post.statusKey
+                )
+            )
+        } else {
+            8
+        }
+        timelinePaddingStorage?.insets = UIEdgeInsets(
+            top: post == nil ? 8 : StatusPostLayoutMetrics.topPadding,
+            left: horizontalPadding,
+            bottom: bottomPadding,
+            right: horizontalPadding
+        )
         timelineView.onLocalHeightInvalidated = { [weak self] in
             self?.handleLocalTimelineHeightInvalidated()
         }
@@ -170,20 +195,20 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
         timelineCard.configure(index: index, totalCount: totalCount)
 
         let itemKey = data.itemKey ?? ""
-        let detailKeyStr = detailStatusKey.map { String(describing: $0) } ?? ""
+        let renderHash = data.liveRenderHash
         let dataUnchanged =
-            lastRenderHash == data.renderHash &&
+            lastRenderHash == renderHash &&
             lastItemKey == itemKey &&
             lastAppearance == appearance &&
-            lastDetailStatusKey == detailKeyStr &&
+            lastDetailStatusKey == detailStatusKey &&
             lastAiTldrEnabled == aiTldrEnabled
 
         if !dataUnchanged {
             pendingFreshMeasurement = true
-            lastRenderHash = data.renderHash
+            lastRenderHash = renderHash
             lastItemKey = itemKey
             lastAppearance = appearance
-            lastDetailStatusKey = detailKeyStr
+            lastDetailStatusKey = detailStatusKey
             lastAiTldrEnabled = aiTldrEnabled
             timelineView.configure(
                 data: data,
@@ -224,8 +249,6 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     }
 
     func setHostedView(_ view: UIView?) {
-        contentConfiguration = nil
-        backgroundConfiguration = .clear()
         if hostedView === view {
             view?.invalidateIntrinsicContentSize()
             view?.setNeedsLayout()
@@ -261,21 +284,21 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     private func measuredHostedHeight(width: CGFloat) -> CGFloat {
         guard let hostedView else { return 0 }
 
-        if lastMeasuredWidth != width {
-            lastMeasuredWidth = width
-            pendingFreshMeasurement = true
-        }
-        if !pendingFreshMeasurement,
-           hostedView === timelineCardStorage,
+        if hostedView === timelineCardStorage,
+           !hasLocalHeightChanges || hasMeasuredHeight(for: width),
            let cachedHeight = cachedPreferredHeight?(width),
            cachedHeight > 0,
            cachedHeight.isFinite {
+            lastMeasuredWidth = width
+            pendingFreshMeasurement = false
             return cachedHeight
         }
+        lastMeasuredWidth = width
 
         if hostedView === timelineCardStorage {
-            let cardWrapperWidth: CGFloat = timelineCardStorage?.isMultipleColumn == true ? 4 : 0
-            timelineViewStorage?.prepareForFitting(width: max(width - cardWrapperWidth - 32, 1))
+            let cardWrapperWidth = timelineCardStorage?.isMultipleColumn == true ? 2 * TimelineHorizontalInsets.multiColumnCard : 0
+            let insets = timelinePaddingStorage?.insets ?? .zero
+            timelineViewStorage?.prepareForFitting(width: max(width - cardWrapperWidth - insets.left - insets.right, 1))
         }
 
         contentView.bounds = CGRect(x: 0, y: 0, width: width, height: contentView.bounds.height)
@@ -299,9 +322,8 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
     }
 
     private func handleLocalTimelineHeightInvalidated() {
-        // Cache is keyed by item+width only; we must skip the cached lookup once
-        // so the next measurement reflects the new local UI state (expanded
-        // content warning, show-more, summary) before refreshing the cache.
+        // Expanded text and async media geometry can differ between cells for the same row.
+        hasLocalHeightChanges = true
         pendingFreshMeasurement = true
         contentView.invalidateIntrinsicContentSize()
         contentView.setNeedsLayout()
@@ -322,7 +344,9 @@ final class TimelineUIKitCollectionViewCell: UICollectionViewCell {
             return timelineCardStorage
         }
         let card = AdaptiveTimelineCardUIView()
-        card.setContent(UIView.padding(resolvedTimelineView(), insets: UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)))
+        let padding = MutablePaddingContainerView(content: resolvedTimelineView())
+        timelinePaddingStorage = padding
+        card.setContent(padding)
         timelineCardStorage = card
         return card
     }

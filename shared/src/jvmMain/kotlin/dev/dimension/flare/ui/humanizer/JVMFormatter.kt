@@ -1,6 +1,6 @@
 package dev.dimension.flare.ui.humanizer
 
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import org.koin.core.annotation.Single
@@ -77,7 +77,7 @@ internal class JVMFormatter : PlatformFormatter {
 
     override fun formatAbsoluteInstant(instant: Instant): String {
         val now = Clock.System.now()
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val nowDate = now.toLocalDateTime(timeZone).date
         val instantDate = instant.toLocalDateTime(timeZone).date
         val daysDiff = instantDate.daysUntil(nowDate)

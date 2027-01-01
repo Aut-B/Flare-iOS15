@@ -25,6 +25,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonDecoder
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonNames
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -471,12 +472,16 @@ internal data class User(
     val coverImagePhone: String? = null,
     @SerialName("avatar_hd")
     val avatarHD: String? = null,
+    @SerialName("avatar_large")
+    val avatarLarge: String? = null,
     val like: Boolean? = null,
     @SerialName("like_me")
     val likeMe: Boolean? = null,
     val badge: Map<String, Long>? = null,
     @SerialName("special_follow")
     val specialFollow: Boolean? = null,
+    val name: String? = null,
+    val type: JsonPrimitive? = null,
 ) {
     val following: Boolean
         get() = following_?.booleanOrNull ?: following_?.longOrNull?.let { it != 0L } ?: false
@@ -558,6 +563,7 @@ internal data class StatusDetailItem(
     val status: Status? = null,
 )
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 internal data class Comment(
     @SerialName("disable_reply")
@@ -571,6 +577,8 @@ internal data class Comment(
     @SerialName("floor_number")
     val floorNumber: Long? = null,
     val text: String? = null,
+    @SerialName("text_raw")
+    val textRaw: String? = null,
     val restrictOperate: Long? = null,
     val source: String? = null,
     val user: User? = null,
@@ -578,10 +586,12 @@ internal data class Comment(
     val status: Status? = null,
     val clevel: Long? = null,
     @SerialName("like_count")
+    @JsonNames("like_counts")
     val likeCount: Long? = null,
     @SerialName("reply_count")
     val replyCount: Long? = null,
-    val liked: Boolean? = null,
+    @JsonNames("like")
+    val liked: JsonPrimitive? = null,
     val gid: Long? = null,
     @SerialName("match_ai_play_picture")
     val matchAIPlayPicture: Boolean? = null,
@@ -597,6 +607,14 @@ internal data class Comment(
     val bid: String? = null,
     val comments: JsonElement? = null,
     val pic: StatusPic? = null,
+    @SerialName("pic_num")
+    val picNum: Long? = null,
+    @SerialName("pic_ids")
+    val picIds: List<String>? = null,
+    @SerialName("pic_infos")
+    val picInfos: JsonElement? = null,
+    @SerialName("url_struct")
+    val urlStruct: JsonElement? = null,
     val analysis_extra: String? = null,
     @SerialName("total_number")
     val totalNumber: Long? = null,
@@ -612,6 +630,79 @@ internal data class Comment(
             } else {
                 null
             }
+
+    val picInfoList: List<CommentPicInfo>
+        get() = decodePicInfos(picInfos, picIds)
+
+    val urlStructList: List<CommentUrlStruct>
+        get() =
+            (urlStruct as? JsonArray)
+                ?.mapNotNull { element ->
+                    (element as? JsonObject)?.let {
+                        tryRun { JSON.decodeFromJsonElement<CommentUrlStruct>(it) }.getOrNull()
+                    }
+                }.orEmpty()
+}
+
+@Serializable
+internal data class CommentPicVariant(
+    val url: String? = null,
+    val width: JsonPrimitive? = null,
+    val height: JsonPrimitive? = null,
+) {
+    val widthValue: Float
+        get() = width?.floatOrNull ?: 0f
+
+    val heightValue: Float
+        get() = height?.floatOrNull ?: 0f
+}
+
+@Serializable
+internal data class CommentPicInfo(
+    @SerialName("pic_id")
+    val picId: String? = null,
+    val thumbnail: CommentPicVariant? = null,
+    val bmiddle: CommentPicVariant? = null,
+    val large: CommentPicVariant? = null,
+    val original: CommentPicVariant? = null,
+    val largest: CommentPicVariant? = null,
+    val mw2000: CommentPicVariant? = null,
+    val woriginal: CommentPicVariant? = null,
+    val type: String? = null,
+)
+
+@Serializable
+internal data class CommentUrlStruct(
+    @SerialName("short_url")
+    val shortUrl: String? = null,
+    @SerialName("url_title")
+    val urlTitle: String? = null,
+    @SerialName("url_type")
+    val urlType: Long? = null,
+    @SerialName("pic_ids")
+    val picIds: List<String>? = null,
+    @SerialName("pic_infos")
+    val picInfos: JsonElement? = null,
+) {
+    val picInfoList: List<CommentPicInfo>
+        get() = decodePicInfos(picInfos, picIds)
+}
+
+private fun decodePicInfos(
+    picInfos: JsonElement?,
+    picIds: List<String>?,
+): List<CommentPicInfo> {
+    val obj = picInfos as? JsonObject ?: return emptyList()
+    val orderedKeys =
+        if (!picIds.isNullOrEmpty()) {
+            (picIds.filter { it in obj } + obj.keys.filterNot { it in picIds }).distinct()
+        } else {
+            obj.keys.toList()
+        }
+    return orderedKeys.mapNotNull { key ->
+        val value = obj[key] as? JsonObject ?: return@mapNotNull null
+        tryRun { JSON.decodeFromJsonElement<CommentPicInfo>(value) }.getOrNull()
+    }
 }
 
 @Serializable

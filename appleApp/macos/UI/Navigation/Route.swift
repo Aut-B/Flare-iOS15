@@ -1,7 +1,36 @@
-import KotlinSharedUI
+import Foundation
+@preconcurrency import KotlinSharedUI
 import SwiftUI
 import FlareAppleCore
 import FlareAppleUI
+
+nonisolated final class MacComposePrefill: Hashable, Sendable {
+    let id = UUID()
+    let text: String
+    let cursorPosition: Int
+    let imageData: Data
+    let fileName: String
+
+    init(
+        text: String,
+        cursorPosition: Int,
+        imageData: Data,
+        fileName: String
+    ) {
+        self.text = text
+        self.cursorPosition = cursorPosition
+        self.imageData = imageData
+        self.fileName = fileName
+    }
+
+    static func == (lhs: MacComposePrefill, rhs: MacComposePrefill) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
+}
 
 enum Route: Hashable, Identifiable {
     case empty
@@ -10,12 +39,14 @@ enum Route: Hashable, Identifiable {
     case discover
     case serviceSelect
     case relogin(MicroBlogKey, String)
+    case accountEdit(MicroBlogKey)
     case localHistory
     case agentHistory
     case directMessages
     case agentChat(String, String?)
     case localHistoryAgent(String, String?, String)
     case timeline(UiTimelineTabItem, isHome: Bool = false)
+    case timelinePage(DeeplinkRoute.TimelinePage)
     case composeNew
     case composeCrossPost(MacComposePrefill)
     case composeDraft(String)
@@ -26,11 +57,14 @@ enum Route: Hashable, Identifiable {
     case statusInsight(AccountType, MicroBlogKey)
     case galleryDetail(AccountType, MicroBlogKey)
     case galleryComments(AccountType, MicroBlogKey)
-    case statusVVOComment(AccountType, MicroBlogKey)
-    case statusVVOStatus(AccountType, MicroBlogKey)
+    case mangaDetail(AccountType, MicroBlogKey)
+    case mangaReader(AccountType, MicroBlogKey, String, Int?)
+    case mangaComments(AccountType, MicroBlogKey)
     case profileUser(AccountType, MicroBlogKey)
     case profileUserNameWithHost(AccountType, String, String)
     case profileInsight(AccountType, MicroBlogKey)
+    case profileShareSheet(AccountType, MicroBlogKey)
+    case profileCrossPost(AccountType, MicroBlogKey)
     case userFollowing(AccountType, MicroBlogKey)
     case userFans(AccountType, MicroBlogKey)
     case mediaImage(String, String?, [String: String]?, ProxyRef)
@@ -78,8 +112,22 @@ enum Route: Hashable, Identifiable {
             return lhsAccountKey.id == rhsAccountKey.id &&
                 lhsAccountKey.host == rhsAccountKey.host &&
                 lhsPlatformId == rhsPlatformId
+        case (.accountEdit(let lhs), .accountEdit(let rhs)):
+            return lhs.id == rhs.id && lhs.host == rhs.host
         case (.composeCrossPost(let lhs), .composeCrossPost(let rhs)):
             return lhs == rhs
+        case (.mangaDetail(let lAccount, let lKey), .mangaDetail(let rAccount, let rKey)):
+            return lAccount == rAccount && lKey == rKey
+        case (
+            .mangaReader(let lAccount, let lKey, let lChapter, let lPage),
+            .mangaReader(let rAccount, let rKey, let rChapter, let rPage)
+        ):
+            return lAccount == rAccount &&
+                lKey == rKey &&
+                lChapter == rChapter &&
+                lPage == rPage
+        case (.mangaComments(let lAccount, let lKey), .mangaComments(let rAccount, let rKey)):
+            return lAccount == rAccount && lKey == rKey
         default:
             return lhs.hashValue == rhs.hashValue
         }
@@ -100,6 +148,10 @@ enum Route: Hashable, Identifiable {
             hasher.combine(accountKey.id)
             hasher.combine(accountKey.host)
             hasher.combine(platformId)
+        case .accountEdit(let accountKey):
+            hasher.combine("accountEdit")
+            hasher.combine(accountKey.id)
+            hasher.combine(accountKey.host)
         case .composeCrossPost(let prefill):
             hasher.combine("composeCrossPost")
             hasher.combine(prefill)
@@ -108,11 +160,26 @@ enum Route: Hashable, Identifiable {
             hasher.combine(medias.map { $0.url })
             hasher.combine(selectedIndex)
             hasher.combine(preview)
+        case .mangaDetail(let accountType, let mangaKey):
+            hasher.combine("mangaDetail")
+            hasher.combine(accountType)
+            hasher.combine(mangaKey)
+        case .mangaReader(let accountType, let mangaKey, let chapterId, let initialPage):
+            hasher.combine("mangaReader")
+            hasher.combine(accountType)
+            hasher.combine(mangaKey)
+            hasher.combine(chapterId)
+            hasher.combine(initialPage)
+        case .mangaComments(let accountType, let mangaKey):
+            hasher.combine("mangaComments")
+            hasher.combine(accountType)
+            hasher.combine(mangaKey)
         default:
             hasher.combine(String(describing: self))
         }
     }
 
+    #if !FLARE_MAC_UNIT_TESTS
     @MainActor
     @ViewBuilder
     func view(
@@ -137,6 +204,8 @@ enum Route: Hashable, Identifiable {
                 target: ReloginTarget(accountKey: accountKey, platformId: platformId),
                 toHome: goBack
             )
+        case .accountEdit(let accountKey):
+            MacAccountEditSheetView(accountKey: accountKey, onDismiss: goBack)
         case .localHistory:
             LocalHistoryContentScreen(
                 onAskAi: { query, target in
@@ -165,6 +234,8 @@ enum Route: Hashable, Identifiable {
                 target: target,
                 onNavigate: onNavigate
             )
+        case .timelinePage(let page):
+            TimelinePageScreen(page: page)
         case .timeline(let item, let isHome):
             TimelineScreen(tabItem: item, allowGalleryMode: true, isHomeTimeline: isHome)
                 .navigationTitle(item.title.text)
@@ -197,10 +268,19 @@ enum Route: Hashable, Identifiable {
             GalleryDetailScreen(accountType: accountType, statusKey: statusKey, onNavigate: onNavigate)
         case .galleryComments(let accountType, let statusKey):
             GalleryCommentsScreen(accountType: accountType, statusKey: statusKey)
-        case .statusVVOComment(let accountType, let statusKey):
-            VVOCommentScreen(accountType: accountType, statusKey: statusKey)
-        case .statusVVOStatus(let accountType, let statusKey):
-            VVOStatusScreen(accountType: accountType, statusKey: statusKey)
+        case .mangaDetail(let accountType, let mangaKey):
+            MangaDetailScreen(accountType: accountType, mangaKey: mangaKey, onNavigate: onNavigate)
+        case .mangaReader(let accountType, let mangaKey, let chapterId, let initialPage):
+            MangaReaderScreen(
+                accountType: accountType,
+                mangaKey: mangaKey,
+                chapterId: chapterId,
+                initialPage: initialPage,
+                onNavigate: onNavigate,
+                goBack: goBack
+            )
+        case .mangaComments(let accountType, let mangaKey):
+            MangaCommentsScreen(accountType: accountType, mangaKey: mangaKey)
         case .profileUser(let accountType, let userKey):
             ProfileScreen(
                 accountType: accountType,
@@ -208,6 +288,9 @@ enum Route: Hashable, Identifiable {
                 onFollowingClick: { key in onNavigate(.userFollowing(accountType, key)) },
                 onFansClick: { key in onNavigate(.userFans(accountType, key)) },
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
+                onProfileShareScreenshot: { key in onNavigate(.profileShareSheet(accountType, key)) },
+                onProfileCrossPost: { key in onNavigate(.profileCrossPost(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) },
                 goBack: goBack
             )
         case .profileUserNameWithHost(let accountType, let userName, let host):
@@ -218,6 +301,9 @@ enum Route: Hashable, Identifiable {
                 onFollowingClick: { key in onNavigate(.userFollowing(accountType, key)) },
                 onFansClick: { key in onNavigate(.userFans(accountType, key)) },
                 onProfileInsight: { key in onNavigate(.profileInsight(accountType, key)) },
+                onProfileShareScreenshot: { key in onNavigate(.profileShareSheet(accountType, key)) },
+                onProfileCrossPost: { key in onNavigate(.profileCrossPost(accountType, key)) },
+                onEditAccount: { key in onNavigate(.accountEdit(key)) },
                 goBack: goBack
             )
         case .profileInsight(let accountType, let userKey):
@@ -255,11 +341,35 @@ enum Route: Hashable, Identifiable {
             )
         case .statusAddReaction(let accountType, let statusKey):
             StatusAddReactionSheet(accountType: accountType, statusKey: statusKey)
-                .frame(width: 400, height: 300)
+                .frame(width: 400, height: 380)
         case .statusShareSheet(let accountType, let statusKey, _, _, _):
             MacStatusShareSheet(
                 statusKey: statusKey,
                 accountType: accountType
+            )
+        case .profileShareSheet(let accountType, let userKey):
+            MacProfileShareSheet(
+                userKey: userKey,
+                accountType: accountType
+            )
+        case .profileCrossPost(let accountType, let userKey):
+            MacProfileShareSheet(
+                userKey: userKey,
+                accountType: accountType,
+                purpose: .crossPost,
+                onCrossPost: { imageData, fileName, resolvedShareUrl in
+                    let resolvedUrl = MacProfileShareMenu<EmptyView>.resolveShareURL(from: resolvedShareUrl)?.url.absoluteString
+                    onNavigate(
+                        .composeCrossPost(
+                            MacComposePrefill(
+                                text: resolvedUrl.map { "\n\n\($0)" } ?? "",
+                                cursorPosition: 0,
+                                imageData: imageData,
+                                fileName: fileName
+                            )
+                        )
+                    )
+                }
             )
         case .statusCrossPost(let accountType, let statusKey, let shareUrl):
             MacStatusShareSheet(
@@ -311,6 +421,7 @@ enum Route: Hashable, Identifiable {
             EmptyView()
         }
     }
+    #endif
 
     static func newGenericChatConversationId() -> String {
         "generic-chat:\(Int64(Date().timeIntervalSince1970 * 1000))"
@@ -360,6 +471,7 @@ enum Route: Hashable, Identifiable {
     }
 }
 
+#if !FLARE_MAC_UNIT_TESTS
 private struct MacArticleScreen: View {
     let accountType: AccountType
     let articleKey: MicroBlogKey
@@ -414,6 +526,46 @@ private struct MacArticleDownloadAlert: Identifiable {
     let message: String
 }
 
+struct MacAccountEditSheetView: View {
+    let accountKey: MicroBlogKey
+    let onDismiss: () -> Void
+
+    @Environment(\.openURL) private var openURL
+    @State private var pluginSettingsPluginId: String?
+
+    var body: some View {
+        AccountEditView(
+            accountKey: accountKey,
+            onOpenSettingDestination: { destination in
+                switch onEnum(of: destination) {
+                case .pluginSettingsPage(let target):
+                    pluginSettingsPluginId = target.pluginId
+                case .externalUrl(let target):
+                    if let url = URL(string: target.url) {
+                        openURL(url)
+                    }
+                case .nostrRelays:
+                    // social:nostr does not target macOS.
+                    break
+                }
+            },
+            onDismiss: onDismiss
+        )
+        .frame(minWidth: 520, idealWidth: 580, minHeight: 340, idealHeight: 700)
+        .sheet(
+            isPresented: Binding(
+                get: { pluginSettingsPluginId != nil },
+                set: { if !$0 { pluginSettingsPluginId = nil } }
+            )
+        ) {
+            if let pluginSettingsPluginId {
+                PluginSettingsView(pluginId: pluginSettingsPluginId)
+            }
+        }
+    }
+}
+#endif
+
 extension Route {
     static func fromDeepLink(url: String) -> Route? {
         if let deeplinkRoute = DeeplinkRoute.companion.parse(uri: url) {
@@ -439,6 +591,8 @@ extension Route {
             fromMedia(media)
         case .gallery(let gallery):
             fromGallery(gallery)
+        case .manga(let manga):
+            fromManga(manga)
         case .profile(let profile):
             fromProfile(profile)
         case .rss(let rss):
@@ -535,8 +689,24 @@ extension Route {
         }
     }
 
+    private static func fromManga(_ manga: DeeplinkRoute.Manga) -> Route? {
+        switch onEnum(of: manga) {
+        case .detail(let data):
+            .mangaDetail(data.accountType, data.mangaKey)
+        case .reader(let data):
+            .mangaReader(
+                data.accountType,
+                data.mangaKey,
+                data.chapterId,
+                data.initialPage?.intValue
+            )
+        }
+    }
+
     private static func fromTimeline(_ timeline: DeeplinkRoute.Timeline) -> Route? {
         switch onEnum(of: timeline) {
+        case .page(let data):
+            .timelinePage(data)
         case .source(let data):
             if let tabItem = TimelineDeepLinkRouteResolver.shared.resolve(route: data) {
                 .timeline(tabItem)
@@ -577,10 +747,6 @@ extension Route {
             .statusMastodonReport(data.accountType, data.userKey, data.statusKey)
         case .misskeyReport(let data):
             .statusMisskeyReport(data.accountType, data.userKey, data.statusKey)
-        case .vVOComment(let data):
-            .statusVVOComment(data.accountType, data.commentKey)
-        case .vVOStatus(let data):
-            .statusVVOStatus(data.accountType, data.statusKey)
         case .shareSheet(let data):
             .statusShareSheet(data.accountType, data.statusKey, data.shareUrl, data.fxShareUrl, data.fixvxShareUrl)
         default:
@@ -625,6 +791,7 @@ extension Route {
         }
     }
 
+    @MainActor
     @ViewBuilder
     func alertMessage() -> some View {
         switch self {
@@ -647,6 +814,7 @@ extension Route {
         }
     }
 
+    @MainActor
     @ViewBuilder
     func alertActions() -> some View {
         switch self {

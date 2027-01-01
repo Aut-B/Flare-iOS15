@@ -1,6 +1,8 @@
 package dev.dimension.flare.data.network.xqt
 
 internal object XQTTimelineQueryIds {
+    const val HOME_TIMELINE = "7zlnp2TxC044W4C1ZUJMHw"
+    const val HOME_LATEST_TIMELINE = "0dateTVgvXjpkf7kyBZy0g"
     const val PINNED_TIMELINES_MANAGEMENT_SHEET = "9GXlcvTyuEyONW2ua63Zfw"
     const val TAG_TIMELINE = "wp06oo3fRGU4P1sK8rECqQ"
     const val USER_HIGHLIGHTS = "ryXhzHPlD6YJE137gSf7mQ"

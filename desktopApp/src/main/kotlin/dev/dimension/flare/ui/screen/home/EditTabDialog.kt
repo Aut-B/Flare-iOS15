@@ -57,11 +57,15 @@ import dev.dimension.flare.mixed_timeline_title
 import dev.dimension.flare.ok
 import dev.dimension.flare.pixiv_private_favourites_title
 import dev.dimension.flare.pixiv_private_following_title
+import dev.dimension.flare.pixiv_ranking_day_ai_title
 import dev.dimension.flare.pixiv_ranking_day_female_title
 import dev.dimension.flare.pixiv_ranking_day_male_title
 import dev.dimension.flare.pixiv_ranking_day_manga_title
+import dev.dimension.flare.pixiv_ranking_day_r18_ai_title
+import dev.dimension.flare.pixiv_ranking_day_r18_title
 import dev.dimension.flare.pixiv_ranking_month_title
 import dev.dimension.flare.pixiv_ranking_week_original_title
+import dev.dimension.flare.pixiv_ranking_week_r18_title
 import dev.dimension.flare.pixiv_ranking_week_rookie_title
 import dev.dimension.flare.pixiv_ranking_week_title
 import dev.dimension.flare.posts_title
@@ -309,6 +313,37 @@ private val UiStrings.desktopStringResource: StringResource
 
             UiStrings.QrConnect -> Res.string.ok
 
+            UiStrings.Comments, UiStrings.ByPopularity, UiStrings.ByTime, UiStrings.Replies,
+            UiStrings.Quotes, UiStrings.Relevance, UiStrings.Recency, UiStrings.Likes, UiStrings.Oldest,
+            UiStrings.RepostedBy, UiStrings.LikedBy, UiStrings.Reactions, UiStrings.AllReactions,
+            UiStrings.Users, UiStrings.Hashtags, UiStrings.Top, UiStrings.Latest,
+            UiStrings.Creators, UiStrings.Realtime,
+            UiStrings.QrLoginNewCode, UiStrings.QrLoginRetrySave,
+            UiStrings.AccountEditTitle, UiStrings.AccountSettingsTitle, UiStrings.AccountEditProfile,
+            UiStrings.AccountEditSave, UiStrings.AccountEditDiscardTitle, UiStrings.AccountEditDiscardMessage,
+            UiStrings.AccountEditDiscardConfirm, UiStrings.AccountEditDisplayName, UiStrings.AccountEditBio,
+            UiStrings.AccountEditAvatar, UiStrings.AccountEditBanner, UiStrings.AccountEditChooseImage,
+            UiStrings.AccountEditEnterImageUrl, UiStrings.AccountEditRemoveImage,
+            UiStrings.AccountEditSectionProfileInfo, UiStrings.AccountEditSectionProfileFields,
+            UiStrings.AccountEditSectionIdentityLinks, UiStrings.AccountEditSectionAccountOptions,
+            UiStrings.AccountEditSectionPostingDefaults, UiStrings.AccountEditSectionPrivacy,
+            UiStrings.AccountEditSectionAccountSettings, UiStrings.AccountEditFieldLocation,
+            UiStrings.AccountEditFieldWebsite, UiStrings.AccountEditFieldBirthday, UiStrings.AccountEditFieldName,
+            UiStrings.AccountEditFieldNip05, UiStrings.AccountEditFieldLud16, UiStrings.AccountEditFieldPronouns,
+            UiStrings.AccountEditFieldLocked, UiStrings.AccountEditFieldBot, UiStrings.AccountEditFieldCat,
+            UiStrings.AccountEditFieldDiscoverable, UiStrings.AccountEditFieldExplorable,
+            UiStrings.AccountEditFieldHideOnlineStatus, UiStrings.AccountEditFieldAlwaysMarkNsfw,
+            UiStrings.AccountEditFieldDefaultPrivacy, UiStrings.AccountEditFieldDefaultSensitive,
+            UiStrings.AccountEditFieldProtected, UiStrings.AccountEditFieldCustomFields,
+            UiStrings.AccountEditFieldKeyPlaceholder, UiStrings.AccountEditFieldValuePlaceholder,
+            UiStrings.AccountEditAddField, UiStrings.AccountEditPrivacyPublic, UiStrings.AccountEditPrivacyUnlisted,
+            UiStrings.AccountEditPrivacyPrivate, UiStrings.NostrManageRelays, UiStrings.AccountEditErrorTooLong,
+            UiStrings.AccountEditErrorBlank, UiStrings.AccountEditErrorInvalidUrl, UiStrings.AccountEditErrorInvalidDate,
+            UiStrings.AccountEditReset, UiStrings.AccountEditNone, UiStrings.AccountEditRetry, UiStrings.AccountEditSaveFailed,
+            UiStrings.Videos, UiStrings.Original, UiStrings.Gallery, UiStrings.Novels,
+            UiStrings.StarterPacks, UiStrings.Clips, UiStrings.Pages, UiStrings.Plans,
+            -> Res.string.ok
+
             UiStrings.CredentialImport -> Res.string.ok
 
             UiStrings.ExternalSigner -> Res.string.ok
@@ -332,6 +367,14 @@ private val UiStrings.desktopStringResource: StringResource
             UiStrings.PixivRankingWeekRookie -> Res.string.pixiv_ranking_week_rookie_title
 
             UiStrings.PixivRankingDayManga -> Res.string.pixiv_ranking_day_manga_title
+
+            UiStrings.PixivRankingDayAi -> Res.string.pixiv_ranking_day_ai_title
+
+            UiStrings.PixivRankingDayR18 -> Res.string.pixiv_ranking_day_r18_title
+
+            UiStrings.PixivRankingWeekR18 -> Res.string.pixiv_ranking_week_r18_title
+
+            UiStrings.PixivRankingDayR18Ai -> Res.string.pixiv_ranking_day_r18_ai_title
 
             UiStrings.Illustrations -> Res.string.illustrations_title
 

@@ -7,6 +7,7 @@
 	import {
 		useEnvironmentSettings,
 		type AvatarShape,
+		type GalleryContentDisplay,
 		type PostActionStyle,
 		type Theme,
 		type TimelineDisplayMode,
@@ -51,6 +52,11 @@
 		{ label: m.settingsAppearanceTimelineDisplayModeCard(), value: 'Card' },
 		{ label: m.settingsAppearanceTimelineDisplayModePlain(), value: 'Plain' },
 		{ label: m.settingsAppearanceTimelineDisplayModeGallery(), value: 'Gallery' },
+	]);
+	const galleryContentOptions = $derived<SelectOption<GalleryContentDisplay>[]>([
+		{ label: m.settingsAppearanceGalleryContentDisplayAuto(), value: 'Auto' },
+		{ label: m.settingsAppearanceGalleryContentDisplayShow(), value: 'Show' },
+		{ label: m.settingsAppearanceGalleryContentDisplayHide(), value: 'Hide' },
 	]);
 	const postActionOptions = $derived<SelectOption<PostActionStyle>[]>([
 		{ label: m.settingsAppearancePostActionStyleHidden(), value: 'Hidden' },
@@ -142,6 +148,17 @@
 						timelineDisplayOptions,
 						(event) =>
 							appearanceSettings.updateTimelineDisplayMode(selectValue<TimelineDisplayMode>(event))
+					)}
+					{@render SelectRow(
+						'FileLines',
+						m.settingsAppearanceGalleryContentDisplay(),
+						m.settingsAppearanceGalleryContentDisplayDescription(),
+						timelineAppearance.galleryContentDisplay,
+						galleryContentOptions,
+						(event) =>
+							appearanceSettings.updateGalleryContentDisplay(
+								selectValue<GalleryContentDisplay>(event)
+							)
 					)}
 					{@render ToggleRow(
 						'List',

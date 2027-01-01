@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  * @param timelineV2
  */
 @Serializable
-internal data class UserTweetsResult(
+internal class UserTweetsResult(
     @Contextual @SerialName(value = "__typename")
     val typename: TypeName,
     @SerialName(value = "timeline")

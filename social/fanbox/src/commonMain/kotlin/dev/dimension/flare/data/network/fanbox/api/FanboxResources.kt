@@ -5,7 +5,6 @@ import de.jensklingenberg.ktorfit.http.GET
 import de.jensklingenberg.ktorfit.http.Header
 import de.jensklingenberg.ktorfit.http.POST
 import de.jensklingenberg.ktorfit.http.Query
-import de.jensklingenberg.ktorfit.http.Url
 import dev.dimension.flare.data.network.fanbox.FanboxCommentListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorDetailResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorListResponse
@@ -13,17 +12,11 @@ import dev.dimension.flare.data.network.fanbox.FanboxCreatorPostListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorPostPagesResponse
 import dev.dimension.flare.data.network.fanbox.FanboxCreatorSearchResponse
 import dev.dimension.flare.data.network.fanbox.FanboxFollowRequest
+import dev.dimension.flare.data.network.fanbox.FanboxPlanListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxPostDetailResponse
 import dev.dimension.flare.data.network.fanbox.FanboxPostIdRequest
 import dev.dimension.flare.data.network.fanbox.FanboxPostListResponse
 import dev.dimension.flare.data.network.fanbox.FanboxPostSearchResponse
-
-internal interface FanboxWebResources {
-    @GET
-    suspend fun metadata(
-        @Url url: String,
-    ): String
-}
 
 internal interface FanboxResources {
     @GET("post.listHome")
@@ -82,6 +75,11 @@ internal interface FanboxResources {
         @Query("creatorId") creatorId: String,
     ): FanboxCreatorDetailResponse
 
+    @GET("plan.listCreator")
+    suspend fun listCreatorPlans(
+        @Query("creatorId") creatorId: String,
+    ): FanboxPlanListResponse
+
     @GET("creator.listFollowing")
     suspend fun listFollowingCreators(): FanboxCreatorListResponse
 
@@ -98,18 +96,21 @@ internal interface FanboxResources {
 
     @POST("post.likePost")
     suspend fun likePost(
+        @Header("Content-Type") contentType: String = "application/json",
         @Header("x-csrf-token") csrfToken: String,
         @Body request: FanboxPostIdRequest,
     ): Unit
 
     @POST("follow.create")
     suspend fun followCreator(
+        @Header("Content-Type") contentType: String = "application/json",
         @Header("x-csrf-token") csrfToken: String,
         @Body request: FanboxFollowRequest,
     ): Unit
 
     @POST("follow.delete")
     suspend fun unfollowCreator(
+        @Header("Content-Type") contentType: String = "application/json",
         @Header("x-csrf-token") csrfToken: String,
         @Body request: FanboxFollowRequest,
     ): Unit

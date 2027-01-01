@@ -2,9 +2,6 @@ package dev.dimension.flare.data.network.nostr
 
 import com.vitorpamplona.quartz.nip01Core.core.toHexKey
 import com.vitorpamplona.quartz.nip01Core.crypto.KeyPair
-import com.vitorpamplona.quartz.nip01Core.hints.EventHintBundle
-import com.vitorpamplona.quartz.nip01Core.relay.client.INostrClient
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
 import com.vitorpamplona.quartz.nip19Bech32.entities.NEvent
 import com.vitorpamplona.quartz.nip19Bech32.entities.NNote
 import com.vitorpamplona.quartz.nip19Bech32.toNsec
@@ -41,6 +38,7 @@ import dev.dimension.flare.ui.model.mapper.nostrLike
 import dev.dimension.flare.ui.model.mapper.nostrRepost
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.model.withProxy
+import dev.dimension.flare.ui.render.RenderBlockStyle
 import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.RenderTextStyle
@@ -65,15 +63,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
-import com.vitorpamplona.quartz.nip18Reposts.GenericRepostEvent as QuartzGenericRepostEvent
-import com.vitorpamplona.quartz.nip25Reactions.ReactionEvent as QuartzReactionEvent
 
 internal val defaultNostrRelays: List<String> =
     listOf(
@@ -82,15 +78,46 @@ internal val defaultNostrRelays: List<String> =
         "wss://nostr.bitcoiner.social",
     )
 
+internal data class NostrTimelinePage(
+    val items: List<UiTimelineV2>,
+    val nextUntil: Long?,
+)
+
+internal enum class NostrUserTimelineFilter {
+    Posts,
+    PostsWithReplies,
+    Media,
+    Reposts,
+    Articles,
+    Liked,
+    Bookmarks,
+}
+
+internal sealed interface NostrMetadataFetchResult {
+    data class Found(
+        val event: MetadataEvent,
+    ) : NostrMetadataFetchResult
+
+    data object ConfirmedEmpty : NostrMetadataFetchResult
+
+    data class Failed(
+        val message: String,
+    ) : NostrMetadataFetchResult
+}
+
+internal fun MetadataEvent.parseContentJsonObject(): JsonObject? =
+    runCatching { JSON.parseToJsonElement(content) as? JsonObject }.getOrNull()
+
 internal class NostrService(
     private val cache: NostrCache,
     private val accountKey: MicroBlogKey,
     credential: NostrCredential,
     private val amberSignerBridge: AmberSignerBridge,
     initialRelays: List<String> = emptyList(),
-    private val suppliedClient: INostrClient? = null,
+    private val suppliedClient: FlareNostrClient? = null,
     private val relayInfoClient: HttpClient = ktorClient(ProxyRef.System) { expectSuccess = true },
     private val publicEventCache: NostrPublicEventCache = NostrPublicEventCache(),
+    private val suppliedBlossomClient: HttpClient? = null,
 ) : AutoCloseable {
     companion object {
         private val HEX_KEY_REGEX = Regex("^[0-9a-fA-F]{64}\$")
@@ -260,11 +287,20 @@ internal class NostrService(
     private val client get() = suppliedClient ?: relayClient.client
     internal val canSign: Boolean get() = signerHandle.canSign
     private val blossomUploader by lazy {
-        NostrBlossomUploader(
-            buildAuthHeader = { sha256 ->
-                buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
-            },
-        )
+        if (suppliedBlossomClient != null) {
+            NostrBlossomUploader(
+                buildAuthHeader = { sha256 ->
+                    buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
+                },
+                httpClient = suppliedBlossomClient,
+            )
+        } else {
+            NostrBlossomUploader(
+                buildAuthHeader = { sha256 ->
+                    buildBlossomAuthorizationHeader(buildBlossomUploadAuthEvent(sha256))
+                },
+            )
+        }
     }
 
     override fun close() {
@@ -373,28 +409,225 @@ internal class NostrService(
         pageSize: Int,
         until: Long?,
         mediaOnly: Boolean,
-    ): List<UiTimelineV2> {
-        if (mediaOnly) {
-            return emptyList()
+    ): List<UiTimelineV2> =
+        loadUserTimelinePage(
+            targetPubkey = targetPubkey,
+            pageSize = pageSize,
+            until = until,
+            filter = if (mediaOnly) NostrUserTimelineFilter.Media else NostrUserTimelineFilter.Posts,
+        ).items
+
+    internal suspend fun loadUserTimelinePage(
+        targetPubkey: String,
+        pageSize: Int,
+        until: Long?,
+        filter: NostrUserTimelineFilter,
+    ): NostrTimelinePage =
+        when (filter) {
+            NostrUserTimelineFilter.Posts -> {
+                val rawEvents =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = timelineEventKinds,
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filter(::isTimelineRootEvent)
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawEvents, until)
+                val posts =
+                    rawEvents.filter { event ->
+                        event !is TextNoteEvent || event.parentEventIds().isEmpty()
+                    }
+                NostrTimelinePage(
+                    items = if (posts.isEmpty()) emptyList() else loadTimeline(posts),
+                    nextUntil = nextUntil,
+                )
+            }
+
+            NostrUserTimelineFilter.PostsWithReplies -> {
+                val rawEvents =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = timelineEventKinds,
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filter(::isTimelineRootEvent)
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawEvents, until)
+                NostrTimelinePage(
+                    items = if (rawEvents.isEmpty()) emptyList() else loadTimeline(rawEvents),
+                    nextUntil = nextUntil,
+                )
+            }
+
+            NostrUserTimelineFilter.Media -> {
+                val rawEvents =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = mediaTimelineEventKinds,
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filter { it is TextNoteEvent || it is MediaPostEvent }
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawEvents, until)
+                val mediaEvents = rawEvents.filter { it.hasRenderableMedia() }
+                NostrTimelinePage(
+                    items = if (mediaEvents.isEmpty()) emptyList() else loadTimeline(mediaEvents),
+                    nextUntil = nextUntil,
+                )
+            }
+
+            NostrUserTimelineFilter.Reposts -> {
+                val rawEvents =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = repostTimelineEventKinds,
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filter { it is RepostEvent || it is GenericRepostEvent }
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawEvents, until)
+                NostrTimelinePage(
+                    items = if (rawEvents.isEmpty()) emptyList() else loadTimeline(rawEvents),
+                    nextUntil = nextUntil,
+                )
+            }
+
+            NostrUserTimelineFilter.Articles -> {
+                val rawEvents =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = listOf(LongFormContentEvent.KIND),
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filterIsInstance<LongFormContentEvent>()
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawEvents, until)
+                NostrTimelinePage(
+                    items = if (rawEvents.isEmpty()) emptyList() else loadTimeline(rawEvents),
+                    nextUntil = nextUntil,
+                )
+            }
+
+            NostrUserTimelineFilter.Liked -> {
+                val rawReactions =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = listOf(ReactionEvent.KIND),
+                                    until = until,
+                                    limit = pageSize,
+                                ),
+                            ),
+                    ).filterIsInstance<ReactionEvent>()
+                        .sortedByDescending { it.createdAt }
+                val nextUntil = nextUntilCursor(rawReactions, until)
+                val targetIds =
+                    rawReactions
+                        .filter { it.content.trim() != "-" }
+                        .mapNotNull { it.originalPost().lastOrNull() }
+                        .distinct()
+                if (targetIds.isEmpty()) {
+                    NostrTimelinePage(items = emptyList(), nextUntil = nextUntil)
+                } else {
+                    val fetchedById = fetchEventsByIds(targetIds).associateBy { it.id }
+                    val orderedTargets =
+                        targetIds
+                            .mapNotNull { fetchedById[it] }
+                            .filter(::isRenderableTimelineEvent)
+                    NostrTimelinePage(
+                        items = if (orderedTargets.isEmpty()) emptyList() else loadTimeline(orderedTargets),
+                        nextUntil = nextUntil,
+                    )
+                }
+            }
+
+            NostrUserTimelineFilter.Bookmarks -> {
+                val latestBookmarkList =
+                    queryAllRelays(
+                        filters =
+                            listOf(
+                                Filter(
+                                    authors = listOf(targetPubkey),
+                                    kinds = listOf(BookmarkListEvent.KIND),
+                                    limit = 5,
+                                ),
+                            ),
+                    ).filterIsInstance<BookmarkListEvent>()
+                        .maxByOrNull { it.createdAt }
+                val references = latestBookmarkList?.bookmarkReferences().orEmpty()
+                if (references.isEmpty()) {
+                    NostrTimelinePage(items = emptyList(), nextUntil = null)
+                } else {
+                    val eventIds =
+                        references
+                            .filterIsInstance<BookmarkReference.EventId>()
+                            .map { it.id }
+                            .distinct()
+                    val addresses =
+                        references
+                            .filterIsInstance<BookmarkReference.EventAddress>()
+                            .map { it.address }
+                            .distinctBy { it.toValue() }
+                    val eventsById = fetchEventsByIds(eventIds).associateBy { it.id }
+                    val eventsByAddress = fetchEventsByAddress(addresses).associateBy { it.addressValue() }
+                    val orderedTargets =
+                        references
+                            .mapNotNull { ref ->
+                                when (ref) {
+                                    is BookmarkReference.EventId -> eventsById[ref.id]
+                                    is BookmarkReference.EventAddress -> eventsByAddress[ref.address.toValue()]
+                                }
+                            }.filter(::isRenderableTimelineEvent)
+                            .distinctBy { it.id }
+                    NostrTimelinePage(
+                        items = if (orderedTargets.isEmpty()) emptyList() else loadTimeline(orderedTargets),
+                        nextUntil = null,
+                    )
+                }
+            }
         }
 
-        val events =
-            queryAllRelays(
-                filters =
-                    listOf(
-                        Filter(
-                            authors = listOf(targetPubkey),
-                            kinds = timelineEventKinds,
-                            until = until,
-                            limit = pageSize,
-                        ),
-                    ),
-            ).filter(::isTimelineRootEvent)
-                .sortedByDescending { it.createdAt }
-        if (events.isEmpty()) {
-            return emptyList()
+    private fun nextUntilCursor(
+        rawEvents: List<Event>,
+        requestedUntil: Long?,
+    ): Long? {
+        val minCreatedAt = rawEvents.minOfOrNull { it.createdAt } ?: return null
+        val candidate = minCreatedAt - 1
+        if (candidate < 0L) {
+            return null
         }
-        return loadTimeline(events)
+        if (requestedUntil != null && candidate >= requestedUntil) {
+            return null
+        }
+        return candidate
     }
 
     internal suspend fun searchStatus(
@@ -668,6 +901,68 @@ internal class NostrService(
         sendEventBuilder(eventTemplate(MuteListEvent.KIND, tags = users.map(::pTag)))
     }
 
+    internal suspend fun fetchLatestMetadataEventResult(pubKeyHex: String): NostrMetadataFetchResult {
+        val fetchResult =
+            try {
+                client.fetchNostrEventsResult(
+                    relays = currentRelays.value,
+                    filters =
+                        listOf(
+                            Filter(
+                                authors = listOf(pubKeyHex),
+                                kinds = listOf(MetadataEvent.KIND),
+                                limit = MIN_METADATA_EVENT_LIMIT,
+                            ),
+                        ),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return NostrMetadataFetchResult.Failed(
+                    error.message?.takeIf { it.isNotBlank() } ?: "Failed to fetch Nostr profile metadata",
+                )
+            }
+        if (!fetchResult.anyRelayServed) {
+            return NostrMetadataFetchResult.Failed(
+                fetchResult.detail ?: "Failed to fetch Nostr profile metadata from relays",
+            )
+        }
+        val metadataEvents =
+            fetchResult.events
+                .map { it.toCompatEvent() }
+                .filterIsInstance<MetadataEvent>()
+        if (metadataEvents.isEmpty()) {
+            return NostrMetadataFetchResult.ConfirmedEmpty
+        }
+        val validEvent =
+            metadataEvents
+                .sortedWith(compareByDescending<MetadataEvent> { it.createdAt }.thenBy { it.id })
+                .firstOrNull { it.parseContentJsonObject() != null }
+                ?: return NostrMetadataFetchResult.Failed("Failed to parse kind-0 profile metadata JSON from relays")
+        return NostrMetadataFetchResult.Found(validEvent)
+    }
+
+    internal suspend fun publishMetadata(
+        contentJson: JsonObject,
+        tags: List<Array<String>> = emptyList(),
+    ): UiProfile {
+        val signedEvent =
+            sendEventTemplate(
+                eventTemplate(
+                    kind = MetadataEvent.KIND,
+                    content = contentJson.toString(),
+                    tags = tags,
+                ),
+            )
+        val metadata = (signedEvent.toCompatEvent() as? MetadataEvent)?.contactMetaData()
+        val cachedProfile = if (metadata == null) cache.getProfiles(listOf(pubKeyHex))[pubKeyHex] else null
+        return profileOf(
+            pubKey = pubKeyHex,
+            metadata = metadata,
+            cachedProfile = cachedProfile,
+        )
+    }
+
     internal suspend fun uploadMedia(
         serverUrl: String,
         media: UploadMedia,
@@ -749,14 +1044,40 @@ internal class NostrService(
             if (target.kind == TextNoteEvent.KIND) {
                 eventTemplate(RepostEvent.KIND, target.toJson(), listOf(arrayOf("e", target.id), pTag(target.pubKey)))
             } else {
-                QuartzGenericRepostEvent.build(EventHintBundle(QuartzEvent.fromJson(target.toJson())))
+                eventTemplate(
+                    kind = GenericRepostEvent.KIND,
+                    content = target.toJson(),
+                    tags =
+                        buildList {
+                            if (target.kind in 30_000..39_999) {
+                                add(arrayOf("a", Address.assemble(target.kind, target.pubKey, target.dTag())))
+                            }
+                            add(arrayOf("e", target.id))
+                            add(pTag(target.pubKey))
+                            add(arrayOf("k", target.kind.toString()))
+                        },
+                )
             },
         )
     }
 
     internal suspend fun react(statusKey: MicroBlogKey): String {
         val target = loadEvent(statusKey) ?: error("Reaction target not found: $statusKey")
-        return sendEventBuilder(QuartzReactionEvent.like(EventHintBundle(QuartzEvent.fromJson(target.toJson()))))
+        return sendEventBuilder(
+            eventTemplate(
+                kind = ReactionEvent.KIND,
+                content = ReactionEvent.LIKE,
+                tags =
+                    buildList {
+                        add(arrayOf("e", target.id, "", target.pubKey))
+                        if (target.kind in 30_000..39_999) {
+                            add(arrayOf("a", Address.assemble(target.kind, target.pubKey, target.dTag())))
+                        }
+                        add(pTag(target.pubKey))
+                        add(arrayOf("k", target.kind.toString()))
+                    },
+            ),
+        )
     }
 
     internal suspend fun report(statusKey: MicroBlogKey) {
@@ -884,17 +1205,21 @@ internal class NostrService(
     private fun Map<String, Event>.buildRenderContexts(): Map<String, NostrTextRenderContext> =
         values
             .asSequence()
-            .filterIsInstance<TextNoteEvent>()
-            .associate { it.id to buildNostrTextRenderContext(it.content, it.tags) }
+            .mapNotNull { event ->
+                when (event) {
+                    is TextNoteEvent -> event.id to buildNostrTextRenderContext(event.content, event.tags)
+                    is MediaPostEvent -> event.id to buildNostrTextRenderContext(event.combinedText(), event.tags)
+                    is LongFormContentEvent -> event.id to buildNostrTextRenderContext(event.bodyText(), event.tags)
+                    else -> null
+                }
+            }.toMap()
 
     private fun Map<String, Event>.profilePubKeysForRendering(renderContexts: Map<String, NostrTextRenderContext>): List<String> =
         values
             .flatMap { event ->
                 buildList {
                     add(event.pubKey)
-                    if (event is TextNoteEvent) {
-                        addAll(renderContexts[event.id]?.mentionedProfilePubKeys.orEmpty())
-                    }
+                    addAll(renderContexts[event.id]?.mentionedProfilePubKeys.orEmpty())
                 }
             }.distinct()
 
@@ -962,13 +1287,15 @@ internal class NostrService(
         return limits
     }
 
-    private suspend fun sendEventBuilder(builder: EventTemplate<out QuartzEvent>): String {
+    private suspend fun sendEventBuilder(builder: NostrEventTemplate): String = sendEventTemplate(builder).id
+
+    private suspend fun sendEventTemplate(builder: NostrEventTemplate): SignedNostrEvent {
         requireWritable()
         val relays = currentRelays.value
         val required = minOf(3, relays.size)
         require(required > 0) { "No valid relay URLs available for publishing" }
         val event = signerHandle.sign(builder)
-        val eventJson = event.toJson()
+        val eventJson = event.toWireJson()
         val checks =
             coroutineScope {
                 relays.map { relay -> async { relay to fetchTextLimits(relay.url).error(event.content, eventJson) } }.awaitAll()
@@ -977,7 +1304,8 @@ internal class NostrService(
         require(eligible.size >= required) {
             checks.mapNotNull { (relay, error) -> error?.let { "${relay.url}: $it" } }.joinToString("; ")
         }
-        return client.publishNostrEvent(event, eligible)
+        client.publishNostrEvent(event, eligible)
+        return event
     }
 
     private fun requireWritable() {
@@ -1054,8 +1382,8 @@ internal class NostrService(
         kind: Int,
         content: String = "",
         tags: List<Array<String>> = emptyList(),
-    ): EventTemplate<QuartzEvent> =
-        EventTemplate(
+    ): NostrEventTemplate =
+        NostrEventTemplate(
             createdAt = Clock.System.now().epochSeconds,
             kind = kind,
             tags = tags.toTypedArray(),
@@ -1065,7 +1393,7 @@ internal class NostrService(
     private fun textNoteBuilder(
         content: String,
         tags: List<Array<String>> = emptyList(),
-    ): EventTemplate<QuartzEvent> = eventTemplate(TextNoteEvent.KIND, content, tags)
+    ): NostrEventTemplate = eventTemplate(TextNoteEvent.KIND, content, tags)
 
     internal suspend fun buildBlossomUploadAuthEvent(sha256: String): String {
         requireWritable()
@@ -1080,7 +1408,7 @@ internal class NostrService(
                             arrayOf("expiration", (Clock.System.now() + 5.minutes).epochSeconds.toString()),
                         ),
                 ),
-            ).toJson()
+            ).toWireJson()
     }
 
     private fun buildReplyTags(target: Event): List<Array<String>> =
@@ -1296,6 +1624,24 @@ internal class NostrService(
                         )
                     }
 
+                    is MediaPostEvent -> {
+                        event.toUi(
+                            profile = profiles.getValue(event.pubKey),
+                            profiles = profiles,
+                            interactionStats = interactionStats,
+                            renderContext = renderContexts[event.id],
+                        )
+                    }
+
+                    is LongFormContentEvent -> {
+                        event.toUi(
+                            profile = profiles.getValue(event.pubKey),
+                            profiles = profiles,
+                            interactionStats = interactionStats,
+                            renderContext = renderContexts[event.id],
+                        )
+                    }
+
                     is RepostEvent -> {
                         event.resolvedBoostedEvent(eventsById)?.let { resolve(it, nextVisited) }
                     }
@@ -1325,6 +1671,24 @@ internal class NostrService(
                         renderContext = renderContexts[event.id],
                         visited = setOf(event.id),
                         resolveEvent = ::resolve,
+                    )
+                }
+
+                is MediaPostEvent -> {
+                    event.toUi(
+                        profile = profiles.getValue(event.pubKey),
+                        profiles = profiles,
+                        interactionStats = interactionStats,
+                        renderContext = renderContexts[event.id],
+                    )
+                }
+
+                is LongFormContentEvent -> {
+                    event.toUi(
+                        profile = profiles.getValue(event.pubKey),
+                        profiles = profiles,
+                        interactionStats = interactionStats,
+                        renderContext = renderContexts[event.id],
                     )
                 }
 
@@ -1385,6 +1749,24 @@ internal class NostrService(
                         )
                     }
 
+                    is MediaPostEvent -> {
+                        event.toUi(
+                            profile = profiles.getValue(event.pubKey),
+                            profiles = profiles,
+                            interactionStats = interactionStats,
+                            renderContext = renderContexts[event.id],
+                        )
+                    }
+
+                    is LongFormContentEvent -> {
+                        event.toUi(
+                            profile = profiles.getValue(event.pubKey),
+                            profiles = profiles,
+                            interactionStats = interactionStats,
+                            renderContext = renderContexts[event.id],
+                        )
+                    }
+
                     is RepostEvent -> {
                         event.resolvedBoostedEvent(eventsById)?.let { resolve(it, nextVisited) }
                     }
@@ -1438,138 +1820,7 @@ internal class NostrService(
                     UiTranslatableText(
                         original = parseNostrRichText(actualRenderContext, accountKey = accountKey, profiles = profiles),
                     ),
-                actions =
-                    buildList {
-                        if (canSign) {
-                            add(
-                                ActionMenu.Item(
-                                    icon = UiIcon.Reply,
-                                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
-                                    clickEvent =
-                                        ClickEvent.Deeplink(
-                                            DeeplinkRoute.Compose.Reply(
-                                                accountKey = accountKey,
-                                                statusKey = statusKey,
-                                            ),
-                                        ),
-                                    count = UiNumber(0L),
-                                    actionFamily = PostActionFamily.Reply,
-                                ),
-                            )
-                            add(
-                                ActionMenu.Group(
-                                    displayItem =
-                                        ActionMenu.nostrRepost(
-                                            statusKey = statusKey,
-                                            repostEventId = stats.myRepostEventId,
-                                            count = stats.repostCount,
-                                            accountKey = accountKey,
-                                        ),
-                                    actions =
-                                        listOf(
-                                            ActionMenu.nostrRepost(
-                                                statusKey = statusKey,
-                                                repostEventId = stats.myRepostEventId,
-                                                count = stats.repostCount,
-                                                accountKey = accountKey,
-                                            ),
-                                            ActionMenu.Item(
-                                                icon = UiIcon.Quote,
-                                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Quote),
-                                                clickEvent =
-                                                    ClickEvent.Deeplink(
-                                                        DeeplinkRoute.Compose.Quote(
-                                                            accountKey = accountKey,
-                                                            statusKey = statusKey,
-                                                        ),
-                                                    ),
-                                                actionFamily = PostActionFamily.Quote,
-                                            ),
-                                        ).toImmutableList(),
-                                ),
-                            )
-                            add(
-                                ActionMenu.nostrLike(
-                                    statusKey = statusKey,
-                                    reactionEventId = stats.myReactionEventId,
-                                    count = stats.reactionCount,
-                                    accountKey = accountKey,
-                                ),
-                            )
-                        }
-                        add(
-                            ActionMenu.Group(
-                                displayItem =
-                                    ActionMenu.Item(
-                                        icon = UiIcon.More,
-                                        text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.More),
-                                    ),
-                                actions =
-                                    buildList {
-                                        add(
-                                            ActionMenu.Item(
-                                                icon = UiIcon.Share,
-                                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Share),
-                                                clickEvent =
-                                                    ClickEvent.Deeplink(
-                                                        DeeplinkRoute.Status.ShareSheet(
-                                                            statusKey = statusKey,
-                                                            accountType = AccountType.Specific(accountKey),
-                                                            shareUrl = statusShareUrl(statusKey.id),
-                                                        ),
-                                                    ),
-                                                actionFamily = PostActionFamily.Share,
-                                            ),
-                                        )
-                                        if (canSign && pubKey == accountKey.id) {
-                                            add(
-                                                ActionMenu.Item(
-                                                    icon = UiIcon.Delete,
-                                                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Delete),
-                                                    color = ActionMenu.Item.Color.Red,
-                                                    clickEvent =
-                                                        ClickEvent.Deeplink(
-                                                            DeeplinkRoute.Status.DeleteConfirm(
-                                                                accountType =
-                                                                    AccountType.Specific(
-                                                                        accountKey,
-                                                                    ),
-                                                                statusKey = statusKey,
-                                                            ),
-                                                        ),
-                                                    actionFamily = PostActionFamily.Delete,
-                                                ),
-                                            )
-                                        } else {
-                                            add(ActionMenu.Divider)
-                                            addAll(
-                                                userActionsMenu(
-                                                    accountKey = accountKey,
-                                                    userKey = profile.key,
-                                                    handle = profile.handle.canonical,
-                                                ),
-                                            )
-                                            add(ActionMenu.Divider)
-                                            add(
-                                                ActionMenu.Item(
-                                                    icon = UiIcon.Report,
-                                                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Report),
-                                                    color = ActionMenu.Item.Color.Red,
-                                                    clickEvent =
-                                                        ClickEvent.event(accountKey) {
-                                                            dev.dimension.flare.data.datasource.microblog.PostEvent.Nostr.Report(
-                                                                postKey = statusKey,
-                                                                accountKey = accountKey,
-                                                            )
-                                                        },
-                                                    actionFamily = PostActionFamily.Report,
-                                                ),
-                                            )
-                                        }
-                                    }.toImmutableList(),
-                            ),
-                        )
-                    }.toImmutableList(),
+                actions = nostrPostActions(statusKey = statusKey, authorPubKey = pubKey, profile = profile, stats = stats),
                 poll = null,
                 statusKey = statusKey,
                 card = null,
@@ -1604,6 +1855,281 @@ internal class NostrService(
                     ),
                 accountType = AccountType.Specific(accountKey),
             ).bindMediaProxy()
+    }
+
+    private fun MediaPostEvent.toUi(
+        profile: UiProfile,
+        profiles: Map<String, UiProfile>,
+        interactionStats: Map<String, InteractionStats>,
+        renderContext: NostrTextRenderContext?,
+    ): UiTimelineV2.Post {
+        val statusKey = MicroBlogKey(id, NOSTR_HOST)
+        val stats = interactionStats[id] ?: InteractionStats()
+        val actualRenderContext = renderContext ?: buildNostrTextRenderContext(combinedText(), tags)
+        val contentWarning = contentWarningReason()?.toUiPlainText()?.let { UiTranslatableText(original = it) }
+        return UiTimelineV2
+            .Post(
+                platformId = NOSTR_PLATFORM_ID,
+                images = mediaFromTextAndTags(actualRenderContext.preprocessedText.extractedMediaUrls).toImmutableList(),
+                sensitive = false,
+                contentWarning = contentWarning,
+                user = profile,
+                content =
+                    UiTranslatableText(
+                        original = parseNostrRichText(actualRenderContext, accountKey = accountKey, profiles = profiles),
+                    ),
+                actions = nostrPostActions(statusKey = statusKey, authorPubKey = pubKey, profile = profile, stats = stats),
+                poll = null,
+                statusKey = statusKey,
+                card = null,
+                createdAt = Instant.fromEpochSeconds(createdAt).toUi(),
+                emojiReactions = persistentListOf(),
+                sourceChannel = null,
+                visibility = null,
+                replyToHandle = null,
+                references = persistentListOf(),
+                clickEvent =
+                    ClickEvent.Deeplink(
+                        DeeplinkRoute.Status.Detail(
+                            statusKey = statusKey,
+                            accountType = AccountType.Specific(accountKey),
+                        ),
+                    ),
+                accountType = AccountType.Specific(accountKey),
+            ).bindMediaProxy()
+    }
+
+    private fun LongFormContentEvent.toUi(
+        profile: UiProfile,
+        profiles: Map<String, UiProfile>,
+        interactionStats: Map<String, InteractionStats>,
+        renderContext: NostrTextRenderContext?,
+    ): UiTimelineV2.Post {
+        val statusKey = MicroBlogKey(id, NOSTR_HOST)
+        val stats = interactionStats[id] ?: InteractionStats()
+        val title = title()
+        val actualRenderContext = renderContext ?: buildNostrTextRenderContext(bodyText(), tags)
+        val bodyRichText = parseNostrRichText(actualRenderContext, accountKey = accountKey, profiles = profiles)
+        val renderedRuns =
+            buildList {
+                if (title != null) {
+                    add(
+                        RenderContent.Text(
+                            runs =
+                                listOf(
+                                    RenderRun.Text(
+                                        text = title,
+                                        style = RenderTextStyle(bold = true),
+                                    ),
+                                ).toImmutableList(),
+                            block = RenderBlockStyle(headingLevel = 2),
+                        ),
+                    )
+                }
+                addAll(bodyRichText.renderRuns)
+            }
+        val coverImages =
+            coverImage()
+                ?.let { url ->
+                    listOf(
+                        UiMedia.Image(
+                            url = url,
+                            previewUrl = url,
+                            description = title,
+                            height = 0f,
+                            width = 0f,
+                            sensitive = false,
+                        ),
+                    )
+                }.orEmpty()
+                .toImmutableList()
+        val contentWarning = contentWarningReason()?.toUiPlainText()?.let { UiTranslatableText(original = it) }
+        return UiTimelineV2
+            .Post(
+                platformId = NOSTR_PLATFORM_ID,
+                images = coverImages,
+                sensitive = false,
+                contentWarning = contentWarning,
+                user = profile,
+                content = UiTranslatableText(original = uiRichTextOf(renderedRuns)),
+                actions = nostrPostActions(statusKey = statusKey, authorPubKey = pubKey, profile = profile, stats = stats),
+                poll = null,
+                statusKey = statusKey,
+                card = null,
+                createdAt = Instant.fromEpochSeconds(publishedAt() ?: createdAt).toUi(),
+                emojiReactions = persistentListOf(),
+                sourceChannel = null,
+                visibility = null,
+                replyToHandle = null,
+                references = persistentListOf(),
+                clickEvent =
+                    ClickEvent.Deeplink(
+                        DeeplinkRoute.Status.Detail(
+                            statusKey = statusKey,
+                            accountType = AccountType.Specific(accountKey),
+                        ),
+                    ),
+                accountType = AccountType.Specific(accountKey),
+            ).bindMediaProxy()
+    }
+
+    private fun nostrPostActions(
+        statusKey: MicroBlogKey,
+        authorPubKey: String,
+        profile: UiProfile,
+        stats: InteractionStats,
+    ) = buildList {
+        if (canSign) {
+            add(
+                ActionMenu.Item(
+                    icon = UiIcon.Reply,
+                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                    clickEvent =
+                        ClickEvent.Deeplink(
+                            DeeplinkRoute.Compose.Reply(
+                                accountKey = accountKey,
+                                statusKey = statusKey,
+                            ),
+                        ),
+                    count = UiNumber(0L),
+                    actionFamily = PostActionFamily.Reply,
+                ),
+            )
+            add(
+                ActionMenu.Group(
+                    displayItem =
+                        ActionMenu.nostrRepost(
+                            statusKey = statusKey,
+                            repostEventId = stats.myRepostEventId,
+                            count = stats.repostCount,
+                            accountKey = accountKey,
+                        ),
+                    actions =
+                        listOf(
+                            ActionMenu.nostrRepost(
+                                statusKey = statusKey,
+                                repostEventId = stats.myRepostEventId,
+                                count = stats.repostCount,
+                                accountKey = accountKey,
+                            ),
+                            ActionMenu.Item(
+                                icon = UiIcon.Quote,
+                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Quote),
+                                clickEvent =
+                                    ClickEvent.Deeplink(
+                                        DeeplinkRoute.Compose.Quote(
+                                            accountKey = accountKey,
+                                            statusKey = statusKey,
+                                        ),
+                                    ),
+                                actionFamily = PostActionFamily.Quote,
+                            ),
+                        ).toImmutableList(),
+                ),
+            )
+            add(
+                ActionMenu.nostrLike(
+                    statusKey = statusKey,
+                    reactionEventId = stats.myReactionEventId,
+                    count = stats.reactionCount,
+                    accountKey = accountKey,
+                ),
+            )
+        }
+        add(
+            ActionMenu.Group(
+                displayItem =
+                    ActionMenu.Item(
+                        icon = UiIcon.More,
+                        text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.More),
+                    ),
+                actions =
+                    buildList {
+                        add(
+                            ActionMenu.Item(
+                                icon = UiIcon.Share,
+                                text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Share),
+                                clickEvent =
+                                    ClickEvent.Deeplink(
+                                        DeeplinkRoute.Status.ShareSheet(
+                                            statusKey = statusKey,
+                                            accountType = AccountType.Specific(accountKey),
+                                            shareUrl = statusShareUrl(statusKey.id),
+                                        ),
+                                    ),
+                                actionFamily = PostActionFamily.Share,
+                            ),
+                        )
+                        if (canSign && authorPubKey == accountKey.id) {
+                            add(
+                                ActionMenu.Item(
+                                    icon = UiIcon.Delete,
+                                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Delete),
+                                    color = ActionMenu.Item.Color.Red,
+                                    clickEvent =
+                                        ClickEvent.Deeplink(
+                                            DeeplinkRoute.Status.DeleteConfirm(
+                                                accountType =
+                                                    AccountType.Specific(
+                                                        accountKey,
+                                                    ),
+                                                statusKey = statusKey,
+                                            ),
+                                        ),
+                                    actionFamily = PostActionFamily.Delete,
+                                ),
+                            )
+                        } else {
+                            add(ActionMenu.Divider)
+                            addAll(
+                                userActionsMenu(
+                                    accountKey = accountKey,
+                                    userKey = profile.key,
+                                    handle = profile.handle.canonical,
+                                ),
+                            )
+                            add(ActionMenu.Divider)
+                            add(
+                                ActionMenu.Item(
+                                    icon = UiIcon.Report,
+                                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Report),
+                                    color = ActionMenu.Item.Color.Red,
+                                    clickEvent =
+                                        ClickEvent.event(accountKey) {
+                                            dev.dimension.flare.data.datasource.microblog.PostEvent.Nostr.Report(
+                                                postKey = statusKey,
+                                                accountKey = accountKey,
+                                            )
+                                        },
+                                    actionFamily = PostActionFamily.Report,
+                                ),
+                            )
+                        }
+                    }.toImmutableList(),
+            ),
+        )
+    }.toImmutableList()
+
+    private fun MediaPostEvent.combinedText(): String {
+        val title = title()
+        val body = content.trim()
+        return when {
+            title == null -> body
+            body.isEmpty() -> title
+            body.startsWith(title) -> body
+            else -> "$title\n\n$body"
+        }
+    }
+
+    private fun LongFormContentEvent.bodyText(): String {
+        val summary = summary()
+        val body = content.trim()
+        return when {
+            summary == null -> body
+            body.isEmpty() -> summary
+            body.startsWith(summary) -> body
+            else -> "$summary\n\n$body"
+        }
     }
 
     private fun TextNoteEvent.toUiTimelineItem(
@@ -1730,7 +2256,7 @@ internal class NostrService(
 
     private fun TextNoteEvent.quoteEventIds(): List<String> = tags.mapNotNull(QEventTag::parse).map { it.eventId }.distinct()
 
-    private fun TextNoteEvent.contentWarningReason(): String? =
+    private fun Event.contentWarningReason(): String? =
         tags
             .firstOrNull { it.getOrNull(0) == "content-warning" }
             ?.getOrNull(1)
@@ -1743,27 +2269,57 @@ internal class NostrService(
             .map { it.address }
             .distinctBy { it.toValue() }
 
-    private fun TextNoteEvent.mediaFromTextAndTags(textMediaUrls: List<String> = emptyList()): List<UiMedia> {
+    private fun Event.hasRenderableMedia(): Boolean {
+        val text =
+            when (this) {
+                is TextNoteEvent -> content
+                is MediaPostEvent -> combinedText()
+                else -> return false
+            }
+        val extractedUrls = buildNostrTextRenderContext(text, tags).preprocessedText.extractedMediaUrls
+        return mediaFromTextAndTags(extractedUrls).isNotEmpty()
+    }
+
+    private fun Event.mediaFromTextAndTags(textMediaUrls: List<String> = emptyList()): List<UiMedia> {
         val mediaFromIMeta =
             tags
                 .mapNotNull(IMetaTag::parse)
                 .flatten()
                 .mapNotNull(::toUiMedia)
 
+        val urlsFromUrlTag =
+            tags
+                .filter { it.size > 1 && it[0] == "url" }
+                .map { it[1] }
+                .filter { it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true) }
+                .filter { this is MediaPostEvent || looksLikeMediaUrl(it) }
+                .filterNot { url -> mediaFromIMeta.any { it.url == url } }
+                .mapNotNull { url ->
+                    toUiMedia(
+                        url = url,
+                        dimensions = null,
+                        description = null,
+                        mimeType = if (this is VideoEvent || this is ShortVideoEvent) "video/mp4" else null,
+                    )
+                }
+
         val urlsFromR =
             tags
                 .filter { it.size > 1 && it[0] == "r" }
                 .map { it[1] }
                 .filter(::looksLikeMediaUrl)
-                .filterNot { url -> mediaFromIMeta.any { it.url == url } }
+                .filterNot { url -> mediaFromIMeta.any { it.url == url } || urlsFromUrlTag.any { it.url == url } }
                 .mapNotNull { url -> toUiMedia(url = url, dimensions = null, description = null) }
 
         val urlsFromText =
             textMediaUrls
-                .filterNot { url -> mediaFromIMeta.any { it.url == url } || urlsFromR.any { it.url == url } }
-                .mapNotNull { url -> toUiMedia(url = url, dimensions = null, description = null) }
+                .filterNot { url ->
+                    mediaFromIMeta.any { it.url == url } ||
+                        urlsFromUrlTag.any { it.url == url } ||
+                        urlsFromR.any { it.url == url }
+                }.mapNotNull { url -> toUiMedia(url = url, dimensions = null, description = null) }
 
-        return (mediaFromIMeta + urlsFromR + urlsFromText).distinctBy { it.url }
+        return (mediaFromIMeta + urlsFromUrlTag + urlsFromR + urlsFromText).distinctBy { it.url }
     }
 
     private fun toUiMedia(iMeta: IMetaTag): UiMedia? =
@@ -1771,48 +2327,52 @@ internal class NostrService(
             url = iMeta.url,
             dimensions = iMeta.properties["dim"]?.firstOrNull()?.let(DimensionTag::parse),
             description = iMeta.properties["alt"]?.firstOrNull(),
+            mimeType = iMeta.properties["m"]?.firstOrNull(),
+            thumbnailUrl = iMeta.properties["image"]?.firstOrNull() ?: iMeta.properties["thumb"]?.firstOrNull(),
         )
 
     private fun toUiMedia(
         url: String,
         dimensions: DimensionTag?,
         description: String?,
+        mimeType: String? = null,
+        thumbnailUrl: String? = null,
     ): UiMedia? {
         val width = dimensions?.width?.toFloat() ?: 0f
         val height = dimensions?.height?.toFloat() ?: 0f
         return when {
-            isVideoUrl(url) -> {
+            mimeType?.startsWith("video/", ignoreCase = true) == true || isVideoUrl(url) -> {
                 UiMedia.Video(
                     url = url,
-                    thumbnailUrl = url,
+                    thumbnailUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: url,
                     description = description,
                     height = height,
                     width = width,
                 )
             }
 
-            isGifUrl(url) -> {
+            mimeType?.equals("image/gif", ignoreCase = true) == true || isGifUrl(url) -> {
                 UiMedia.Gif(
                     url = url,
-                    previewUrl = url,
+                    previewUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: url,
                     description = description,
                     height = height,
                     width = width,
                 )
             }
 
-            isAudioUrl(url) -> {
+            mimeType?.startsWith("audio/", ignoreCase = true) == true || isAudioUrl(url) -> {
                 UiMedia.Audio(
                     url = url,
                     description = description,
-                    previewUrl = null,
+                    previewUrl = thumbnailUrl?.takeIf { it.isNotBlank() },
                 )
             }
 
             isImageUrl(url) -> {
                 UiMedia.Image(
                     url = url,
-                    previewUrl = url,
+                    previewUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: url,
                     description = description,
                     height = height,
                     width = width,
@@ -1823,7 +2383,7 @@ internal class NostrService(
             else -> {
                 UiMedia.Image(
                     url = url,
-                    previewUrl = url,
+                    previewUrl = thumbnailUrl?.takeIf { it.isNotBlank() } ?: url,
                     description = description,
                     height = height,
                     width = width,
@@ -2209,18 +2769,20 @@ internal class NostrService(
         if (addresses.isEmpty()) {
             return emptyList()
         }
-        val filters =
-            addresses.map { address ->
-                Filter(
-                    authors = listOf(address.pubKeyHex),
-                    kinds = listOf(address.kind),
-                    tags = mapOf("d" to listOf(address.dTag)),
-                    limit = 1,
-                )
-            }
-        return queryAllRelays(
-            filters = filters,
-        ).groupBy { it.addressValue() }
+        return addresses
+            .chunked(MAX_ADDRESS_FILTER_BATCH)
+            .flatMap { batch ->
+                val filters =
+                    batch.map { address ->
+                        Filter(
+                            authors = listOf(address.pubKeyHex),
+                            kinds = listOf(address.kind),
+                            tags = mapOf("d" to listOf(address.dTag)),
+                            limit = 1,
+                        )
+                    }
+                queryAllRelays(filters = filters)
+            }.groupBy { it.addressValue() }
             .mapNotNull { (_, values) -> values.maxByOrNull { it.createdAt } }
     }
 
@@ -2264,6 +2826,11 @@ internal class NostrService(
             event is RepostEvent ||
             event is GenericRepostEvent
 
+    private fun isRenderableTimelineEvent(event: Event): Boolean =
+        isTimelineRootEvent(event) ||
+            event is MediaPostEvent ||
+            event is LongFormContentEvent
+
     internal fun profileOf(
         pubKey: String,
         metadata: UserMetadata?,
@@ -2292,6 +2859,7 @@ internal class NostrService(
             nameInternal = name.toUiPlainText(),
             platformId = NOSTR_PLATFORM_ID,
             platformIcon = UiIcon.Nostr.asType(),
+            url = "https://nostter.app/$npub",
             clickEvent =
                 ClickEvent.Deeplink(
                     DeeplinkRoute.Profile.User(
@@ -2418,6 +2986,10 @@ internal class NostrService(
 
     private val timelineEventKinds =
         listOf(TextNoteEvent.KIND, RepostEvent.KIND, GenericRepostEvent.KIND)
+    private val mediaTimelineEventKinds =
+        listOf(TextNoteEvent.KIND, PictureEvent.KIND, VideoEvent.KIND, ShortVideoEvent.KIND)
+    private val repostTimelineEventKinds =
+        listOf(RepostEvent.KIND, GenericRepostEvent.KIND)
     private val notificationInteractionKinds =
         listOf(ReactionEvent.KIND, RepostEvent.KIND, GenericRepostEvent.KIND)
 

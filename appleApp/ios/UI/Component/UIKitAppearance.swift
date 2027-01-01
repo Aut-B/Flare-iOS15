@@ -2,28 +2,11 @@ import KotlinSharedUI
 import UIKit
 import FlareAppleUI
 
-private func contentSizeCategory(fontSizeDiff: Float) -> UIContentSizeCategory {
-    switch Int(fontSizeDiff.rounded()) {
-    case ...(-2):
-        return .extraSmall
-    case -1:
-        return .small
-    case 0:
-        return .medium
-    case 1:
-        return .large
-    case 2:
-        return .extraLarge
-    case 3:
-        return .extraExtraLarge
-    default:
-        return .extraExtraExtraLarge
-    }
-}
-
+@MainActor
 struct StatusUIKitAppearance: Equatable {
     let preferredContentSizeCategory: UIContentSizeCategory
     let preferredContentSizeCategoryID: String
+    let postLineSpacing: PostLineSpacing
     let fullWidthPost: Bool
     let avatarShape: AvatarShape
     let avatarShapeID: String
@@ -48,15 +31,23 @@ struct StatusUIKitAppearance: Equatable {
     let mediaLayoutID: String
     let aiAgentEnabled: Bool
     let showOriginalWithTranslation: Bool
+    let usesSemanticMessageIconTint: Bool
     var singleMediaMaxHeight: CGFloat?
 
     init(
         timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
-        showOriginalWithTranslation: Bool = false
+        postLineSpacing: PostLineSpacing = .standard,
+        showOriginalWithTranslation: Bool = false,
+        usesSemanticMessageIconTint: Bool = false
     ) {
-        preferredContentSizeCategory = contentSizeCategory(fontSizeDiff: fontSizeDiff)
-        preferredContentSizeCategoryID = preferredContentSizeCategory.rawValue
+        self.preferredContentSizeCategory = preferredContentSizeCategory
+            .map(FlareDynamicType.normalized)
+            ?? FlareDynamicType.adjusted(baseContentSizeCategory, fontSizeDiff: fontSizeDiff)
+        preferredContentSizeCategoryID = self.preferredContentSizeCategory.rawValue
+        self.postLineSpacing = postLineSpacing
         fullWidthPost = timeline.fullWidthPost
         avatarShape = timeline.avatarShape
         avatarShapeID = timeline.avatarShape.name
@@ -81,10 +72,12 @@ struct StatusUIKitAppearance: Equatable {
         mediaLayoutID = timeline.mediaLayout.name
         aiAgentEnabled = timeline.aiConfig.agent
         self.showOriginalWithTranslation = showOriginalWithTranslation
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.preferredContentSizeCategoryID == rhs.preferredContentSizeCategoryID &&
+            lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.fullWidthPost == rhs.fullWidthPost &&
             lhs.avatarShapeID == rhs.avatarShapeID &&
             lhs.showPlatformLogo == rhs.showPlatformLogo &&
@@ -105,10 +98,12 @@ struct StatusUIKitAppearance: Equatable {
             lhs.limitMediaGridToNine == rhs.limitMediaGridToNine &&
             lhs.mediaLayoutID == rhs.mediaLayoutID &&
             lhs.aiAgentEnabled == rhs.aiAgentEnabled &&
-            lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation
+            lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation &&
+            lhs.usesSemanticMessageIconTint == rhs.usesSemanticMessageIconTint
     }
 }
 
+@MainActor
 struct TimelineUIKitAppearance: Equatable {
     var status: StatusUIKitAppearance
     let timelineDisplayMode: TimelineDisplayMode
@@ -129,19 +124,27 @@ struct TimelineUIKitAppearance: Equatable {
         isMultipleColumn: Bool,
         usesGroupedBackgroundOverride: Bool? = nil
     ) -> UIColor {
-        let usesGroupedBackground = usesGroupedBackgroundOverride ?? (displayMode == .card || isMultipleColumn)
+        let usesGroupedBackground = usesGroupedBackgroundOverride ?? (displayMode != .plain || isMultipleColumn)
         return usesGroupedBackground ? .systemGroupedBackground : .systemBackground
     }
 
     init(
         timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
         fontSizeDiff: Float = 0,
-        showOriginalWithTranslation: Bool = false
+        postLineSpacing: PostLineSpacing = .standard,
+        showOriginalWithTranslation: Bool = false,
+        usesSemanticMessageIconTint: Bool = false
     ) {
         status = StatusUIKitAppearance(
             timeline: timeline,
+            preferredContentSizeCategory: preferredContentSizeCategory,
+            baseContentSizeCategory: baseContentSizeCategory,
             fontSizeDiff: fontSizeDiff,
-            showOriginalWithTranslation: showOriginalWithTranslation
+            postLineSpacing: postLineSpacing,
+            showOriginalWithTranslation: showOriginalWithTranslation,
+            usesSemanticMessageIconTint: usesSemanticMessageIconTint
         )
         timelineDisplayMode = timeline.timelineDisplayMode
         timelineDisplayModeID = timeline.timelineDisplayMode.name
@@ -156,16 +159,40 @@ struct TimelineUIKitAppearance: Equatable {
     }
 }
 
+@MainActor
 struct GalleryUIKitAppearance: Equatable {
+    let preferredContentSizeCategory: UIContentSizeCategory
+    let preferredContentSizeCategoryID: String
     let showMedia: Bool
+    let galleryContentDisplay: GalleryContentDisplay
+    let galleryContentDisplayID: String
+    let expandContentWarning: Bool
+    let showNumbers: Bool
+    let postLineSpacing: PostLineSpacing
     let avatarShape: AvatarShape
     let avatarShapeID: String
     let postActionLayout: PostActionLayoutConfig
     let postActionLayoutID: String
     let showOriginalWithTranslation: Bool
 
-    init(timeline: TimelineAppearance, showOriginalWithTranslation: Bool = false) {
+    init(
+        timeline: TimelineAppearance,
+        preferredContentSizeCategory: UIContentSizeCategory? = nil,
+        baseContentSizeCategory: UIContentSizeCategory = .large,
+        fontSizeDiff: Float = 0,
+        postLineSpacing: PostLineSpacing = .standard,
+        showOriginalWithTranslation: Bool = false
+    ) {
+        self.preferredContentSizeCategory = preferredContentSizeCategory
+            .map(FlareDynamicType.normalized)
+            ?? FlareDynamicType.adjusted(baseContentSizeCategory, fontSizeDiff: fontSizeDiff)
+        preferredContentSizeCategoryID = self.preferredContentSizeCategory.rawValue
         showMedia = timeline.showMedia
+        galleryContentDisplay = timeline.galleryContentDisplay
+        galleryContentDisplayID = timeline.galleryContentDisplay.name
+        expandContentWarning = timeline.expandContentWarning
+        showNumbers = timeline.showNumbers
+        self.postLineSpacing = postLineSpacing
         avatarShape = timeline.avatarShape
         avatarShapeID = timeline.avatarShape.name
         postActionLayout = timeline.postActionLayout
@@ -174,7 +201,12 @@ struct GalleryUIKitAppearance: Equatable {
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.showMedia == rhs.showMedia &&
+        lhs.preferredContentSizeCategoryID == rhs.preferredContentSizeCategoryID &&
+            lhs.showMedia == rhs.showMedia &&
+            lhs.galleryContentDisplayID == rhs.galleryContentDisplayID &&
+            lhs.expandContentWarning == rhs.expandContentWarning &&
+            lhs.showNumbers == rhs.showNumbers &&
+            lhs.postLineSpacing == rhs.postLineSpacing &&
             lhs.avatarShapeID == rhs.avatarShapeID &&
             lhs.postActionLayoutID == rhs.postActionLayoutID &&
             lhs.showOriginalWithTranslation == rhs.showOriginalWithTranslation

@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class LiveVideoStreamStatusResponse(
+internal class LiveVideoStreamStatusResponse(
     val source: Source? = null,
     @SerialName("sessionId")
     val sessionID: String? = null,
@@ -16,7 +16,7 @@ internal data class LiveVideoStreamStatusResponse(
 )
 
 @Serializable
-internal data class Source(
+internal class Source(
     val location: String? = null,
     @SerialName("noRedirectPlaybackUrl")
     val noRedirectPlaybackURL: String? = null,

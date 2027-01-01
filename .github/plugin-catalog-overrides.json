@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "plugins": {
+    "dev.maxlec.zhihu": {
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Zhihu",
+          "description": "Zhihu hot list, recommendations, following feed, and answer/article details"
+        },
+        "zh-Hans": {
+          "name": "知乎",
+          "description": "知乎热榜、推荐、关注动态与回答/文章详情"
+        }
+      }
+    },
+    "dev.maxlec.tieba": {
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Baidu Tieba",
+          "description": "Read-only Baidu Tieba browsing with guest access, forum/post search, and nested comment replies (requires Flare 1.8.1+)"
+        },
+        "zh-Hans": {
+          "name": "贴吧",
+          "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）"
+        }
+      }
+    },
+    "dev.maxlec.reddit": {
+      "defaultLocale": "en",
+      "localizations": {
+        "en": {
+          "name": "Reddit",
+          "description": "Read-only Reddit browsing: home, popular, subscribed communities, sorted and nested comments, search, profiles, and notifications"
+        },
+        "zh-Hans": {
+          "name": "Reddit",
+          "description": "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知"
+        }
+      }
+    }
+  }
+}

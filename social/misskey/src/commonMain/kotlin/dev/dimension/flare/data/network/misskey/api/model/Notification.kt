@@ -31,7 +31,6 @@ internal data class Notification(
     @SerialName(value = "note") val note: Note? = null,
     @SerialName(value = "reaction") val reaction: kotlin.String? = null,
     @SerialName(value = "choice") val choice: kotlin.Double? = null,
-    @SerialName(value = "invitation") val invitation: kotlin.String? = null,
     @SerialName(value = "body") val body: kotlin.String? = null,
     @SerialName(value = "header") val header: kotlin.String? = null,
     @SerialName(value = "icon") val icon: kotlin.String? = null,

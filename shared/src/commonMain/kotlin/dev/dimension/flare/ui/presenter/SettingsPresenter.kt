@@ -7,6 +7,8 @@ import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.data.datastore.model.TimelineAutoRefreshInterval
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.BottomBarBehavior
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -15,6 +17,7 @@ import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.data.model.appearance.AppearanceKey
 import dev.dimension.flare.data.model.appearance.AppearanceKeys
 import dev.dimension.flare.data.model.appearance.AppearancePatch
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.UiState
@@ -68,6 +71,8 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
                 }
             }
 
+            override fun updatePostLineSpacing(value: PostLineSpacing) = repository.savePostLineSpacing(value)
+
             override fun updateTheme(value: Theme) = update(AppearanceKeys.Theme, value)
 
             override fun updateAvatarShape(value: AvatarShape) = update(AppearanceKeys.AvatarShape, value)
@@ -102,11 +107,15 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
 
             override fun updateShowBottomBarLabels(value: Boolean) = update(AppearanceKeys.ShowBottomBarLabels, value)
 
+            override fun updateBottomBarBehavior(value: BottomBarBehavior) = update(AppearanceKeys.BottomBarBehavior, value)
+
             override fun updateDeckMode(value: Boolean) = update(AppearanceKeys.DeckMode, value)
 
             override fun updateVideoAutoplay(value: VideoAutoplay) = update(AppearanceKeys.VideoAutoplay, value)
 
             override fun updateTimelineDisplayMode(value: TimelineDisplayMode) = update(AppearanceKeys.TimelineDisplayMode, value)
+
+            override fun updateGalleryContentDisplay(value: GalleryContentDisplay) = update(AppearanceKeys.GalleryContentDisplay, value)
 
             override fun updateFullWidthPost(value: Boolean) = update(AppearanceKeys.FullWidthPost, value)
 
@@ -162,6 +171,9 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
 
         public fun updateFontScale(fontSizeDiff: Float)
 
+        @WebIgnore
+        public fun updatePostLineSpacing(value: PostLineSpacing)
+
         public fun updateTheme(value: Theme)
 
         public fun updateAvatarShape(value: AvatarShape)
@@ -196,11 +208,16 @@ public class SettingsPresenter : PresenterBase<SettingsPresenter.State>() {
 
         public fun updateShowBottomBarLabels(value: Boolean)
 
+        @WebIgnore
+        public fun updateBottomBarBehavior(value: BottomBarBehavior)
+
         public fun updateDeckMode(value: Boolean)
 
         public fun updateVideoAutoplay(value: VideoAutoplay)
 
         public fun updateTimelineDisplayMode(value: TimelineDisplayMode)
+
+        public fun updateGalleryContentDisplay(value: GalleryContentDisplay)
 
         public fun updateFullWidthPost(value: Boolean)
 

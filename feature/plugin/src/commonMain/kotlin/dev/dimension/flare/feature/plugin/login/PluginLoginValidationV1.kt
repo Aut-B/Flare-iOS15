@@ -6,15 +6,17 @@ import dev.dimension.flare.feature.plugin.host.accountHost
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
 import dev.dimension.flare.feature.plugin.manifest.LoginInteractionV1
 import dev.dimension.flare.feature.plugin.manifest.LoginMethodManifestV1
+import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.wire.LoginSuccessV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
 import io.ktor.http.Url
+import kotlin.native.HiddenFromObjC
 
 internal fun RunningPluginV1.requireLoginMethod(
     methodId: String,
     interaction: LoginInteractionV1,
 ): LoginMethodManifestV1 =
-    installed.manifest.platform.loginMethods
+    installed.manifest.socialPlatform.loginMethods
         .singleOrNull { it.id == methodId && it.interaction == interaction }
         ?: throw PluginLoginException("login.method", "Login method is not declared")
 
@@ -29,18 +31,27 @@ internal fun RunningPluginV1.requireLoginSuccess(
     value.requireValid()
     val origin = PluginUrlPolicy.requireOrigin(value.origin)
     require(origin == expectedOrigin) { "Login origin does not match the selected instance" }
+    val platform = installed.manifest.socialPlatform
+    if (!platform.allowCustomOrigin) {
+        require(
+            platform.recommendedOrigins.any {
+                PluginUrlPolicy.requireOrigin(it.origin).equals(origin, ignoreCase = true)
+            },
+        ) { "Login origin is not in recommendedOrigins" }
+    }
     require(value.accountId == value.profile.key.id) { "Login account ID does not match the profile" }
     require(
         value.profile.key.host
             .equals(Url(origin).accountHost(), ignoreCase = true),
     ) { "Login profile host does not match the selected instance" }
     require(expectedAccountId == null || value.accountId == expectedAccountId) { "Relogin account does not match" }
-    val declared = installed.manifest.platform.capabilities
+    val apiVersion = installed.manifest.apiVersion
+    val declared = installed.manifest.socialPlatform.capabilities
     val capabilities = PluginAbiV1.knownCapabilities(value.capabilities)
     require(
         capabilities.all { (capability, operations) ->
             declared[capability]?.operations?.keys?.containsAll(operations) == true &&
-                PluginAbiV1.hasRequiredOperations(capability, operations)
+                PluginAbiV1.hasValidCapabilityOperations(capability, operations, apiVersion)
         },
     ) { "Login returned undeclared or incomplete capabilities" }
     require(capabilities.any { (capability, operations) -> PluginAbiV1.isDisplayableCapability(capability, operations) }) {
@@ -63,6 +74,7 @@ internal fun resolveManifestUrl(
     return PluginUrlPolicy.requireRequestUrl(resolved, approvedOrigins).toString()
 }
 
+@HiddenFromObjC
 public class PluginLoginException(
     public val code: String,
     message: String,

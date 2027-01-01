@@ -10,67 +10,69 @@ jna = "5.19.1"
 lifecycleViewmodelComposeVersion = "2.11.0"
 minSdk = "26"
 java = "25"
-agp = "9.5.0"
-# shortcut: SKIE supports Kotlin through 2.4.20; upgrade after SKIE adds support for newer versions.
+agp = "9.5.3"
+# shortcut: koin-compiler-plugin 1.2.4 supports Kotlin through 2.4.21; upgrade after stable 1.3.0+ adds Kotlin 2.5.0 support.
 kotlin = "2.4.21"
-core-ktx = "1.19.1"
+core-ktx = "1.20.0"
 junit = "4.13.2"
 androidx-test-ext-junit = "1.3.0"
 androidx-test-runner = "1.7.0"
 espresso-core = "3.7.0"
-lifecycle-runtime-ktx = "2.11.0"
-activity-compose = "1.13.0"
-compose-bom = "2026.09.00"
-ksp = "2.3.12"
-koog = "1.3.0-SNAPSHOT"
+lifecycle-runtime-ktx = "2.11.1"
+activity-compose = "1.13.1"
+compose-bom = "2026.12.00"
+ksp = "2.3.16"
+koog = "1.3.0"
 nucleus = "1.15.7"
 paging = "3.5.3"
-kotlinx-datetime = "0.8.0"
+kotlinx-datetime = "0.9.1"
 kotlinx-collections-immutable = "0.5.2"
-kotlinx-serialization = "1.12.0"
-kotlinx-browser = "0.5.0"
-coil3 = "3.6.3"
+kotlinx-serialization = "1.13.0"
+kotlinx-browser = "0.6.1"
+coil3 = "3.7.0"
 ktorfit = "2.7.5"
-ktor = "3.6.1"
+ktor = "3.6.3"
 prettytime = "5.0.9.Final"
 readability = "1.0.0"
 reorderable = "3.1.0"
 richtextUiMaterial3 = "1.0.0-alpha05"
-sentry = "8.62.0"
+sentry = "8.69.1"
 twitter-parser = "0.5.11"
-molecule = "2.2.0"
+molecule = "2.3.0"
 accompanist = "0.37.3"
 compose-lint-checks = "1.6.1"
-ktlintPlugin = "14.2.0"
+ktlintPlugin = "15.0.1"
 apng-android = "3.0.5"
 ktlint = "1.8.0"
-okio = "3.18.2"
-skie = "0.10.16"
+okio = "3.19.0"
+skie = "0.10.17"
 ksoup = "0.2.6"
-versionUpdate = "0.66.0"
+versionUpdate = "0.67.0"
 bluesky = "0.3.4-SNAPSHOT"
-blueskyLexicons = "2026.10.28"
+blueskyLexicons = "2026.12.23"
 kotlinx-coroutines = "1.11.0"
 koin = "4.2.2"
+# shortcut: koin-compiler-plugin 1.2.2-1.2.4 breaks Native framework linking on exported KLIBs (InsertKoinIO/koin-compiler-plugin#146, #149).
 koin-plugin = "1.2.1"
 composeIcons = "1.3.0"
-media3 = "1.11.1"
+media3 = "1.11.2"
 desugar_jdk_libs = "2.1.5"
 datastore = "1.3.0"
-firebase-bom = "35.1.0"
-google-services = "4.5.0"
+firebase-bom = "35.3.0"
+google-services = "4.6.0"
 firebase-crashlytics = "3.0.8"
 materialKolor = "5.0.1"
 room = "3.0.3"
 sqlite = "2.7.1"
-compose-multiplatform = "1.12.2"
-navigation3 = "1.3.0-alpha03"
+compose-multiplatform = "1.13.0"
+navigation3 = "1.3.0-alpha04"
 zoomable = "0.19.0"
 cupertino = "2.3.1"
-robolectric = "4.17"
-quartz = "2.13.0"
+robolectric = "4.18.1"
+quartz = "2.15.1"
 qrose = "1.3.1"
-quickjs = "1.0.15"
+quickjs = "1.1.4"
+re2j = "1.9"
 javascriptengine = "1.1.1"
 
 
@@ -89,9 +91,12 @@ androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidx-test-runner" }
 espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso-core" }
 ksoup = { group = "com.fleeksoft.ksoup", name = "ksoup", version.ref = "ksoup" }
-koog-agents = { module = "moe.tlaster:koog-agents", version.ref = "koog" }
-koog-agents-features-memory = { module = "moe.tlaster:agents-features-memory", version.ref = "koog" }
-koog-http-client-ktor = { module = "moe.tlaster:http-client-ktor", version.ref = "koog" }
+koog-agents-core = { module = "moe.tlaster.koog:agents-core", version.ref = "koog" }
+koog-agents-features-event-handler = { module = "moe.tlaster.koog:agents-features-event-handler", version.ref = "koog" }
+koog-agents-features-memory = { module = "moe.tlaster.koog:agents-features-memory", version.ref = "koog" }
+koog-http-client-ktor = { module = "moe.tlaster.koog:http-client-ktor", version.ref = "koog" }
+koog-prompt-executor-model = { module = "moe.tlaster.koog:prompt-executor-model", version.ref = "koog" }
+koog-prompt-executor-clients = { module = "moe.tlaster.koog:prompt-executor-clients", version.ref = "koog" }
 lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle-runtime-ktx" }
 lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycle-runtime-ktx" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
@@ -117,7 +122,7 @@ ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
-material3 = { group = "androidx.compose.material3", name = "material3", version = "1.5.0-beta02" }
+material3 = { group = "androidx.compose.material3", name = "material3" }
 material3WindowSizeClass = { group = "androidx.compose.material3", name = "material3-window-size-class" }
 material3-adaptive-navigation-suite = { group = "androidx.compose.material3", name = "material3-adaptive-navigation-suite" }
 material3-adaptive = { group = "androidx.compose.material3.adaptive", name = "adaptive" }
@@ -228,19 +233,20 @@ precompose-molecule = { module = "moe.tlaster:precompose-molecule", version = "1
 
 xmlUtil = { module = "io.github.pdvrieze.xmlutil:serialization", version = "1.0.2.1" }
 
-fluent-ui = { module = "io.github.compose-fluent:fluent", version = "v0.1.0" }
+fluent-ui = { module = "io.github.compose-fluent:fluent", version = "0.2.0-SNAPSHOT" }
 
-commons-lang3 = { module = "org.apache.commons:commons-lang3", version = "3.21.0" }
+commons-lang3 = { module = "org.apache.commons:commons-lang3", version = "3.22.0" }
 
 quartz = { module = "com.vitorpamplona.quartz:quartz", version.ref = "quartz" }
 qrose = { module = "io.github.alexzhirkevich:qrose", version.ref = "qrose" }
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjs" }
+re2j = { module = "com.google.re2j:re2j", version.ref = "re2j" }
 androidx-javascriptengine = { module = "androidx.javascriptengine:javascriptengine", version.ref = "javascriptengine" }
 
 androidx-navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
 androidx-navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
 androidx-material3-adaptive-navigation3 = { group = "androidx.compose.material3.adaptive", name = "adaptive-navigation3", version = "1.3.0" }
-androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version = "2.11.0" }
+androidx-lifecycle-viewmodel-navigation3 = { module = "androidx.lifecycle:lifecycle-viewmodel-navigation3", version.ref = "lifecycle-runtime-ktx" }
 
 cupertino = { group = "io.github.schott12521", name = "cupertino", version.ref = "cupertino" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
@@ -251,14 +257,14 @@ navigation3-desktop = { module = "org.jetbrains.androidx.navigation3:navigation3
 ktor-client-resources = { module = "io.ktor:ktor-client-resources", version.ref = "ktor" }
 
 [bundles]
-compose = ["ui", "ui-util", "ui-graphics", "ui-tooling", "ui-tooling-preview", "material3", "material3WindowSizeClass", "material3-adaptive-navigation-suite", "material3-adaptive", "material3-adaptive-navigation", "material3-adaptive-layout"]
+compose = ["ui", "ui-util", "ui-graphics", "ui-tooling-preview", "material3", "material3WindowSizeClass", "material3-adaptive-navigation-suite", "material3-adaptive", "material3-adaptive-navigation", "material3-adaptive-layout"]
 kotlinx = ["kotlinx-datetime", "kotlinx-immutable", "kotlinx-serialization-json", "kotlinx-coroutines-core"]
 koin = ["koin-core", "koin-android", "koin-compose", "koin-androidx-compose"]
 ktor = ["ktor-client-content-negotiation", "ktor-serialization-kotlinx-json", "ktor-client-logging", "ktor-client-websockets", "ktor-serialization-kotlinx-xml"]
 coil3 = ["coil3-compose", "coil3-svg", "coil3-ktor3", "coil3-network"]
 coil3-extensions = ["apng", "awebp", "vectordrawable-animated", "zoomable-image", "coil3-gif", "coil3-video"]
 accompanist = ["accompanist-permissions", "accompanist-drawablepainter"]
-media3 = ["media3-exoplayer", "media3-ui", "media3-hls", "media3-session", "media3-ui-compose"]
+media3 = ["media3-exoplayer", "media3-hls", "media3-session", "media3-ui-compose"]
 firebase = ["firebase-analytics-ktx", "firebase-crashlytics-ktx"]
 ktorfit = ["ktorfit-lib", "ktorfit-converters-response"]
 navigation3 = ["androidx-navigation3-runtime", "androidx-navigation3-ui", "androidx-lifecycle-viewmodel-navigation3", "androidx-material3-adaptive-navigation3"]

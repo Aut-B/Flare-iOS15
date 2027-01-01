@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.network.rss
 
+import com.fleeksoft.ksoup.Ksoup
 import dev.dimension.flare.data.database.app.model.RssDisplayMode
 import dev.dimension.flare.data.network.rss.model.Feed
 import dev.dimension.flare.model.MicroBlogKey
@@ -24,6 +25,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class RssArticleLoadingTest {
@@ -236,6 +238,212 @@ class RssArticleLoadingTest {
                 ).render("Feed", null, RssDisplayMode.OPEN_IN_BROWSER) as UiTimelineV2.Feed
         assertEquals("http://example.com/article", atomItem.url)
         assertEquals("http://example.com/article", rdfItem.url)
+    }
+
+    @Test
+    fun embeddedHtmlUnwrapsNoscriptImagesWithoutDuplicatingOrKeepingWarnings() =
+        runTest {
+            val client = mockClient { error("Description mode must not fetch") }
+            try {
+                val reader = Readability(client, StandardTestDispatcher(testScheduler))
+                val html =
+                    """
+                    <p>Lead paragraph</p>
+                    <img class="lazyload" alt="Hero" src="data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" data-src="/img/hero.jpg">
+                    <noscript><img src="/img/hero.jpg" loading="lazy"></noscript>
+                    <img src="https://cdn.example.com/already.jpg">
+                    <noscript><img src="https://cdn.example.com/already.jpg"></noscript>
+                    <noscript><img src="https://cdn.example.com/standalone.png" alt="Standalone"></noscript>
+                    <noscript><p>Please enable JavaScript</p></noscript>
+                    """.trimIndent()
+                val doc = reader.load("https://example.com/posts/1", descriptionHtml = html)
+                val parsed = Ksoup.parseBodyFragment(doc.content).body()
+                val imgs = parsed.select("img")
+
+                assertEquals(0, parsed.select("noscript").size)
+                assertFalse(doc.content.contains("Please enable JavaScript"))
+                assertEquals(
+                    listOf(
+                        "https://example.com/img/hero.jpg",
+                        "https://cdn.example.com/already.jpg",
+                        "https://cdn.example.com/standalone.png",
+                    ),
+                    imgs.map { it.attr("src") },
+                )
+                assertEquals("Hero", imgs[0].attr("alt"))
+                assertTrue(imgs.none { it.hasAttr("loading") })
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun embeddedHtmlPromotesLazyAttributesResolvesRelativeUrlsAndPreservesStandaloneDataImage() =
+        runTest {
+            val client = mockClient { error("Description mode must not fetch") }
+            try {
+                val reader = Readability(client, StandardTestDispatcher(testScheduler))
+                val html =
+                    """
+                    <img data-lazy-src="//cdn.example.com/one.jpg" data-lazy-srcset="//cdn.example.com/w_400,q_auto/one.jpg 1x, /local/two.jpg 2x" loading="lazy">
+                    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-original="images/three.webp">
+                    <img src="data:image/png;base64,iVBORw0KGgo=" alt="Inline">
+                    <picture>
+                      <source data-srcset="/pic/a.avif 1x, //cdn.example.com/pic/b.avif 2x">
+                      <img src="images/fallback.jpg" loading="lazy">
+                    </picture>
+                    """.trimIndent()
+                val doc = reader.load("https://example.com/blog/entry.html", descriptionHtml = html)
+                val parsed = Ksoup.parseBodyFragment(doc.content).body()
+                val imgs = parsed.select("img")
+                val source = parsed.selectFirst("picture > source")
+
+                assertEquals("https://cdn.example.com/one.jpg", imgs[0].attr("src"))
+                assertEquals(
+                    "https://cdn.example.com/w_400,q_auto/one.jpg 1x, https://example.com/local/two.jpg 2x",
+                    imgs[0].attr("srcset"),
+                )
+                assertEquals("https://example.com/blog/images/three.webp", imgs[1].attr("src"))
+                assertEquals("data:image/png;base64,iVBORw0KGgo=", imgs[2].attr("src"))
+                assertEquals("https://example.com/blog/images/fallback.jpg", imgs[3].attr("src"))
+                assertEquals(
+                    "https://example.com/pic/a.avif 1x, https://cdn.example.com/pic/b.avif 2x",
+                    source?.attr("srcset"),
+                )
+                assertTrue(imgs.none { it.hasAttr("loading") })
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun imageOnlyDataSrcHtmlCountsAsUsableRssContent() =
+        runTest {
+            val client = mockClient { error("Description mode must not fetch") }
+            try {
+                val reader = Readability(client, StandardTestDispatcher(testScheduler))
+                val doc =
+                    reader.load(
+                        "https://example.com/gallery/1",
+                        descriptionHtml = """<img data-src="/photos/1.jpg">""",
+                    )
+                val img = Ksoup.parseBodyFragment(doc.content).body().selectFirst("img")
+                assertEquals("https://example.com/photos/1.jpg", img?.attr("src"))
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun feedThumbnailPrefersRealLazyOrResolvedUrlOverDataPlaceholder() {
+        val item =
+            Feed.Rss20
+                .Item(
+                    title = "Photo Post",
+                    link = "https://example.com/posts/42",
+                    description =
+                        """
+                        <p>Summary</p>
+                        <img src="data:image/svg+xml;base64,PHN2Zz4=" data-src="/media/cover.jpg">
+                        """.trimIndent(),
+                ).render("Feed", null, RssDisplayMode.DESCRIPTION_ONLY) as UiTimelineV2.Feed
+        assertEquals("https://example.com/media/cover.jpg", item.media?.url)
+    }
+
+    @Test
+    fun noscriptUnwrappingSanitizesActiveContentAndDeduplicatesPictureOrFigure() =
+        runTest {
+            val client = mockClient { error("Description mode must not fetch") }
+            try {
+                val reader = Readability(client, StandardTestDispatcher(testScheduler))
+                val html =
+                    """
+                    <img src="https://cdn.example.com/same.jpg">
+                    <noscript><picture><source srcset="https://cdn.example.com/same.avif 1x"><img src="https://cdn.example.com/same.jpg"></picture></noscript>
+                    <noscript>
+                      <figure onclick="alert(1)">
+                        <img src="/img/safe.jpg" onerror="alert(2)">
+                        <script>evil()</script>
+                        <iframe src="https://evil.example/frame"></iframe>
+                      </figure>
+                    </noscript>
+                    <noscript><iframe src="https://evil.example/tracker"></iframe></noscript>
+                    """.trimIndent()
+                val doc = reader.load("https://example.com/posts/1", descriptionHtml = html)
+                val parsed = Ksoup.parseBodyFragment(doc.content).body()
+
+                assertEquals(0, parsed.select("noscript, script, iframe").size)
+                assertEquals(
+                    listOf("https://cdn.example.com/same.jpg", "https://example.com/img/safe.jpg"),
+                    parsed.select("img").map { it.attr("src") },
+                )
+                assertFalse(parsed.selectFirst("figure")?.hasAttr("onclick") ?: true)
+                assertFalse(parsed.select("img")[1].hasAttr("onerror"))
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun warningOnlyNoscriptIsNotUsableContentWhileDataSrcsetIsUsable() =
+        runTest {
+            val client = mockClient { error("Description mode must not fetch") }
+            try {
+                val reader = Readability(client, StandardTestDispatcher(testScheduler))
+                assertFailsWith<ArticleExtractionException> {
+                    reader.load(
+                        "https://example.com/posts/empty",
+                        descriptionHtml = "<noscript><p>Please enable JavaScript</p></noscript>",
+                    )
+                }
+                val doc =
+                    reader.load(
+                        "https://example.com/posts/srcset",
+                        descriptionHtml = """<img data-srcset="/img/a.jpg, /img/b.jpg 2x">""",
+                    )
+                assertEquals(
+                    "https://example.com/img/a.jpg, https://example.com/img/b.jpg 2x",
+                    Ksoup
+                        .parseBodyFragment(doc.content)
+                        .body()
+                        .selectFirst("img")
+                        ?.attr("srcset"),
+                )
+            } finally {
+                client.close()
+            }
+        }
+
+    @Test
+    fun feedThumbnailRejectsNonHttpSchemesAndFallsBackToSrcsetOrResolvedMedia() {
+        val unsafeItem =
+            Feed.Rss20
+                .Item(
+                    title = "Unsafe",
+                    link = "https://example.com/posts/1",
+                    description = """<img src="file:///etc/passwd"><img src="javascript:alert(1)">""",
+                    mediaContent = listOf(Feed.Rss20.Media(url = "file:///etc/hosts")),
+                ).render("Feed", null, RssDisplayMode.DESCRIPTION_ONLY) as UiTimelineV2.Feed
+        assertEquals(null, unsafeItem.media)
+
+        val srcsetItem =
+            Feed.Rss20
+                .Item(
+                    title = "Srcset",
+                    link = "https://example.com/posts/2",
+                    description = """<img data-srcset="/img/thumb.webp 1x, //cdn.example.com/thumb@2x.webp 2x">""",
+                ).render("Feed", null, RssDisplayMode.DESCRIPTION_ONLY) as UiTimelineV2.Feed
+        assertEquals("https://example.com/img/thumb.webp", srcsetItem.media?.url)
+
+        val fallbackItem =
+            Feed.Rss20
+                .Item(
+                    title = "Media fallback",
+                    link = "https://example.com/posts/3",
+                    description = "<p>Text only</p>",
+                    mediaContent = listOf(Feed.Rss20.Media(url = "/media/card.png")),
+                ).render("Feed", null, RssDisplayMode.DESCRIPTION_ONLY) as UiTimelineV2.Feed
+        assertEquals("https://example.com/media/card.png", fallbackItem.media?.url)
     }
 }
 

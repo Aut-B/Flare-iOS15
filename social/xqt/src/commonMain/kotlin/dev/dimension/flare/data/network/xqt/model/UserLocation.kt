@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class UserLocation (
+internal class UserLocation (
 
     @SerialName(value = "location")
     val location: kotlin.String

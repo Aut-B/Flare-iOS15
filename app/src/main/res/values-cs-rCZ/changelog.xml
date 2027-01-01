@@ -5,11 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Verze %1$s:</span>
             <ul>
-                <li>Přidán překlad obrázků. Po nastavení překladové služby můžete přepínat mezi originálem a překladem a výsledek uložit nebo sdílet.</li>
-                <li>Při sdílení příspěvku jako obrázku můžete vybrat odpovědi i vnořené odpovědi. Podporovány jsou i dlouhé obrázky.</li>
-                <li>Přidány časové osy skupin, okruhu přátel a soukromého sledování na Weibo, nastavení viditelnosti příspěvků a přehrávání Live Photo. Obnoveno zobrazení polohy podle IP.</li>
-                <li>Přidáno globální nastavení proxy i samostatné nastavení pro jednotlivé účty s podporou HTTPS a SOCKS5.</li>
-                <li>Opraveny některé chyby načítání obrázků, přidávání záložek v galerii a otevírání odkazů FANBOX. Vylepšeny smíšené časové osy, zobrazení překladů a zapamatování vybraného účtu.</li>
+                <li>Upravte svůj profil a sdílejte profily jako obrázky.</li>
+                <li>Na časové ose uvidíte náhledy odpovědí. V detailu příspěvku najdete samostatné karty pro odpovědi, citace, sdílení a lajky.</li>
+                <li>Upravte řádkování, zapněte automatické rozložení médií nebo skryjte text příspěvků v galerii.</li>
+                <li>Přidána služba Index-Translate a překlad citovaných příspěvků a náhledů odpovědí.</li>
+                <li>Při psaní příspěvku vyberte média ze systémového výběru fotek nebo správce souborů.</li>
+                <li>Opraveno načítání obrázků a zalamování řádků v některých článcích RSS a zobrazení výsledků anket na Misskey.</li>
             </ul>
         ]]></string>
 </resources>

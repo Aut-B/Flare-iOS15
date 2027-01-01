@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param richtextTags
  */
 @Serializable
-internal data class NoteTweetResultRichText(
+internal class NoteTweetResultRichText(
     @SerialName(value = "richtext_tags")
     val richtextTags: kotlin.collections.List<NoteTweetResultRichTextTag>,
 )

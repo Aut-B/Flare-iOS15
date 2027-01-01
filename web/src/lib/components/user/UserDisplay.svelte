@@ -14,11 +14,13 @@
 		variant = 'standalone',
 		clickable = true,
 		avatarShape,
+		onselect,
 	}: {
 		user: UiProfile;
 		variant?: UserDisplayVariant;
 		clickable?: boolean;
 		avatarShape?: TimelineAppearance['avatarShape'];
+		onselect?: () => void;
 	} = $props();
 
 	const environmentSettings = useEnvironmentSettings();
@@ -38,6 +40,7 @@
 		if (!userClickable) return;
 
 		event.stopPropagation();
+		onselect?.();
 		deepLink.performClickEvent(user.clickEvent);
 	}
 
@@ -47,6 +50,7 @@
 
 		event.preventDefault();
 		event.stopPropagation();
+		onselect?.();
 		deepLink.performClickEvent(user.clickEvent);
 	}
 

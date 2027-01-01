@@ -4,6 +4,7 @@ import de.jensklingenberg.ktorfit.http.GET
 import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
 import dev.dimension.flare.data.network.mastodon.api.model.Account
+import dev.dimension.flare.data.network.mastodon.api.model.FeaturedTag
 import dev.dimension.flare.data.network.mastodon.api.model.Status
 
 internal interface LookupResources {
@@ -11,6 +12,11 @@ internal interface LookupResources {
     suspend fun lookupUser(
         @Path(value = "id") id: String,
     ): Account
+
+    @GET("api/v1/accounts/{id}/featured_tags")
+    suspend fun featuredTags(
+        @Path(value = "id") id: String,
+    ): List<FeaturedTag>
 
     @GET("api/v1/statuses/{id}")
     suspend fun lookupStatus(

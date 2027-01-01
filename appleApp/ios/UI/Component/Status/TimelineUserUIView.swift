@@ -68,7 +68,8 @@ final class TimelineUserUIView: UIView {
                     self?.onOpenURL?(url)
                     return .handled
                 })))
-            }
+            },
+            contentSizeCategory: appearance.preferredContentSizeCategory
         )
 
         var desired: [UIView] = [userView]
@@ -81,7 +82,8 @@ final class TimelineUserUIView: UIView {
                 allowSpacer: false,
                 postActionStyle: appearance.postActionStyle,
                 showNumbers: appearance.showNumbers,
-                isDetail: false
+                isDetail: false,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory
             )
             desired.append(buttonRow)
             column.flareSyncArrangedSubviews(desired)

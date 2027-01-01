@@ -33,7 +33,6 @@ import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.login.ReloginTarget
-import io.github.composefluent.component.CardExpanderItem
 import io.github.composefluent.component.SubtleButton
 import io.github.composefluent.component.Text
 import org.jetbrains.compose.resources.stringResource
@@ -151,10 +150,13 @@ fun AccountItem(
                             trailingContent.invoke(null)
                         }
                     } else if (reloginTarget != null) {
-                        SubtleButton(
-                            onClick = { toRelogin(reloginTarget) },
-                        ) {
-                            Text(text = stringResource(Res.string.login_expired_relogin))
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            SubtleButton(
+                                onClick = { toRelogin(reloginTarget) },
+                            ) {
+                                Text(text = stringResource(Res.string.login_expired_relogin))
+                            }
+                            trailingContent.invoke(null)
                         }
                     } else {
                         trailingContent.invoke(null)

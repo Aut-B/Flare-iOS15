@@ -33,6 +33,7 @@ kotlin {
                 implementation(libs.bundles.ktor)
                 implementation(libs.ktor.client.resources)
                 implementation(libs.ksoup)
+                implementation(libs.cryptography.provider.optimal)
                 implementation(dependencies.platform(libs.koin.bom))
                 implementation(libs.koin.core)
                 implementation(libs.koin.annotations)

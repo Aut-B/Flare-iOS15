@@ -3,6 +3,7 @@ package dev.dimension.flare.ui.route
 import androidx.compose.runtime.Immutable
 import androidx.navigation3.runtime.NavKey
 import dev.dimension.flare.common.SerializableImmutableList
+import dev.dimension.flare.data.database.app.model.SubscriptionType
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.TimelineDeepLinkRouteResolver
 import dev.dimension.flare.data.model.tab.UiSourceTimelineTabItem
@@ -12,6 +13,7 @@ import dev.dimension.flare.feature.agent.localhistory.LocalHistoryAgentTarget
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.model.UiRssSource
 import dev.dimension.flare.ui.presenter.login.LoginCookieSnapshot
 import dev.dimension.flare.ui.presenter.login.LoginEffect
 import dev.dimension.flare.ui.presenter.login.ReloginTarget
@@ -26,18 +28,6 @@ internal sealed interface Route : NavKey {
     sealed interface Status : Route {
         @Serializable
         data class Detail(
-            val statusKey: MicroBlogKey,
-            val accountType: AccountType,
-        ) : Status
-
-        @Serializable
-        data class VVOComment(
-            val commentKey: MicroBlogKey,
-            val accountType: AccountType,
-        ) : Status
-
-        @Serializable
-        data class VVOStatus(
             val statusKey: MicroBlogKey,
             val accountType: AccountType,
         ) : Status
@@ -110,6 +100,19 @@ internal sealed interface Route : NavKey {
         data object Plugins : Settings
 
         @Serializable
+        data class PluginExtensions(
+            val pluginId: String,
+        ) : Settings
+
+        @Serializable
+        data class PluginSettings(
+            val pluginId: String,
+        ) : Settings
+
+        @Serializable
+        data object PluginMarketplace : Settings
+
+        @Serializable
         data object AppearanceTheme : Settings
 
         @Serializable
@@ -158,6 +161,11 @@ internal sealed interface Route : NavKey {
         data object AppLogging : Settings
 
         @Serializable
+        data class AccountEdit(
+            val accountKey: MicroBlogKey,
+        ) : Settings
+
+        @Serializable
         data class NostrRelays(
             val accountKey: MicroBlogKey,
         ) : Settings
@@ -182,7 +190,16 @@ internal sealed interface Route : NavKey {
             val url: String,
             val title: String?,
             val favIcon: String?,
-        ) : Rss
+            val type: SubscriptionType,
+        ) : Rss {
+            constructor(source: UiRssSource) : this(
+                id = source.id,
+                url = source.url,
+                title = source.title,
+                favIcon = source.favIcon,
+                type = source.type,
+            )
+        }
 
         @Serializable
         data class Detail(
@@ -208,6 +225,11 @@ internal sealed interface Route : NavKey {
 
     @Serializable
     data object Home : Route
+
+    @Serializable
+    data class TimelinePage(
+        val page: DeeplinkRoute.Timeline.Page,
+    ) : Route
 
     data class Timeline(
         val tabItem: UiTimelineTabItem,
@@ -297,6 +319,12 @@ internal sealed interface Route : NavKey {
         ) : Profile
 
         @Serializable
+        data class ShareSheet(
+            val accountType: AccountType,
+            val userKey: MicroBlogKey,
+        ) : Profile
+
+        @Serializable
         data class Me(
             val accountType: AccountType,
         ) : Profile
@@ -324,6 +352,29 @@ internal sealed interface Route : NavKey {
             val statusKey: MicroBlogKey,
             val accountType: AccountType,
         ) : Gallery
+    }
+
+    @Serializable
+    sealed interface Manga : Route {
+        @Serializable
+        data class Detail(
+            val mangaKey: MicroBlogKey,
+            val accountType: AccountType,
+        ) : Manga
+
+        @Serializable
+        data class Reader(
+            val mangaKey: MicroBlogKey,
+            val chapterId: String,
+            val initialPage: Int? = null,
+            val accountType: AccountType,
+        ) : Manga
+
+        @Serializable
+        data class Comments(
+            val mangaKey: MicroBlogKey,
+            val accountType: AccountType,
+        ) : Manga
     }
 
     @Serializable
@@ -549,6 +600,10 @@ internal sealed interface Route : NavKey {
 
         public fun from(deeplinkRoute: DeeplinkRoute): Route? {
             return when (deeplinkRoute) {
+                is DeeplinkRoute.Timeline.Page -> {
+                    TimelinePage(deeplinkRoute)
+                }
+
                 is DeeplinkRoute.Timeline.Source -> {
                     TimelineDeepLinkRouteResolver.resolve(deeplinkRoute)?.let(Route::Timeline)
                 }
@@ -696,6 +751,22 @@ internal sealed interface Route : NavKey {
                     )
                 }
 
+                is DeeplinkRoute.Manga.Detail -> {
+                    Manga.Detail(
+                        mangaKey = deeplinkRoute.mangaKey,
+                        accountType = deeplinkRoute.accountType,
+                    )
+                }
+
+                is DeeplinkRoute.Manga.Reader -> {
+                    Manga.Reader(
+                        mangaKey = deeplinkRoute.mangaKey,
+                        chapterId = deeplinkRoute.chapterId,
+                        initialPage = deeplinkRoute.initialPage,
+                        accountType = deeplinkRoute.accountType,
+                    )
+                }
+
                 is DeeplinkRoute.Status.AltText -> {
                     Status.AltText(
                         text = deeplinkRoute.text,
@@ -753,20 +824,6 @@ internal sealed interface Route : NavKey {
                         shareUrl = deeplinkRoute.shareUrl,
                         fxShareUrl = deeplinkRoute.fxShareUrl,
                         fixvxShareUrl = deeplinkRoute.fixvxShareUrl,
-                    )
-                }
-
-                is DeeplinkRoute.Status.VVOComment -> {
-                    Status.VVOComment(
-                        commentKey = deeplinkRoute.commentKey,
-                        accountType = deeplinkRoute.accountType,
-                    )
-                }
-
-                is DeeplinkRoute.Status.VVOStatus -> {
-                    Status.VVOStatus(
-                        statusKey = deeplinkRoute.statusKey,
-                        accountType = deeplinkRoute.accountType,
                     )
                 }
 

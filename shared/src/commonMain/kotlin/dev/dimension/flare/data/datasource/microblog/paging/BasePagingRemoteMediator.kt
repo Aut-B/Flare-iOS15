@@ -90,6 +90,7 @@ internal abstract class BasePagingRemoteMediator<Key : Any, T : Any, R : Any>(
             // Keep paging-key and cache writes under one outer transaction.
             onSaveCache(request, result.data)
         }
+        onCacheSaved(result.data)
         return MediatorResult.Success(
             endOfPaginationReached =
                 when (loadType) {
@@ -109,4 +110,6 @@ internal abstract class BasePagingRemoteMediator<Key : Any, T : Any, R : Any>(
         request: PagingRequest,
         data: List<R>,
     )
+
+    protected open fun onCacheSaved(data: List<R>) = Unit
 }

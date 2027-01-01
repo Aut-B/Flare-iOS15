@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.model.appearance
 
+import dev.dimension.flare.common.isWebPlatform
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlin.native.HiddenFromObjC
@@ -7,11 +8,13 @@ import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig as A
 import dev.dimension.flare.data.model.AvatarShape as AppearanceAvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior as AppearanceBottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle as AppearanceBottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay as AppearanceGalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle as AppearancePostActionStyle
 import dev.dimension.flare.data.model.Theme as AppearanceTheme
 import dev.dimension.flare.data.model.TimelineDisplayMode as AppearanceTimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout as AppearanceTimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay as AppearanceVideoAutoplay
+import dev.dimension.flare.data.model.appearance.PostLineSpacing as AppearancePostLineSpacing
 
 @HiddenFromObjC
 public object AppearanceKeys {
@@ -32,6 +35,12 @@ public object AppearanceKeys {
     public object FontSizeDiff : Global<Float>("app.font_size_diff", 0f, Float.serializer())
 
     public object LineHeightDiff : Global<Float>("app.line_height_diff", 0f, Float.serializer())
+
+    public object PostLineSpacing : Global<AppearancePostLineSpacing>(
+        "app.post_line_spacing",
+        AppearancePostLineSpacing.Standard,
+        AppearancePostLineSpacing.serializer(),
+    )
 
     public object BottomBarStyle : Global<AppearanceBottomBarStyle>(
         "app.bottom_bar_style",
@@ -67,7 +76,7 @@ public object AppearanceKeys {
 
     public object MediaLayout : PerTimeline<AppearanceTimelineMediaLayout>(
         "timeline.media_layout",
-        AppearanceTimelineMediaLayout.Grid,
+        AppearanceTimelineMediaLayout.Auto,
         AppearanceTimelineMediaLayout.serializer(),
     )
 
@@ -93,7 +102,7 @@ public object AppearanceKeys {
 
     public object PostActionStyle : PerTimeline<AppearancePostActionStyle>(
         "timeline.post_action_style",
-        AppearancePostActionStyle.LeftAligned,
+        if (isWebPlatform) AppearancePostActionStyle.LeftAligned else AppearancePostActionStyle.Stretch,
         AppearancePostActionStyle.serializer(),
     )
 
@@ -121,6 +130,12 @@ public object AppearanceKeys {
         AppearanceTimelineDisplayMode.serializer(),
     )
 
+    public object GalleryContentDisplay : PerTimeline<AppearanceGalleryContentDisplay>(
+        "timeline.gallery_content_display",
+        AppearanceGalleryContentDisplay.Auto,
+        AppearanceGalleryContentDisplay.serializer(),
+    )
+
     internal val all: List<AppearanceKey<*>> =
         listOf(
             Theme,
@@ -130,6 +145,7 @@ public object AppearanceKeys {
             PureColorMode,
             FontSizeDiff,
             LineHeightDiff,
+            PostLineSpacing,
             BottomBarStyle,
             BottomBarBehavior,
             InAppBrowser,
@@ -156,6 +172,7 @@ public object AppearanceKeys {
             AbsoluteTimestamp,
             ShowPlatformLogo,
             TimelineDisplayMode,
+            GalleryContentDisplay,
         )
 
     private val byId: Map<String, AppearanceKey<*>> = all.associateBy { it.id }

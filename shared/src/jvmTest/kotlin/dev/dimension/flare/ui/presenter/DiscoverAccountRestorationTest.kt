@@ -5,6 +5,7 @@ import androidx.room3.Room
 import app.cash.molecule.RecompositionMode
 import app.cash.molecule.moleculeFlow
 import dev.dimension.flare.common.Cacheable
+import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.protobufSerializer
 import dev.dimension.flare.createTestFileSystem
 import dev.dimension.flare.createTestRootPath
@@ -22,20 +23,26 @@ import dev.dimension.flare.data.datasource.microblog.NotificationFilter
 import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSource
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.SearchCapability
+import dev.dimension.flare.data.datasource.microblog.SearchOperation
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
 import dev.dimension.flare.data.datasource.microblog.handler.DirectMessageHandler
 import dev.dimension.flare.data.datasource.microblog.handler.UserHandler
 import dev.dimension.flare.data.datasource.microblog.loader.UserLoader
+import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
+import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
+import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.notSupported
 import dev.dimension.flare.data.datastore.AppDataStore
 import dev.dimension.flare.data.datastore.createDataStoreStorage
 import dev.dimension.flare.data.datastore.model.AccountSelectionPreferences
 import dev.dimension.flare.data.io.OkioFileStorage
+import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.tab.TimelineResolver
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.LocalFilterRepository
 import dev.dimension.flare.data.repository.MxgaRepository
 import dev.dimension.flare.data.repository.ProxyRepository
+import dev.dimension.flare.data.repository.SearchProfileHistoryRepository
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.data.translation.NoopPreTranslationService
 import dev.dimension.flare.data.translation.PreTranslationService
@@ -46,6 +53,7 @@ import dev.dimension.flare.memoryDatabaseBuilder
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.PlatformDataSourceContext
+import dev.dimension.flare.model.PlatformMetadata
 import dev.dimension.flare.model.PlatformRegistry
 import dev.dimension.flare.model.PlatformRuntimeData
 import dev.dimension.flare.model.PlatformSpec
@@ -53,6 +61,7 @@ import dev.dimension.flare.testPlatformRegistry
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiHashtag
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.createSampleUser
@@ -62,6 +71,7 @@ import dev.dimension.flare.ui.presenter.dm.DirectMessageUserListPresenter
 import dev.dimension.flare.ui.presenter.home.ActiveAccountPresenter
 import dev.dimension.flare.ui.presenter.home.DiscoverPresenter
 import dev.dimension.flare.ui.presenter.home.DiscoverState
+import dev.dimension.flare.ui.presenter.home.GUEST_PLUGIN_KEY_PREFIX
 import dev.dimension.flare.ui.presenter.home.SearchPresenter
 import dev.dimension.flare.ui.presenter.home.SearchState
 import dev.dimension.flare.ui.presenter.home.SecondaryTabsPresenter
@@ -77,6 +87,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -90,12 +101,14 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonObject
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
 import java.util.concurrent.Executors
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -211,9 +224,10 @@ class DiscoverAccountRestorationTest {
                         moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect {}
                     }
                 try {
-                    val searches = List(2) { requests.receive() }
-                    assertEquals(setOf("searchUsers", "searchStatuses"), searches.map { it.second }.toSet())
+                    val searches = listOf(requests.receive())
+                    assertEquals(listOf("searchStatuses"), searches.map { it.second })
                     assertEquals(listOf(AccountType.Specific(savedAccount)), searches.map { it.first }.distinct())
+                    assertTrue(requests.tryReceive().isFailure)
                 } finally {
                     search.cancelAndJoin()
                 }
@@ -296,10 +310,12 @@ class DiscoverAccountRestorationTest {
                 val initial = models.filterNotNull().first { it.discover.isAccountReady }
                 assertEquals(firstAccount, initial.discover.selectedAccountKey)
                 initial.search.search("cats")
-                repeat(2) { assertEquals(AccountType.Specific(firstAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(firstAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
 
                 initial.discover.setAccountKey(savedAccount)
-                repeat(2) { assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
                 val switched = models.filterNotNull().first { it.discover.selectedAccountKey == savedAccount }
                 switched.search.search("")
                 models.filterNotNull().first { !it.search.searching }
@@ -308,6 +324,182 @@ class DiscoverAccountRestorationTest {
                 val cleared = models.filterNotNull().first { it.discover.selectedAccountKey == firstAccount }
                 assertFalse(cleared.search.searching)
                 assertTrue(searchRequests.tryReceive().isFailure)
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun searchOnlyAndDiscoverOnlyAccountsUseTheirOwnOperations() =
+        withFixture {
+            profileOptional = true
+            searchOperationsByAccount =
+                mapOf(
+                    firstAccount to setOf(SearchOperation.Posts),
+                    savedAccount to setOf(SearchOperation.DiscoverHashtags),
+                )
+            insertAccounts()
+            val models = MutableStateFlow<SearchPage?>(null)
+            val page = launchSearchPage(models)
+            try {
+                val first = models.filterNotNull().first { it.discover.canSearchPosts }
+                assertTrue(first.discover.canSearch)
+                assertFalse(first.discover.hasNoRecommendations)
+                first.search.search("猫")
+                assertEquals(AccountType.Specific(firstAccount) to "searchStatuses", requests.receive())
+                val searched = models.filterNotNull().first { it.search.isSelectedTabEmpty }
+                assertTrue(requests.tryReceive().isFailure)
+
+                searched.discover.setAccountKey(savedAccount)
+                val discoverOnly =
+                    models.filterNotNull().first {
+                        it.discover.selectedAccountKey == savedAccount &&
+                            it.search.isSearchUnavailable &&
+                            it.search.selectedAccount?.key == savedAccount
+                    }
+                assertFalse(discoverOnly.discover.canSearch)
+                assertFalse(discoverOnly.discover.canSearchPosts)
+                assertFalse(discoverOnly.discover.hasNoRecommendations)
+                assertFalse(discoverOnly.search.isSelectedTabEmpty)
+                assertEquals(
+                    listOf(firstAccount, savedAccount),
+                    discoverOnly.search.accounts
+                        .takeSuccess()
+                        ?.map { it.key },
+                )
+                assertTrue(requests.tryReceive().isFailure)
+
+                discoverOnly.search.search("")
+                assertEquals(AccountType.Specific(savedAccount) to "hashtags", requests.receive())
+                models.filterNotNull().first { it.discover.hasNoRecommendations && !it.search.searching }
+                assertTrue(requests.tryReceive().isFailure)
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun switchingSearchAccountsCancelsTheOldPageAndReplaysTheQueryForTheSupportedOperation() =
+        withFixture {
+            profileOptional = true
+            searchOperationsByAccount =
+                mapOf(
+                    firstAccount to setOf(SearchOperation.Profiles),
+                    savedAccount to setOf(SearchOperation.Posts),
+                )
+            val started = CompletableDeferred<Unit>()
+            val cancelled = CompletableDeferred<Unit>()
+            beforeSearchUserLoad = {
+                started.complete(Unit)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            }
+            insertAccounts()
+            val states = MutableStateFlow<SearchState?>(null)
+            val page =
+                scope.launch {
+                    val presenter = SearchPresenter(AccountType.Specific(firstAccount), "猫")
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { states.value = it }
+                }
+            try {
+                started.await()
+                assertEquals(AccountType.Specific(firstAccount) to "searchUsers", requests.receive())
+                val first = states.filterNotNull().first { it.accounts.takeSuccess()?.size == 2 }
+                first.setAccountKey(savedAccount)
+                cancelled.await()
+                assertEquals(AccountType.Specific(savedAccount) to "searchStatuses", requests.receive())
+                val switched = states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.isSelectedTabEmpty }
+                assertEquals(AccountType.Specific(firstAccount) to "猫", searchRequests.receive())
+                assertEquals(AccountType.Specific(savedAccount) to "猫", searchRequests.receive())
+                switched.search("狗")
+                assertEquals(AccountType.Specific(savedAccount) to "狗", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun defaultSearchAccountIsAvailableBeforeItsProfile() =
+        withFixture {
+            insertAccounts()
+            val states = MutableStateFlow<SearchState?>(null)
+            val page =
+                scope.launch {
+                    val presenter = SearchPresenter(AccountType.Guest)
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { states.value = it }
+                }
+            try {
+                val state = states.filterNotNull().first { it.defaultAccountType.takeSuccess() != null }
+                assertEquals(AccountType.Specific(firstAccount), state.defaultAccountType.takeSuccess())
+                assertTrue(
+                    state.accounts
+                        .takeSuccess()
+                        .orEmpty()
+                        .isEmpty(),
+                )
+                assertTrue(requests.tryReceive().isFailure)
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun selectedAccountCanBeSwitchedAwayFromAfterLosingSearch() =
+        withFixture {
+            profileOptional = true
+            searchOperationsByAccount =
+                mapOf(
+                    firstAccount to setOf(SearchOperation.Posts),
+                    savedAccount to setOf(SearchOperation.Profiles),
+                )
+            insertAccounts()
+            val states = MutableStateFlow<SearchState?>(null)
+            val page =
+                scope.launch {
+                    val presenter = SearchPresenter(AccountType.Specific(firstAccount), "cats")
+                    moleculeFlow(RecompositionMode.Immediate) { presenter.body() }.collect { states.value = it }
+                }
+            try {
+                val first = states.filterNotNull().first { it.accounts.takeSuccess()?.size == 2 }
+                first.setAccountKey(savedAccount)
+                states.filterNotNull().first { it.selectedAccount?.key == savedAccount && it.isSelectedTabEmpty }
+
+                searchOperationsByAccount = searchOperationsByAccount + (savedAccount to setOf(SearchOperation.DiscoverHashtags))
+                repository.addAccount(requireNotNull(repository.find(savedAccount)), JsonObject(emptyMap()))
+                val changed =
+                    states.filterNotNull().first {
+                        it.isSearchUnavailable && it.selectedAccount?.key == savedAccount
+                    }
+                assertEquals(
+                    setOf(firstAccount, savedAccount),
+                    changed.accounts
+                        .takeSuccess()
+                        ?.map { it.key }
+                        ?.toSet(),
+                )
+                changed.setAccountKey(firstAccount)
+                states.filterNotNull().first { it.selectedAccount?.key == firstAccount && it.isSelectedTabEmpty }
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
+    @Test
+    fun discoveryCanRetryGuestDataSourceInitialization() =
+        withFixture {
+            failGuestDataSource = true
+            val models = MutableStateFlow<DiscoverState?>(null)
+            val page = launchPage(models)
+            try {
+                val failed = models.filterNotNull().first { it.status is PagingState.Error }
+                val error = assertIs<PagingState.Error<UiTimelineV2>>(failed.status)
+                failGuestDataSource = false
+                error.onRetry()
+                assertEquals(listOf(AccountType.Guest), List(3) { requests.receive().first }.distinct())
             } finally {
                 page.cancelAndJoin()
             }
@@ -338,9 +530,12 @@ class DiscoverAccountRestorationTest {
                 release.complete(Unit)
                 save.join()
 
-                repeat(2) { assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive()) }
+                assertEquals(AccountType.Specific(savedAccount) to "cats", searchRequests.receive())
+                assertTrue(searchRequests.tryReceive().isFailure)
                 val restored = models.filterNotNull().first { it.discover.isAccountReady }
                 assertTrue(restored.search.searching)
+                assertEquals(listOf("searchStatuses"), listOf(requests.receive().second))
+                assertTrue(requests.tryReceive().isFailure)
             } finally {
                 release.complete(Unit)
                 save.cancelAndJoin()
@@ -385,6 +580,106 @@ class DiscoverAccountRestorationTest {
             }
         }
 
+    @Test
+    fun standaloneGuestPluginWithSearchAppearsInDiscoverAndSearchAndRoutesQueriesToGuestDataSource() =
+        withFixture {
+            profileOptional = true
+            insertAccounts()
+            val guestHost = "api.manga.example"
+            val guestAccountType = AccountType.GuestPlugin("MangaPlugin", guestHost)
+            val guestKey = MicroBlogKey("${GUEST_PLUGIN_KEY_PREFIX}MangaPlugin", guestHost)
+            val guestPlatform =
+                object : PlatformSpec by testPlatformRegistry().defaultGuest {
+                    override val platformId = "MangaPlugin"
+                    override val isDefaultGuest = false
+                    override val standaloneGuestHost = guestHost
+                    override val metadata =
+                        PlatformMetadata(
+                            displayName = "Manga Copy",
+                            icon = IconType.Material(UiIcon.World),
+                        )
+
+                    override fun guestDataSource(
+                        host: String,
+                        locale: String,
+                    ): MicroblogDataSource {
+                        assertEquals(guestHost, host)
+                        return GuestPluginSearchSource(guestAccountType)
+                    }
+                }
+            registry.replaceExternal("MangaPlugin", guestPlatform)
+
+            val models = MutableStateFlow<SearchPage?>(null)
+            val page = launchSearchPage(models)
+            try {
+                val initial =
+                    models.filterNotNull().first {
+                        it.discover.isAccountReady &&
+                            it.discover.accounts
+                                .takeSuccess()
+                                ?.size == 3 &&
+                            it.search.accounts
+                                .takeSuccess()
+                                ?.size == 3
+                    }
+                assertEquals(
+                    listOf(firstAccount, savedAccount, guestKey),
+                    initial.discover.accounts
+                        .takeSuccess()!!
+                        .map { it.key },
+                )
+                assertEquals(
+                    listOf(firstAccount, savedAccount, guestKey),
+                    initial.search.accounts
+                        .takeSuccess()!!
+                        .map { it.key },
+                )
+                // Drain initial firstAccount discover requests.
+                repeat(3) { requests.receive() }
+
+                initial.discover.setAccountKey(guestKey)
+                val switched =
+                    models.filterNotNull().first {
+                        it.discover.selectedAccountType == guestAccountType &&
+                            it.discover.selectedAccountKey == guestKey &&
+                            it.discover.selectedAccount?.key == guestKey &&
+                            it.search.selectedAccount?.key == guestKey
+                    }
+                assertEquals(guestAccountType to "statuses", requests.receive())
+
+                switched.search.search("one piece")
+                val searchOp = requests.receive()
+                assertEquals(guestAccountType to "searchStatuses", searchOp)
+                assertEquals(guestAccountType to "one piece", searchRequests.receive())
+                assertTrue(requests.tryReceive().isFailure)
+                assertTrue(searchRequests.tryReceive().isFailure)
+
+                // Persisted guest selection restores on reopen and clears when the plugin is uninstalled.
+                assertEquals(
+                    guestKey,
+                    appData.discoverPreferences.data
+                        .first { it.selectedAccountKey == guestKey }
+                        .selectedAccountKey,
+                )
+                registry.replaceExternal("MangaPlugin", null)
+                val afterUninstall =
+                    models.filterNotNull().first {
+                        it.discover.accounts
+                            .takeSuccess()
+                            ?.size == 2 &&
+                            it.discover.selectedAccountType == AccountType.Specific(firstAccount)
+                    }
+                assertEquals(firstAccount, afterUninstall.discover.selectedAccountKey)
+                assertNull(
+                    appData.discoverPreferences.data
+                        .first { it.selectedAccountKey == null }
+                        .selectedAccountKey,
+                )
+            } finally {
+                page.cancelAndJoin()
+            }
+        }
+
     private fun withFixture(block: suspend Fixture.() -> Unit) =
         runBlocking {
             val main = Executors.newSingleThreadExecutor { Thread(it, "discover-ui") }.asCoroutineDispatcher()
@@ -424,6 +719,9 @@ class DiscoverAccountRestorationTest {
         val searchRequests = Channel<Pair<AccountType, String>>(Channel.UNLIMITED)
         var loadedProfileKey: MicroBlogKey? = null
         var profileOptional = false
+        var failGuestDataSource = false
+        var searchOperationsByAccount = emptyMap<MicroBlogKey, Set<SearchOperation>>()
+        var beforeSearchUserLoad: (suspend () -> Unit)? = null
         val registry =
             PlatformRegistry(
                 PlatformRuntimeData(
@@ -436,7 +734,10 @@ class DiscoverAccountRestorationTest {
                                 override fun guestDataSource(
                                     host: String,
                                     locale: String,
-                                ): MicroblogDataSource = Source(AccountType.Guest)
+                                ): MicroblogDataSource {
+                                    check(!failGuestDataSource) { "Guest data source unavailable" }
+                                    return Source(AccountType.Guest)
+                                }
                             },
                         ),
                     extraTimelineSpecs = emptyList(),
@@ -472,6 +773,7 @@ class DiscoverAccountRestorationTest {
                         testSingle { repository }
                         testSingle { settings }
                         testSingle { registry }
+                        testSingle { SearchProfileHistoryRepository(cache, scope) }
                         testSingle<CoroutineScope> { scope }
                         testSingle<PreTranslationService> { NoopPreTranslationService }
                         testSingle { LocalFilterRepository(app, scope) }
@@ -552,7 +854,7 @@ class DiscoverAccountRestorationTest {
                 val presenter = DiscoverPresenter()
                 moleculeFlow(RecompositionMode.Immediate) {
                     val state = presenter.body()
-                    SearchPage(state, rememberDiscoverSearchState(state.selectedAccountType, state.isAccountReady))
+                    SearchPage(state, rememberDiscoverSearchState(state))
                 }.collect { models.value = it }
             }
 
@@ -567,6 +869,9 @@ class DiscoverAccountRestorationTest {
         private open inner class Source(
             private val accountType: AccountType,
         ) : MicroblogDataSource {
+            override val searchOperations: Set<SearchOperation>
+                get() = (accountType as? AccountType.Specific)?.accountKey?.let { searchOperationsByAccount[it] } ?: super.searchOperations
+
             override fun homeTimeline() = notSupported<UiTimelineV2>()
 
             override fun userTimeline(
@@ -582,11 +887,20 @@ class DiscoverAccountRestorationTest {
                     searchRequests.trySend(accountType to query)
                 }
 
-            override fun searchUser(query: String) =
-                notSupported<UiProfile>().also {
-                    requests.trySend(accountType to "searchUsers")
-                    searchRequests.trySend(accountType to query)
+            override fun searchUser(query: String): RemoteLoader<UiProfile> {
+                requests.trySend(accountType to "searchUsers")
+                searchRequests.trySend(accountType to query)
+                val beforeLoad = beforeSearchUserLoad ?: return notSupported()
+                return object : RemoteLoader<UiProfile> {
+                    override suspend fun load(
+                        pageSize: Int,
+                        request: PagingRequest,
+                    ): PagingResult<UiProfile> {
+                        beforeLoad()
+                        return PagingResult(endOfPaginationReached = true)
+                    }
                 }
+            }
 
             override fun following(userKey: MicroBlogKey) = notSupported<UiProfile>()
 
@@ -599,6 +913,19 @@ class DiscoverAccountRestorationTest {
             override fun discoverStatuses() = notSupported<UiTimelineV2>().also { requests.trySend(accountType to "statuses") }
 
             override fun discoverHashtags() = notSupported<UiHashtag>().also { requests.trySend(accountType to "hashtags") }
+        }
+
+        inner class GuestPluginSearchSource(
+            accountType: AccountType.GuestPlugin,
+        ) : Source(accountType),
+            DataSourceCapabilityProvider {
+            override val searchOperations: Set<SearchOperation> =
+                setOf(
+                    SearchOperation.Posts,
+                    SearchOperation.Profiles,
+                    SearchOperation.DiscoverPosts,
+                )
+            override val capabilitySet = DataSourceCapabilitySet(search = SearchCapability(this))
         }
 
         private inner class IdentitySource(
@@ -629,6 +956,8 @@ class DiscoverAccountRestorationTest {
                             override val accountKey = authenticatedAccountKey
                             override val directMessageHandler: DirectMessageHandler get() = error("Unused")
                             override val directMessageBadgeCount = Cacheable(fetchSource = {}, cacheSource = { flowOf(0) })
+
+                            override fun cachedCanSendDirectMessage(userKey: MicroBlogKey) = null
                         },
                 )
         }

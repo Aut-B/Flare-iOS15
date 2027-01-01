@@ -1,7 +1,11 @@
 package dev.dimension.flare.data.datasource.microblog.paging
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.LoadType
+import androidx.paging.PagingConfig
 import androidx.paging.PagingSource
+import androidx.paging.PagingState
+import androidx.paging.RemoteMediator
 import androidx.room3.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
@@ -24,13 +28,19 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.nio.file.FileSystemException
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -68,7 +78,7 @@ class TimelineStartupTest {
                     kotlin.test.assertEquals(0L, driver.anchorLookups.get(), "Cold starts must not locate a refresh anchor")
                 } finally {
                     db.close()
-                    listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                    deleteDatabaseFiles(path)
                 }
             }
         }
@@ -115,10 +125,252 @@ class TimelineStartupTest {
                 } finally {
                     release.complete(Unit)
                     db.close()
-                    listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                    deleteDatabaseFiles(path)
                 }
             }
             assertTrue(outcomes.all { it }, "Both settings must display an existing cache without waiting for unrelated writes")
+        }
+
+    @Test
+    fun pagingSourceFirstLoadDoesNotWaitForHeldWriterAndReconcilesConcurrentWrites() =
+        runBlocking {
+            val path = Files.createTempFile("flare-paging-writer", ".db")
+            val db =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = path.toString())
+                    .addCallback(TimelineRevisionCallback)
+                    .setDriver(BundledSQLiteDriver())
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            try {
+                db.connect {
+                    val indices = 0..39
+                    saveToDatabase(db, TimelinePagingMapper.toDb(indices.map(::post), "startup", indices.map { it.toLong() }))
+                }
+                // Warm initial open so schema setup is excluded from the writer-hold check.
+                TimelineDbPageLoader(db, "startup", TimelineDbPageCache()).load(0, 20)
+
+                // Case 1: Unrelated held writer must not block initial PagingSource load or cause spurious invalidation.
+                val enteredUnrelated = CompletableDeferred<Unit>()
+                val releaseUnrelated = CompletableDeferred<Unit>()
+                val unrelatedWriter =
+                    launch(Dispatchers.IO) {
+                        db.connect {
+                            enteredUnrelated.complete(Unit)
+                            releaseUnrelated.await()
+                        }
+                    }
+                enteredUnrelated.await()
+                val quietSource = OffsetFromStartPagingSource(TimelineDbPageLoader(db, "startup", TimelineDbPageCache()))
+                try {
+                    val page =
+                        withTimeoutOrNull(1_000) {
+                            quietSource.load(PagingSource.LoadParams.Refresh(null, 20, false))
+                        }
+                    val loaded = assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, TimelinePageItem>>(page)
+                    assertEquals(20, loaded.data.size)
+                    releaseUnrelated.complete(Unit)
+                    unrelatedWriter.join()
+                    delay(150)
+                    assertFalse(quietSource.invalid, "No-op writer must not spuriously invalidate PagingSource after triggers sync")
+                } finally {
+                    releaseUnrelated.complete(Unit)
+                    unrelatedWriter.join()
+                    quietSource.invalidate()
+                }
+
+                // Case 2: Concurrent timeline write committed before syncTriggers() completes must trigger post-sync reconciliation.
+                val enteredMutating = CompletableDeferred<Unit>()
+                val commitWrite = CompletableDeferred<Unit>()
+                val mutatingWriter =
+                    launch(Dispatchers.IO) {
+                        db.connect {
+                            enteredMutating.complete(Unit)
+                            commitWrite.await()
+                            saveToDatabase(db, TimelinePagingMapper.toDb(listOf(post(-1)), "startup", listOf(-1L)))
+                        }
+                    }
+                enteredMutating.await()
+                val invalidated = CompletableDeferred<Unit>()
+                val racingSource = OffsetFromStartPagingSource(TimelineDbPageLoader(db, "startup", TimelineDbPageCache()))
+                racingSource.registerInvalidatedCallback { invalidated.complete(Unit) }
+                try {
+                    val page =
+                        withTimeoutOrNull(1_000) {
+                            racingSource.load(PagingSource.LoadParams.Refresh(null, 20, false))
+                        }
+                    val loaded = assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, TimelinePageItem>>(page)
+                    assertEquals(20, loaded.data.size)
+                    assertEquals("0", (loaded.data.first().baseItem as UiTimelineV2.TimelinePostItem).post.statusKey.id)
+
+                    commitWrite.complete(Unit)
+                    mutatingWriter.join()
+                    assertNotNull(
+                        withTimeoutOrNull(2_000) { invalidated.await() },
+                        "PagingSource must reconcile and invalidate after a write committed while triggers were not yet synced",
+                    )
+                } finally {
+                    commitWrite.complete(Unit)
+                    mutatingWriter.join()
+                    racingSource.invalidate()
+                }
+            } finally {
+                db.close()
+                deleteDatabaseFiles(path)
+            }
+        }
+
+    @Test
+    fun cachedHomeRefreshDoesNotAcquireWriterBeforeNetworkFetch() =
+        runBlocking {
+            val path = Files.createTempFile("flare-refresh-writer", ".db")
+            val db =
+                Room
+                    .databaseBuilder<CacheDatabase>(name = path.toString())
+                    .addCallback(TimelineRevisionCallback)
+                    .setDriver(BundledSQLiteDriver())
+                    .setQueryCoroutineContext(Dispatchers.IO)
+                    .build()
+            val releaseWriter = CompletableDeferred<Unit>()
+            val allowNetworkFinish = CompletableDeferred<Unit>()
+            try {
+                db.pagingTimelineDao().insertPagingKey(DbPagingKey("startup"))
+                db.connect { saveToDatabase(db, TimelinePagingMapper.toDb((0..19).map(::post), "startup")) }
+                TimelineDbPageLoader(db, "startup", TimelineDbPageCache()).load(0, 20)
+
+                val writerEntered = CompletableDeferred<Unit>()
+                val writer =
+                    launch(Dispatchers.IO) {
+                        db.connect {
+                            writerEntered.complete(Unit)
+                            releaseWriter.await()
+                        }
+                    }
+                writerEntered.await()
+
+                val networkReached = CompletableDeferred<Unit>()
+                val remote =
+                    mediator(db, remember = false) {
+                        networkReached.complete(Unit)
+                        allowNetworkFinish.await()
+                        PagingResult(listOf(post(-1)))
+                    }
+                val refreshJob =
+                    async(Dispatchers.IO) {
+                        remote.load(
+                            LoadType.REFRESH,
+                            PagingState(emptyList(), null, PagingConfig(20), 0),
+                        )
+                    }
+
+                assertNotNull(
+                    withTimeoutOrNull(1_000) { networkReached.await() },
+                    "Home refresh must read existing DbPagingKey on a reader without waiting for the writer",
+                )
+                releaseWriter.complete(Unit)
+                allowNetworkFinish.complete(Unit)
+                assertIs<RemoteMediator.MediatorResult.Success>(withTimeoutOrNull(2_000) { refreshJob.await() })
+                writer.join()
+            } finally {
+                releaseWriter.complete(Unit)
+                allowNetworkFinish.complete(Unit)
+                db.close()
+                deleteDatabaseFiles(path)
+            }
+        }
+
+    @Test
+    fun timelineRevisionCallbackSkipsDdlOnReopenAndRepairsMissingOrLegacyTriggers() =
+        runBlocking {
+            val path = Files.createTempFile("flare-trigger-reopen", ".db")
+            try {
+                val firstOpenDriver = CountingDriver()
+                val firstDb =
+                    Room
+                        .databaseBuilder<CacheDatabase>(name = path.toString())
+                        .addCallback(TimelineRevisionCallback)
+                        .setDriver(firstOpenDriver)
+                        .setQueryCoroutineContext(Dispatchers.IO)
+                        .build()
+                try {
+                    firstDb.pagingTimelineDao().anyPaging("startup")
+                } finally {
+                    firstDb.close()
+                }
+                assertTrue(firstOpenDriver.triggerDdls.get() > 0L, "First open should install revision triggers")
+
+                val reopenDriver = CountingDriver()
+                val reopenDb =
+                    Room
+                        .databaseBuilder<CacheDatabase>(name = path.toString())
+                        .addCallback(TimelineRevisionCallback)
+                        .setDriver(reopenDriver)
+                        .setQueryCoroutineContext(Dispatchers.IO)
+                        .build()
+                try {
+                    reopenDb.pagingTimelineDao().anyPaging("startup")
+                } finally {
+                    reopenDb.close()
+                }
+                assertEquals(0L, reopenDriver.triggerDdls.get(), "Reopening an initialized DB must skip redundant trigger DDLs")
+
+                // Simulate a missing v3 trigger, a stale v2 trigger, and a stale legacy unversioned trigger; next open must repair all three.
+                BundledSQLiteDriver().open(path.toString()).use { conn ->
+                    conn.prepare("DROP TRIGGER timeline_status_insert_revision_v3").use { it.step() }
+                    conn
+                        .prepare(
+                            "CREATE TRIGGER timeline_status_update_revision_v2 AFTER UPDATE ON DbStatus BEGIN SELECT 1; END",
+                        ).use { it.step() }
+                    conn
+                        .prepare(
+                            "CREATE TRIGGER timeline_status_insert_revision AFTER INSERT ON DbStatus BEGIN SELECT 1; END",
+                        ).use { it.step() }
+                }
+                val repairDriver = CountingDriver()
+                val repairDb =
+                    Room
+                        .databaseBuilder<CacheDatabase>(name = path.toString())
+                        .addCallback(TimelineRevisionCallback)
+                        .setDriver(repairDriver)
+                        .setQueryCoroutineContext(Dispatchers.IO)
+                        .build()
+                try {
+                    repairDb.pagingTimelineDao().anyPaging("startup")
+                } finally {
+                    repairDb.close()
+                }
+                assertTrue(repairDriver.triggerDdls.get() > 0L, "Missing, v2, or legacy triggers must trigger DDL repair")
+                BundledSQLiteDriver().open(path.toString()).use { conn ->
+                    conn
+                        .prepare(
+                            "SELECT name FROM sqlite_master WHERE type = 'trigger' AND name IN (" +
+                                "'timeline_status_insert_revision_v3', " +
+                                "'timeline_status_update_revision_v2', " +
+                                "'timeline_status_insert_revision'" +
+                                ")",
+                        ).use { stmt ->
+                            val names = buildSet { while (stmt.step()) add(stmt.getText(0)) }
+                            assertEquals(setOf("timeline_status_insert_revision_v3"), names)
+                        }
+                }
+
+                val verifyDriver = CountingDriver()
+                val verifyDb =
+                    Room
+                        .databaseBuilder<CacheDatabase>(name = path.toString())
+                        .addCallback(TimelineRevisionCallback)
+                        .setDriver(verifyDriver)
+                        .setQueryCoroutineContext(Dispatchers.IO)
+                        .build()
+                try {
+                    verifyDb.pagingTimelineDao().anyPaging("startup")
+                } finally {
+                    verifyDb.close()
+                }
+                assertEquals(0L, verifyDriver.triggerDdls.get(), "Repaired DB must skip trigger DDLs on subsequent open")
+            } finally {
+                deleteDatabaseFiles(path)
+            }
         }
 
     @Test
@@ -147,7 +399,7 @@ class TimelineStartupTest {
                 }
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
 
@@ -219,7 +471,7 @@ class TimelineStartupTest {
             assertEquals((cachedSize + 20).toString(), (tail.first().baseItem as UiTimelineV2.TimelinePostItem).post.statusKey.id)
         } finally {
             db.close()
-            listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+            deleteDatabaseFiles(path)
         }
     }
 
@@ -261,14 +513,34 @@ class TimelineStartupTest {
                 )
             } finally {
                 db.close()
-                listOf("", "-wal", "-shm").forEach { Files.deleteIfExists(path.resolveSibling(path.fileName.toString() + it)) }
+                deleteDatabaseFiles(path)
             }
         }
+
+    private suspend fun deleteDatabaseFiles(path: Path) {
+        val files = listOf("", "-wal", "-shm").map { path.resolveSibling(path.fileName.toString() + it) }
+        repeat(10) { attempt ->
+            var locked = false
+            for (file in files) {
+                try {
+                    Files.deleteIfExists(file)
+                } catch (_: FileSystemException) {
+                    locked = true
+                }
+            }
+            if (!locked) return
+            delay((attempt + 1) * 20L)
+        }
+        files.forEach { file ->
+            runCatching { Files.deleteIfExists(file) }
+                .onFailure { file.toFile().deleteOnExit() }
+        }
+    }
 
     private fun mediator(
         db: CacheDatabase,
         remember: Boolean,
-        response: () -> PagingResult<UiTimelineV2> = { error("Network must not be needed") },
+        response: suspend () -> PagingResult<UiTimelineV2> = { error("Network must not be needed") },
     ) = TimelineRemoteMediator(
         object : CacheableRemoteLoader<UiTimelineV2> {
             override val pagingKey = "startup"
@@ -311,6 +583,7 @@ class TimelineStartupTest {
         val anchorLookups = AtomicLong()
         val rootQueries = AtomicLong()
         val subsetRangeScans = AtomicLong()
+        val triggerDdls = AtomicLong()
 
         fun reset() {
             blobs.set(0)
@@ -318,12 +591,17 @@ class TimelineStartupTest {
             anchorLookups.set(0)
             rootQueries.set(0)
             subsetRangeScans.set(0)
+            triggerDdls.set(0)
         }
 
         override fun open(fileName: String): SQLiteConnection {
             val connection = delegate.open(fileName)
             return object : SQLiteConnection by connection {
                 override fun prepare(sql: String): SQLiteStatement {
+                    val trimmed = sql.trimStart()
+                    if (trimmed.startsWith("CREATE TRIGGER", ignoreCase = true) || trimmed.startsWith("DROP TRIGGER", ignoreCase = true)) {
+                        triggerDdls.incrementAndGet()
+                    }
                     if (sql.startsWith("SELECT COUNT(*) FROM DbPagingTimeline")) anchorLookups.incrementAndGet()
                     val isRootQuery = "DbStatus.content AS status_content" in sql
                     val statement = connection.prepare(sql)

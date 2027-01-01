@@ -1,22 +1,38 @@
 package dev.dimension.flare.feature.plugin.adapter
 
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
+import dev.dimension.flare.data.datasource.microblog.ComposeType
 import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.SemanticPostAction
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryOrientation
+import dev.dimension.flare.data.datasource.microblog.datasource.MangaPagesChunk
 import dev.dimension.flare.data.datasource.microblog.semanticPostActionMenu
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
+import dev.dimension.flare.feature.plugin.manifest.toUiText
 import dev.dimension.flare.feature.plugin.wire.ActionDescriptorV1
+import dev.dimension.flare.feature.plugin.wire.ArticleBlockV1
 import dev.dimension.flare.feature.plugin.wire.ArticleV1
+import dev.dimension.flare.feature.plugin.wire.DirectMessageBodyV1
 import dev.dimension.flare.feature.plugin.wire.DirectMessageRoomV1
 import dev.dimension.flare.feature.plugin.wire.DirectMessageV1
 import dev.dimension.flare.feature.plugin.wire.GalleryOrientationV1
 import dev.dimension.flare.feature.plugin.wire.GalleryV1
 import dev.dimension.flare.feature.plugin.wire.HashtagV1
+import dev.dimension.flare.feature.plugin.wire.HostIconV1
+import dev.dimension.flare.feature.plugin.wire.MangaChapterV1
+import dev.dimension.flare.feature.plugin.wire.MangaPageV1
+import dev.dimension.flare.feature.plugin.wire.MangaPagesRequestV1
+import dev.dimension.flare.feature.plugin.wire.MangaPagesV1
+import dev.dimension.flare.feature.plugin.wire.MangaReadingDirectionV1
+import dev.dimension.flare.feature.plugin.wire.MangaStatusV1
+import dev.dimension.flare.feature.plugin.wire.MangaTagV1
+import dev.dimension.flare.feature.plugin.wire.MangaV1
+import dev.dimension.flare.feature.plugin.wire.MediaClickPolicyV1
 import dev.dimension.flare.feature.plugin.wire.MediaTypeV1
 import dev.dimension.flare.feature.plugin.wire.MediaV1
 import dev.dimension.flare.feature.plugin.wire.MessageV1
@@ -30,24 +46,36 @@ import dev.dimension.flare.feature.plugin.wire.RichTextFormatV1
 import dev.dimension.flare.feature.plugin.wire.RichTextV1
 import dev.dimension.flare.feature.plugin.wire.SemanticActionV1
 import dev.dimension.flare.feature.plugin.wire.SocialListV1
+import dev.dimension.flare.feature.plugin.wire.TimelineDisplayV1
 import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
 import dev.dimension.flare.feature.plugin.wire.TimelineUserV1
-import dev.dimension.flare.feature.plugin.wire.VisibilityV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
+import dev.dimension.flare.feature.plugin.wire.requireValidMangaPageMedia
+import dev.dimension.flare.feature.plugin.wire.toHost
 import dev.dimension.flare.feature.plugin.wire.validatedHtml
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.ui.model.ClickEvent
+import dev.dimension.flare.ui.model.MangaReadingDirection
 import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiArticleAuthor
 import dev.dimension.flare.ui.model.UiArticleBlock
+import dev.dimension.flare.ui.model.UiArticleContentGateReason
 import dev.dimension.flare.ui.model.UiCard
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
+import dev.dimension.flare.ui.model.UiList
+import dev.dimension.flare.ui.model.UiMangaChapter
+import dev.dimension.flare.ui.model.UiMangaChapterGroup
+import dev.dimension.flare.ui.model.UiMangaDetail
+import dev.dimension.flare.ui.model.UiMangaPage
+import dev.dimension.flare.ui.model.UiMangaStatus
+import dev.dimension.flare.ui.model.UiMangaTag
+import dev.dimension.flare.ui.model.UiMangaTagGroup
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiPoll
@@ -59,11 +87,16 @@ import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.uiArticleContentOf
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.RenderRun
+import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.render.uiRichTextOf
 import dev.dimension.flare.ui.route.DeeplinkRoute
+import dev.dimension.flare.ui.route.TimelinePageDisplay
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
@@ -78,9 +111,23 @@ internal class PluginWireMapperV1(
     private val capabilities: PluginSessionCapabilitiesV1,
     private val mediaNetwork: Boolean = false,
     private val platformIcon: IconType = UiIcon.World.asType(),
+    private val supportedComposeTypes: Set<ComposeType> = emptySet(),
+    private val packageHash: String = "",
+    private val defaultMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
+    private val defaultShowGalleryContent: Boolean = false,
 ) {
-    private val accountType: AccountType = accountKey?.let(AccountType::Specific) ?: AccountType.GuestHost(originHost)
+    private val accountType: AccountType = accountKey?.let(AccountType::Specific) ?: AccountType.GuestPlugin(platformId, originHost)
     private val mediaProxy = ProxyRef.forAccountType(accountType)
+
+    fun tabIcon(
+        icon: HostIconV1,
+        iconUrl: String?,
+    ): IconType {
+        val fallback = icon.toUiIcon()
+        val resolvedUrl = iconUrl?.trim()?.takeIf(String::isNotBlank) ?: return fallback.asType()
+        requireMediaUrl(resolvedUrl)
+        return IconType.Url(url = resolvedUrl, fallback = fallback, proxy = mediaProxy, pluginId = pluginId)
+    }
 
     fun cachedProfile(value: ProfileV1): UiProfile =
         profile(
@@ -90,6 +137,7 @@ internal class PluginWireMapperV1(
                 value.copy(
                     avatarUrl = null,
                     bannerUrl = null,
+                    displayNameRichText = value.displayNameRichText?.withoutMedia(),
                     description = value.description?.withoutMedia(),
                     fields = value.fields.map { it.copy(value = it.value.withoutMedia()) },
                 )
@@ -121,17 +169,21 @@ internal class PluginWireMapperV1(
             key = key,
             handle = UiHandle(value.handle, handleHost),
             avatar = value.avatarUrl.toUiImage(),
-            nameInternal = value.displayName.toUiPlainText(),
+            nameInternal =
+                value.displayNameRichText?.toUiDisplayName(value.sourceLanguages)?.takeUnless { it.raw.isBlank() }
+                    ?: value.displayName.toUiPlainText(value.sourceLanguages),
             platformId = platformId,
             platformIcon = platformIcon,
+            url = value.url?.trim()?.takeIf { it.isNotEmpty() },
             clickEvent =
                 if (capabilities.canExpose(PluginAbiV1.Capabilities.PROFILE)) {
                     ClickEvent.Deeplink(DeeplinkRoute.Profile.User(accountType, key))
                 } else {
-                    ClickEvent.Noop
+                    value.url?.takeIf(String::isNotBlank)?.let { target(NavigationTargetV1.Link(it)) } ?: ClickEvent.Noop
                 },
             banner = value.bannerUrl.toUiImage(),
-            description = value.description?.toUi(),
+            description = value.description?.toUi(value.sourceLanguages),
+            sourceLanguages = value.sourceLanguages.toImmutableList(),
             matrices =
                 UiProfile.Matrices(
                     fansCount = value.followersCount ?: 0,
@@ -140,8 +192,15 @@ internal class PluginWireMapperV1(
                 ),
             mark =
                 buildList {
+                    if (value.verified == true) add(UiProfile.Mark.Verified)
+                    if (value.cat == true) add(UiProfile.Mark.Cat)
                     if (value.locked) add(UiProfile.Mark.Locked)
                     if (value.bot) add(UiProfile.Mark.Bot)
+                }.toPersistentList(),
+            clearedMarks =
+                buildList {
+                    if (value.verified == false) add(UiProfile.Mark.Verified)
+                    if (value.cat == false) add(UiProfile.Mark.Cat)
                 }.toPersistentList(),
             bottomContent =
                 value.fields
@@ -188,6 +247,7 @@ internal class PluginWireMapperV1(
                         clickEvent = target(feed.target ?: NavigationTargetV1.Link(feed.url)),
                         accountType = accountType,
                         pluginId = pluginId,
+                        preferredShowGalleryContent = feed.showGalleryContent ?: defaultShowGalleryContent,
                     )
                 }
             }
@@ -227,12 +287,26 @@ internal class PluginWireMapperV1(
                                 .flatMap { parent ->
                                     val mapped = timelinePost(parent)
                                     mapped.presentation.inlineParents +
-                                        mapped.copy(presentation = mapped.presentation.copy(inlineParents = persistentListOf()))
+                                        mapped.copy(
+                                            presentation =
+                                                mapped.presentation.copy(
+                                                    inlineParents = persistentListOf(),
+                                                    replyPreview = null,
+                                                ),
+                                        )
                                 }.distinctBy { parent -> parent.statusKey }
                                 .toImmutableList(),
                         quotes = it.quotes.map { post -> post.toUiPost() }.toImmutableList(),
                         repost = it.repost?.toUiPost(),
                         notificationKey = it.notificationKey?.let { key -> rowKey("notification", key) },
+                        replyPreview =
+                            it.replyPreview?.let { preview ->
+                                val items = preview.items.map { reply -> reply.toUiPost() }.distinctBy { reply -> reply.statusKey }
+                                val target = preview.target?.let(::target) as? ClickEvent.Deeplink
+                                UiTimelineV2
+                                    .ReplyPreview(items.toImmutableList(), target, preview.totalCount)
+                                    .takeIf { items.isNotEmpty() || target != null }
+                            },
                     )
                 },
         )
@@ -322,6 +396,24 @@ internal class PluginWireMapperV1(
                     null
                 }
 
+                is NavigationTargetV1.TimelinePage -> {
+                    DeeplinkRoute.Timeline
+                        .Page(
+                            accountType = accountType,
+                            pluginId = pluginId,
+                            platformId = platformId,
+                            packageHash = packageHash,
+                            pageId = value.pageId,
+                            title = value.title.toUiText(pluginId),
+                            parameters = value.parameters,
+                            display =
+                                when (value.display) {
+                                    TimelineDisplayV1.List -> TimelinePageDisplay.List
+                                    TimelineDisplayV1.Grid -> TimelinePageDisplay.Grid
+                                },
+                        ).takeIf { capabilities.canExpose(PluginAbiV1.Capabilities.TIMELINE_PAGE) }
+                }
+
                 is NavigationTargetV1.Link -> {
                     DeeplinkRoute.OpenLinkDirectly(value.url)
                 }
@@ -349,6 +441,18 @@ internal class PluginWireMapperV1(
                         .Detail(value.key.toMicroBlogKey(), accountType)
                         .takeIf { capabilities.canExpose(PluginAbiV1.Capabilities.GALLERY) }
                 }
+
+                is NavigationTargetV1.Manga -> {
+                    DeeplinkRoute.Manga
+                        .Detail(value.key.toMicroBlogKey(), accountType)
+                        .takeIf { capabilities.canExpose(PluginAbiV1.Capabilities.MANGA) }
+                }
+
+                is NavigationTargetV1.MangaChapter -> {
+                    DeeplinkRoute.Manga
+                        .Reader(value.key.toMicroBlogKey(), value.chapterId, null, accountType)
+                        .takeIf { capabilities.canExpose(PluginAbiV1.Capabilities.MANGA) }
+                }
             }
         return route?.let { ClickEvent.Deeplink(it) } ?: ClickEvent.Noop
     }
@@ -368,13 +472,25 @@ internal class PluginWireMapperV1(
             following = value.following,
             isFans = value.followedBy,
             blocking = value.blocking,
+            blockedBy = value.blockedBy,
             muted = value.muting,
+            hasPendingFollowRequestFromYou = value.hasPendingFollowRequestFromYou,
+            hasPendingFollowRequestToYou = value.hasPendingFollowRequestToYou,
         )
 
-    fun socialList(value: SocialListV1): dev.dimension.flare.ui.model.UiList.List {
-        require(value.id.isNotBlank() && value.id.length <= 512 && value.title.length <= 4_096) { "Invalid plugin list" }
-        return dev.dimension.flare.ui.model.UiList
-            .List(id = value.id, title = value.title)
+    fun socialList(value: SocialListV1): UiList.List {
+        value.requireValid()
+        requireMediaUrl(value.avatarUrl)
+        return UiList.List(
+            id = value.id,
+            title = value.title,
+            description = value.description,
+            avatar = value.avatarUrl?.takeIf(String::isNotBlank),
+            creator = value.creator?.let(::profile),
+            readonly = value.readOnly == true,
+            proxy = mediaProxy,
+            pluginId = pluginId,
+        )
     }
 
     fun directMessageRoom(value: DirectMessageRoomV1): UiDMRoom {
@@ -393,7 +509,13 @@ internal class PluginWireMapperV1(
             pluginId = pluginId,
             key = value.key.toMicroBlogKey(),
             user = profile(value.sender),
-            content = UiDMItem.Message.Text(value.content.toUi()),
+            content =
+                when (val body = value.body) {
+                    is DirectMessageBodyV1.Media -> body.media.toUi(false)?.let(UiDMItem.Message::Media)
+                    is DirectMessageBodyV1.Post -> UiDMItem.Message.Status(body.post.toUiPost())
+                    DirectMessageBodyV1.Deleted -> UiDMItem.Message.Deleted
+                    null -> null
+                } ?: UiDMItem.Message.Text(value.content.toUi()),
             timestamp = Instant.parse(value.createdAt).toUi(),
             isFromMe = value.fromCurrentAccount,
             sendState = null,
@@ -401,28 +523,92 @@ internal class PluginWireMapperV1(
         )
 
     fun article(value: ArticleV1): UiArticle {
-        value.url.requireHttpsUrl()
-        value.coverUrl.requireHttpsUrl()
-        val richText = value.content.toUi()
-        val blocks =
-            richText.renderRuns.mapIndexed { index, content ->
-                val blockKey = "${value.key.id}:$index"
-                when (content) {
-                    is RenderContent.Text -> UiArticleBlock.Text(key = blockKey, content = content)
-                    is RenderContent.BlockImage -> UiArticleBlock.Image(key = blockKey, media = content.media)
-                }
+        val content =
+            if (value.blocks.isEmpty()) {
+                val richText = value.content.toUi()
+                uiArticleContentOf(richText.toArticleBlocks(value.key.id), richText.raw)
+            } else {
+                uiArticleContentOf(value.blocks.flatMapIndexed { index, block -> block.toUiBlocks("${value.key.id}:$index") })
             }
         return UiArticle(
             pluginId = pluginId,
             key = value.key.id,
             title = value.title,
-            content = uiArticleContentOf(blocks, richText.raw),
+            content = content,
             cover = value.coverUrl.toUiImage(),
             publishDate = value.createdAt?.let(Instant::parse)?.toUi(),
-            author = value.author?.let(::profile)?.let { UiArticleAuthor.Profile(it) },
+            author =
+                value.author?.let(::profile)?.let { UiArticleAuthor.Profile(it) }
+                    ?: value.attribution?.let {
+                        requireMediaUrl(it.iconUrl)
+                        UiArticleAuthor.Rss(it.siteName, it.byline, it.iconUrl, mediaProxy)
+                    },
             sourceUrl = value.url,
         )
     }
+
+    private fun UiRichText.toArticleBlocks(key: String): List<UiArticleBlock> =
+        renderRuns.mapIndexed { index, content ->
+            val blockKey = "$key:$index"
+            when (content) {
+                is RenderContent.Text -> UiArticleBlock.Text(key = blockKey, content = content)
+                is RenderContent.BlockImage -> UiArticleBlock.Image(key = blockKey, media = content.media)
+            }
+        }
+
+    private fun ArticleBlockV1.toUiBlocks(key: String): List<UiArticleBlock> =
+        when (this) {
+            is ArticleBlockV1.Text -> {
+                content.toUi().toArticleBlocks(key)
+            }
+
+            is ArticleBlockV1.Image -> {
+                listOf(UiArticleBlock.Image(key, media.toUi(false) as UiMedia.Image))
+            }
+
+            is ArticleBlockV1.Video -> {
+                listOf(UiArticleBlock.Video(key, media.toUi(false) as UiMedia.Video))
+            }
+
+            is ArticleBlockV1.File -> {
+                requireMediaUrl(url)
+                listOf(
+                    UiArticleBlock.File(
+                        key = key,
+                        name = name,
+                        url = url,
+                        sizeBytes = sizeBytes,
+                        extension = extension,
+                        customHeaders = customHeaders.takeIf { it.isNotEmpty() }?.toPersistentMap(),
+                        proxy = mediaProxy,
+                    ),
+                )
+            }
+
+            is ArticleBlockV1.Embed -> {
+                requireMediaUrl(imageUrl)
+                listOf(
+                    UiArticleBlock.Embed(
+                        key = key,
+                        url = url,
+                        title = title,
+                        description = description,
+                        imageUrl = imageUrl,
+                        proxy = mediaProxy,
+                    ),
+                )
+            }
+
+            is ArticleBlockV1.ContentGate -> {
+                listOf(
+                    UiArticleBlock.ContentGate(
+                        key,
+                        UiArticleContentGateReason.SubscriptionRequired(platformId, feeRequired),
+                        actionUrl,
+                    ),
+                )
+            }
+        }
 
     fun gallery(value: GalleryV1): GalleryDetail {
         value.url.requireHttpsUrl()
@@ -464,6 +650,209 @@ internal class PluginWireMapperV1(
         )
     }
 
+    fun manga(value: MangaV1): UiMangaDetail {
+        value.requireValid(mediaNetwork)
+        val key = value.key.toMicroBlogKey()
+        val bookmark =
+            value.actions.firstOrNull {
+                it.action == SemanticActionV1.Bookmark || it.action == SemanticActionV1.Unbookmark
+            }
+        val tagGroups =
+            when {
+                value.tagGroups != null -> {
+                    value.tagGroups
+                        .map { group ->
+                            UiMangaTagGroup(
+                                id = group.id,
+                                title = group.title.toUiText(pluginId),
+                                tags = group.tags.map(::mangaTag).toImmutableList(),
+                            )
+                        }.toImmutableList()
+                }
+
+                !value.tags.isNullOrEmpty() -> {
+                    persistentListOf(
+                        UiMangaTagGroup(
+                            id = "default",
+                            title = null,
+                            tags = value.tags.map(::mangaTag).toImmutableList(),
+                        ),
+                    )
+                }
+
+                else -> {
+                    persistentListOf()
+                }
+            }
+        val chapterGroups =
+            when {
+                value.chapterGroups != null -> {
+                    value.chapterGroups
+                        .map { group ->
+                            UiMangaChapterGroup(
+                                id = group.id,
+                                title = group.title.toUiText(pluginId),
+                                chapters = group.chapters.map(::mangaChapter).toImmutableList(),
+                            )
+                        }.toImmutableList()
+                }
+
+                !value.chapters.isNullOrEmpty() -> {
+                    persistentListOf(
+                        UiMangaChapterGroup(
+                            id = "default",
+                            title = null,
+                            chapters = value.chapters.map(::mangaChapter).toImmutableList(),
+                        ),
+                    )
+                }
+
+                else -> {
+                    persistentListOf()
+                }
+            }
+        return UiMangaDetail(
+            pluginId = pluginId,
+            platformId = platformId,
+            mangaKey = key,
+            accountType = accountType,
+            title = value.title,
+            altTitles = value.altTitles.toImmutableList(),
+            cover = value.cover?.let { it.toUi(false) as UiMedia.Image },
+            author = value.author?.let(::profile),
+            authors = value.authors.toImmutableList(),
+            artists = value.artists.toImmutableList(),
+            status =
+                when (value.status) {
+                    MangaStatusV1.Ongoing -> UiMangaStatus.Ongoing
+                    MangaStatusV1.Completed -> UiMangaStatus.Completed
+                    MangaStatusV1.Hiatus -> UiMangaStatus.Hiatus
+                    MangaStatusV1.Cancelled -> UiMangaStatus.Cancelled
+                    MangaStatusV1.Unknown, null -> null
+                },
+            content = value.content?.toUi(value.sourceLanguages),
+            url = value.url?.takeIf(String::isNotBlank),
+            updatedAt = value.updatedAt?.let(Instant::parse)?.toUi(),
+            readingDirection =
+                when (value.readingDirection) {
+                    MangaReadingDirectionV1.Rtl -> MangaReadingDirection.Rtl
+                    MangaReadingDirectionV1.Ltr -> MangaReadingDirection.Ltr
+                    MangaReadingDirectionV1.Webtoon -> MangaReadingDirection.Webtoon
+                    MangaReadingDirectionV1.Unknown, null -> null
+                },
+            tagGroups = tagGroups,
+            chapterGroups = chapterGroups,
+            isBookmarked = bookmark?.active == true || bookmark?.action == SemanticActionV1.Unbookmark,
+            bookmarkAction =
+                accountKey
+                    ?.takeIf { capabilities.hasOperation(PluginAbiV1.Capabilities.POST, "mutate") }
+                    ?.let { account ->
+                        bookmark?.takeIf { it.enabled }?.toSemanticPostAction()?.let { action ->
+                            semanticPostActionMenu(key, action, bookmark.actionToken, bookmark.count ?: 0, account).clickEvent
+                        }
+                    } ?: ClickEvent.Noop,
+            actions =
+                value.actions
+                    .mapNotNull { descriptor ->
+                        val semantic = descriptor.toSemanticPostAction() ?: return@mapNotNull null
+                        val enabled =
+                            descriptor.enabled &&
+                                accountKey != null &&
+                                capabilities.hasOperation(PluginAbiV1.Capabilities.POST, "mutate")
+                        val item = semanticPostActionMenu(key, semantic, descriptor.actionToken, descriptor.count ?: 0, accountKey)
+                        item.copy(
+                            color = if (descriptor.active == true) ActionMenu.Item.Color.PrimaryColor else item.color,
+                            enabled = enabled,
+                            clickEvent = if (enabled) item.clickEvent else ClickEvent.Noop,
+                        )
+                    }.toImmutableList(),
+            sourceLanguages = value.sourceLanguages.toImmutableList(),
+        )
+    }
+
+    private fun mangaTag(value: MangaTagV1): UiMangaTag =
+        UiMangaTag(
+            name = value.name,
+            clickEvent = value.target?.let(::target) ?: ClickEvent.Noop,
+        )
+
+    private fun mangaChapter(value: MangaChapterV1): UiMangaChapter =
+        UiMangaChapter(
+            id = value.id,
+            title = value.title,
+            subtitle = value.subtitle?.takeIf(String::isNotBlank),
+            uploadedAt = value.uploadedAt?.let(Instant::parse)?.toUi(),
+            locked = value.locked,
+            url = value.url?.takeIf(String::isNotBlank),
+        )
+
+    fun mangaPages(value: MangaPagesV1): ImmutableList<UiMangaPage> {
+        val pageImageSupported = capabilities.hasOperation(PluginAbiV1.Capabilities.MANGA, "pageImage")
+        value.requireValid(mediaNetwork = mediaNetwork, pageImageSupported = pageImageSupported)
+        return mapMangaPageItems(value.pages)
+    }
+
+    fun mangaPagesChunk(
+        value: MangaPagesV1,
+        request: MangaPagesRequestV1? = null,
+    ): MangaPagesChunk {
+        val pageImageSupported = capabilities.hasOperation(PluginAbiV1.Capabilities.MANGA, "pageImage")
+        if (request != null) {
+            value.requireValid(mediaNetwork = mediaNetwork, pageImageSupported = pageImageSupported, request = request)
+        } else {
+            value.requireValid(mediaNetwork = mediaNetwork, pageImageSupported = pageImageSupported)
+        }
+        val mappedOffset =
+            when {
+                request?.cursor != null -> value.offset
+                request != null -> value.offset ?: 0
+                value.offset != null -> value.offset
+                value.totalCount != null || (value.nextCursor == null && value.endReached) -> 0
+                else -> null
+            }
+        return MangaPagesChunk(
+            pages = mapMangaPageItems(value.pages),
+            offset = mappedOffset,
+            totalCount = value.totalCount,
+            nextCursor = value.nextCursor,
+            endReached = value.endReached,
+        )
+    }
+
+    private fun mapMangaPageItems(pages: List<MangaPageV1>): ImmutableList<UiMangaPage> =
+        pages
+            .map { page ->
+                val media = page.media
+                if (media != null) {
+                    UiMangaPage.Ready(
+                        id = page.id,
+                        media = mangaPageMedia(media),
+                    )
+                } else {
+                    requireMediaUrl(page.previewUrl)
+                    UiMangaPage.Deferred(
+                        id = page.id,
+                        pageToken = requireNotNull(page.pageToken),
+                        previewUrl = page.previewUrl?.takeIf(String::isNotBlank),
+                        width = page.width?.toFloat() ?: 0f,
+                        height = page.height?.toFloat() ?: 0f,
+                        customHeaders = page.customHeaders.takeIf { it.isNotEmpty() }?.toPersistentMap(),
+                        proxy = mediaProxy,
+                    )
+                }
+            }.toImmutableList()
+
+    fun mangaPageMedia(value: MediaV1): UiMedia {
+        value.requireValidMangaPageMedia(mediaNetwork)
+        return when (value.type) {
+            MediaTypeV1.Image,
+            MediaTypeV1.Gif,
+            -> requireNotNull(value.toUi(false))
+
+            else -> throw IllegalArgumentException("Manga page media must be image or gif")
+        }
+    }
+
     private fun PostV1.toUiPost(): UiTimelineV2.Post {
         val key = key.toMicroBlogKey()
         val detailRoute =
@@ -494,8 +883,29 @@ internal class PluginWireMapperV1(
                     }
                 }
 
+                PostDetailTypeV1.Manga -> {
+                    DeeplinkRoute.Manga.Detail(key, accountType).takeIf {
+                        capabilities.canExpose(PluginAbiV1.Capabilities.MANGA)
+                    }
+                }
+
                 PostDetailTypeV1.Link -> {
                     DeeplinkRoute.OpenLinkDirectly(requireNotNull(url))
+                }
+            }
+        val openStatusMedia =
+            when (mediaClickPolicy) {
+                null -> {
+                    detailType == PostDetailTypeV1.Post
+                }
+
+                MediaClickPolicyV1.OpenMedia -> {
+                    detailType != PostDetailTypeV1.Unknown &&
+                        capabilities.canExpose(PluginAbiV1.Capabilities.POST)
+                }
+
+                MediaClickPolicyV1.OpenTarget -> {
+                    false
                 }
             }
         val resolvedUrl = url ?: "https://${key.host}/"
@@ -505,25 +915,55 @@ internal class PluginWireMapperV1(
             val semantic = descriptor.toSemanticPostAction()
             if (semantic != null) {
                 val enabled = descriptor.enabled && accountKey != null && capabilities.hasOperation(PluginAbiV1.Capabilities.POST, "mutate")
-                val item = semanticPostActionMenu(key, semantic, descriptor.actionToken, descriptor.count ?: 0, accountKey)
+                val count =
+                    descriptor.count ?: when (semantic) {
+                        SemanticPostAction.Favourite, SemanticPostAction.Unfavourite -> favouritesCount
+                        SemanticPostAction.Repost, SemanticPostAction.Unrepost -> repostsCount
+                        SemanticPostAction.Bookmark, SemanticPostAction.Unbookmark -> null
+                    } ?: 0
+                val item = semanticPostActionMenu(key, semantic, descriptor.actionToken, count, accountKey)
                 directActions += item.copy(enabled = enabled, clickEvent = if (enabled) item.clickEvent else ClickEvent.Noop)
-            } else if (descriptor.action == SemanticActionV1.Reply && capabilities.canExpose(PluginAbiV1.Capabilities.COMPOSE) &&
-                accountKey != null
+            } else if (descriptor.action == SemanticActionV1.Reply) {
+                val canComposeReply =
+                    capabilities.composeCapability != null &&
+                        accountKey != null &&
+                        ComposeType.Reply in supportedComposeTypes
+                val count = descriptor.count ?: repliesCount
+                if (canComposeReply || (!descriptor.enabled && count != null)) {
+                    val enabled = descriptor.enabled && canComposeReply
+                    directActions +=
+                        ActionMenu.Item(
+                            icon = UiIcon.Reply,
+                            text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                            enabled = enabled,
+                            count = count?.let(::UiNumber),
+                            clickEvent =
+                                if (enabled) {
+                                    ClickEvent.Deeplink(DeeplinkRoute.Compose.Reply(requireNotNull(accountKey), key))
+                                } else {
+                                    ClickEvent.Noop
+                                },
+                            actionFamily = PostActionFamily.Reply,
+                        )
+                }
+            } else if (descriptor.action == SemanticActionV1.Quote &&
+                capabilities.composeCapability != null &&
+                accountKey != null &&
+                ComposeType.Quote in supportedComposeTypes
             ) {
                 directActions +=
                     ActionMenu.Item(
-                        icon = UiIcon.Reply,
-                        text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Reply),
+                        icon = UiIcon.Retweet,
+                        text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Quote),
                         enabled = descriptor.enabled,
+                        count = descriptor.count?.let(::UiNumber),
                         clickEvent =
                             if (descriptor.enabled) {
-                                ClickEvent.Deeplink(
-                                    DeeplinkRoute.Compose.Reply(accountKey, key),
-                                )
+                                ClickEvent.Deeplink(DeeplinkRoute.Compose.Quote(accountKey, key))
                             } else {
                                 ClickEvent.Noop
                             },
-                        actionFamily = PostActionFamily.Reply,
+                        actionFamily = PostActionFamily.Quote,
                     )
             } else if (descriptor.action == SemanticActionV1.Delete && accountKey != null &&
                 capabilities.hasOperation(PluginAbiV1.Capabilities.POST, "delete")
@@ -627,7 +1067,7 @@ internal class PluginWireMapperV1(
                         )
                     }.toImmutableList(),
             createdAt = Instant.parse(createdAt).toUi(),
-            visibility = visibility?.toUiVisibility(),
+            visibility = (extendedVisibility ?: visibility)?.toHost(),
             references =
                 (
                     references.map {
@@ -642,21 +1082,40 @@ internal class PluginWireMapperV1(
                     } + listOfNotNull(replyTo?.let { UiTimelineV2.Post.Reference(it.toMicroBlogKey(), ReferenceType.Reply) })
                 ).distinct()
                     .toImmutableList(),
-            clickEvent = detailRoute?.let { ClickEvent.Deeplink(it) } ?: ClickEvent.Noop,
+            clickEvent = target?.let(::target) ?: detailRoute?.let { ClickEvent.Deeplink(it) } ?: ClickEvent.Noop,
             mediaClickPolicy =
-                if (detailType == PostDetailTypeV1.Post) {
+                if (openStatusMedia) {
                     UiTimelineV2.Post.MediaClickPolicy.OpenStatusMedia
                 } else {
                     UiTimelineV2.Post.MediaClickPolicy.OpenPostClickEvent
                 },
             accountType = accountType,
+            authorSubtitleInternal = authorSubtitle,
+            preferredMediaLayout = preferredMediaLayout?.toHost() ?: defaultMediaLayout,
+            preferredShowGalleryContent = showGalleryContent ?: defaultShowGalleryContent,
         )
     }
 
-    private fun RichTextV1.toUi() =
+    private fun RichTextV1.toUiDisplayName(sourceLanguages: List<String>): UiRichText {
+        val runs =
+            toUi(sourceLanguages)
+                .renderRuns
+                .filterIsInstance<RenderContent.Text>()
+                .flatMap { block ->
+                    block.runs.map { run ->
+                        when (run) {
+                            is RenderRun.Text -> run.copy(style = run.style.copy(link = null, imageLink = null))
+                            is RenderRun.Image -> run
+                        }
+                    }
+                }.toImmutableList()
+        return uiRichTextOf(listOf(RenderContent.Text(runs)), sourceLanguages = sourceLanguages)
+    }
+
+    private fun RichTextV1.toUi(sourceLanguages: List<String> = emptyList()) =
         when (format) {
             RichTextFormatV1.Plain -> {
-                value.toUiPlainText()
+                value.toUiPlainText(sourceLanguages)
             }
 
             RichTextFormatV1.Html -> {
@@ -664,7 +1123,7 @@ internal class PluginWireMapperV1(
                 require(mediaNetwork || (html.getElementsByTag("img").isEmpty() && html.getElementsByTag("emoji").isEmpty())) {
                     "Plugin has no media network permission"
                 }
-                html.toUi().withProxy(mediaProxy)
+                html.toUi(sourceLanguages).withProxy(mediaProxy)
             }
         }
 
@@ -679,6 +1138,7 @@ internal class PluginWireMapperV1(
         requireMediaUrl(previewUrl)
         requireMediaUrl(downloadUrl)
         requireMediaUrl(originalFrameUrl)
+        val headers = customHeaders.takeIf { it.isNotEmpty() }?.toPersistentMap()
         return when (type) {
             MediaTypeV1.Unknown -> {
                 null
@@ -692,6 +1152,7 @@ internal class PluginWireMapperV1(
                     height?.toFloat() ?: 0f,
                     width?.toFloat() ?: 0f,
                     sensitive,
+                    customHeaders = headers,
                 )
             }
 
@@ -703,11 +1164,19 @@ internal class PluginWireMapperV1(
                     height?.toFloat() ?: 0f,
                     width?.toFloat() ?: 0f,
                     downloadUrl = downloadUrl,
+                    customHeaders = headers,
                 )
             }
 
             MediaTypeV1.Gif -> {
-                UiMedia.Gif(url, previewUrl ?: url, description, height?.toFloat() ?: 0f, width?.toFloat() ?: 0f)
+                UiMedia.Gif(
+                    url,
+                    previewUrl ?: url,
+                    description,
+                    height?.toFloat() ?: 0f,
+                    width?.toFloat() ?: 0f,
+                    customHeaders = headers,
+                )
             }
 
             MediaTypeV1.Ugoira -> {
@@ -722,11 +1191,12 @@ internal class PluginWireMapperV1(
                     width?.toFloat() ?: 0f,
                     sensitive,
                     sourceUrl = url,
+                    customHeaders = headers,
                 )
             }
 
             MediaTypeV1.Audio -> {
-                UiMedia.Audio(url, description, previewUrl)
+                UiMedia.Audio(url, description, previewUrl, customHeaders = headers)
             }
         }?.withProxy(mediaProxy)
     }
@@ -738,15 +1208,6 @@ internal class PluginWireMapperV1(
 }
 
 private fun dev.dimension.flare.feature.plugin.wire.EntityKeyV1.toMicroBlogKey(): MicroBlogKey = MicroBlogKey(id, host)
-
-private fun VisibilityV1.toUiVisibility(): UiTimelineV2.Post.Visibility =
-    when (this) {
-        VisibilityV1.Public -> UiTimelineV2.Post.Visibility.Public
-        VisibilityV1.Unlisted -> UiTimelineV2.Post.Visibility.Home
-        VisibilityV1.Followers -> UiTimelineV2.Post.Visibility.Followers
-        VisibilityV1.Direct -> UiTimelineV2.Post.Visibility.Specified
-        VisibilityV1.Channel -> UiTimelineV2.Post.Visibility.Channel
-    }
 
 private fun dev.dimension.flare.feature.plugin.wire.ActionDescriptorV1.toSemanticPostAction(): SemanticPostAction? =
     when (action) {
@@ -767,6 +1228,7 @@ private fun SemanticActionV1.toUiIcon(): UiIcon? =
 
         SemanticActionV1.Repost,
         SemanticActionV1.Unrepost,
+        SemanticActionV1.Quote,
         -> UiIcon.Retweet
 
         SemanticActionV1.Bookmark,

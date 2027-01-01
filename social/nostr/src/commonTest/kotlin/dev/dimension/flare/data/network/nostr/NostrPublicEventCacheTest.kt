@@ -57,9 +57,11 @@ class NostrPublicEventCacheTest {
                 wire.incoming.send(Frame.Text("[{},{}]"))
                 wire.incoming.send(Frame.Text("[\"EOSE\",\"unrelated-subscription\"]"))
                 wire.incoming.send(Frame.Text("[\"EVENT\",\"$subscription\",{\"kind\":10000105,\"content\":\"stats\"}]"))
-                val forged = event.toJson().replace("archived post", "forged post")
+                val forged = event.toWireJson().replace("archived post", "forged post")
                 wire.incoming.send(Frame.Text("[\"EVENT\",\"$subscription\",$forged]"))
-                for (item in listOf(event, event, other)) wire.incoming.send(Frame.Text("[\"EVENT\",\"$subscription\",${item.toJson()}]"))
+                for (item in listOf(event, event, other)) {
+                    wire.incoming.send(Frame.Text("[\"EVENT\",\"$subscription\",${item.toWireJson()}]"))
+                }
                 wire.incoming.send(Frame.Text("[\"EOSE\",\"$subscription\"]"))
                 assertEquals(listOf(event.id), pending.await().map { it.id })
                 assertEquals(listOf(event.id), cache.find(listOf(Filter(ids = listOf(event.id))))?.map { it.id })

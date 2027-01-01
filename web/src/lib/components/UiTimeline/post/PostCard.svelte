@@ -14,7 +14,7 @@
 
 <a
 	class:compat={appearance.compatLinkPreview}
-	class="card rounded-box border border-base-300 link-card"
+	class="card border border-base-300 link-card"
 	href={card.url}
 	target="_blank"
 	rel="noreferrer"
@@ -37,6 +37,7 @@
 	.link-card {
 		display: grid;
 		overflow: hidden;
+		border-radius: var(--post-embedded-radius, var(--radius-box));
 		background: var(--post-bg);
 		color: inherit;
 		text-decoration: none;

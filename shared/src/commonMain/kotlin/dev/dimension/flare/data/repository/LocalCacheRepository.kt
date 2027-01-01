@@ -1,6 +1,8 @@
 package dev.dimension.flare.data.repository
 
 import dev.dimension.flare.data.database.cache.CacheDatabase
+import dev.dimension.flare.data.database.cache.CacheSearchQuerySupport
+import dev.dimension.flare.data.database.cache.TimelineRevisionCallback
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.model.UiProfile
@@ -39,12 +41,26 @@ internal class DatabaseLocalCacheRepository(
         if (normalizedQuery.isBlank()) {
             return emptyList()
         }
-        return cacheDatabase
-            .pagingTimelineDao()
-            .searchCachedStatuses(
-                query = normalizedQuery.toLikePattern(),
-                limit = limit.normalizedLocalCacheLimit(),
-            ).mapNotNull {
+        val likePattern = CacheSearchQuerySupport.toLikePattern(normalizedQuery)
+        val normalizedLimit = limit.normalizedLocalCacheLimit()
+        val dao = cacheDatabase.pagingTimelineDao()
+        val rows =
+            if (TimelineRevisionCallback.isFts5Available() &&
+                CacheSearchQuerySupport.supportsFts5TrigramQuery(normalizedQuery)
+            ) {
+                dao.searchCachedStatusesFts(
+                    ftsPhrase = CacheSearchQuerySupport.toFts5Phrase(normalizedQuery),
+                    likePattern = likePattern,
+                    limit = normalizedLimit,
+                )
+            } else {
+                dao.searchCachedStatusesLike(
+                    likePattern = likePattern,
+                    limit = normalizedLimit,
+                )
+            }
+        return rows
+            .mapNotNull {
                 it.status.data.content
                     .contentPostOrNull()
             }.distinctBy { it.platformId to it.statusKey }
@@ -69,12 +85,26 @@ internal class DatabaseLocalCacheRepository(
         if (normalizedQuery.isBlank()) {
             return emptyList()
         }
-        return cacheDatabase
-            .userDao()
-            .searchUser(
-                query = normalizedQuery.toLikePattern(),
-                limit = limit.normalizedLocalCacheLimit(),
-            ).map { it.content.withProxy(ProxyRef.Global) }
+        val likePattern = CacheSearchQuerySupport.toLikePattern(normalizedQuery)
+        val normalizedLimit = limit.normalizedLocalCacheLimit()
+        val dao = cacheDatabase.userDao()
+        val rows =
+            if (TimelineRevisionCallback.isFts5Available() &&
+                CacheSearchQuerySupport.supportsFts5TrigramQuery(normalizedQuery)
+            ) {
+                dao.searchUserFts(
+                    ftsPhrase = CacheSearchQuerySupport.toFts5Phrase(normalizedQuery),
+                    likePattern = likePattern,
+                    limit = normalizedLimit,
+                )
+            } else {
+                dao.searchUserLike(
+                    likePattern = likePattern,
+                    limit = normalizedLimit,
+                )
+            }
+        return rows
+            .map { it.content.withProxy(ProxyRef.Global) }
             .distinctBy { it.platformId to it.key }
     }
 
@@ -90,24 +120,6 @@ internal class DatabaseLocalCacheRepository(
 }
 
 private fun Int.normalizedLocalCacheLimit(): Int = coerceIn(1, MAX_LOCAL_CACHE_QUERY_LIMIT)
-
-private fun String.toLikePattern(): String =
-    buildString {
-        append('%')
-        this@toLikePattern.forEach { char ->
-            when (char) {
-                '\\', '%', '_' -> {
-                    append('\\')
-                    append(char)
-                }
-
-                else -> {
-                    append(char)
-                }
-            }
-        }
-        append('%')
-    }
 
 private const val MAX_LOCAL_CACHE_QUERY_LIMIT = 100
 

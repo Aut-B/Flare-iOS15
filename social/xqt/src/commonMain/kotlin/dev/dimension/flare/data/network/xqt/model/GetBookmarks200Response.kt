@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class GetBookmarks200Response(
+internal class GetBookmarks200Response(
     @SerialName(value = "data")
     val `data`: BookmarksResponseData,
     @SerialName(value = "errors")

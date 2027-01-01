@@ -1,8 +1,8 @@
 package dev.dimension.flare.data.datasource.guest.mastodon
 
+import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.network.mastodon.api.TrendsResources
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
@@ -10,7 +10,10 @@ import dev.dimension.flare.ui.model.mapper.render
 internal class GuestDiscoverStatusPagingSource(
     private val service: TrendsResources,
     private val host: String,
-) : RemoteLoader<UiTimelineV2> {
+) : CacheableRemoteLoader<UiTimelineV2> {
+    override val pagingKey = "mastodon_guest_discover_$host"
+    override val collapseReplyChains = false
+
     override suspend fun load(
         pageSize: Int,
         request: PagingRequest,

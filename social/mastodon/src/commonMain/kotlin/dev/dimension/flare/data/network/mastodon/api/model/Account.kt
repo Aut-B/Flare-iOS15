@@ -35,4 +35,11 @@ internal data class Account(
     val emojis: List<Emoji>? = null,
     val fields: List<Field>? = null,
     val source: Source? = null,
+    val pleroma: PleromaAccount? = null,
+)
+
+@Serializable
+internal data class PleromaAccount(
+    @SerialName("hide_favorites")
+    val hideFavorites: Boolean? = null,
 )

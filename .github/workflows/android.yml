@@ -112,6 +112,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+          ./gradlew --stop || true
       - &android-ui-regressions
         name: Run Android UI regressions
         uses: reactivecircus/android-emulator-runner@v2
@@ -120,9 +121,20 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: |
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=dev.dimension.flare.ui.screen.settings.ProxySettingsContentTest,dev.dimension.flare.ui.screen.settings.PluginManagementMenuTest,dev.dimension.flare.common.WebViewProxyTest,dev.dimension.flare.ui.screen.gallery.GalleryDetailScreenTest,dev.dimension.flare.ui.screen.media.ImageTranslationErrorDialogTest
-            ./gradlew :compose-ui:connectedAndroidDeviceTest -Pandroid.testInstrumentationRunnerArguments.class=dev.dimension.flare.ui.component.SurfaceBindingManagerTest
+          script: bash .github/scripts/run_android_ui_regressions.sh
+      - &upload-android-ui-reports
+        name: Upload Android UI test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-ui-test-reports-${{ github.job }}
+          path: |
+            app/build/reports/androidTests/**
+            app/build/outputs/androidTest-results/**
+            compose-ui/build/reports/androidTests/**
+            compose-ui/build/outputs/androidTest-results/**
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and package Android and Linux
         run: ./gradlew :app:assembleRelease :app:bundleRelease :app:check :app:lint :desktopApp:check :desktopApp:build :desktopApp:packageReleaseAppImage -x ktlintCheck --stacktrace
       - name: Upload AppImage package
@@ -275,18 +287,40 @@ jobs:
       - &generate-xcode
         name: Generate Xcode project
         run: xcodegen generate --spec appleApp/project.yml
+      - name: Run Apple localization fallback script tests
+        run: /usr/bin/python3 -m unittest -v appleApp/scripts/test_fill_missing_localizations.py
       - name: Prepare HTTPS login test simulator
         run: |
           simulator=$(xcrun simctl create FlareNativeTests com.apple.CoreSimulator.SimDeviceType.iPhone-17)
           echo "FLARE_TEST_SIMULATOR=$simulator" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$simulator" -b
           xcrun simctl keychain "$simulator" add-root-cert shared/src/jvmTest/resources/proxy/localhost-cert.pem
+      - name: Resolve iOS Swift packages
+        working-directory: ./appleApp
+        run: |
+          for attempt in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies \
+              -project Flare.xcodeproj \
+              -scheme CI-iOS \
+              -destination "platform=iOS Simulator,id=$FLARE_TEST_SIMULATOR" \
+              -derivedDataPath build/DerivedData; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "SwiftPM resolution failed (attempt $attempt of 3). Retrying."
+              rm -rf "$HOME/Library/Caches/org.swift.swiftpm/repositories"
+              sleep "$((attempt * 10))"
+            fi
+          done
+          exit 1
       - name: Build iOS app and regression targets once
         working-directory: ./appleApp
         run: |
           xcodebuild build-for-testing -project Flare.xcodeproj -scheme CI-iOS \
             -destination "platform=iOS Simulator,id=$FLARE_TEST_SIMULATOR" \
-            -derivedDataPath build/DerivedData -skipPackagePluginValidation -skipMacroValidation \
+            -derivedDataPath build/DerivedData \
+            -disableAutomaticPackageResolution -skipPackageUpdates \
+            -skipPackagePluginValidation -skipMacroValidation \
             GRADLE_JVM_ARGS="-Xmx4G -Dfile.encoding=UTF-8" CODE_SIGNING_ALLOWED=NO
       - name: Run native proxy, playback, and timeline regressions
         working-directory: ./appleApp
@@ -299,30 +333,53 @@ jobs:
             -only-testing:TimelineControllerTests/LoginCookieSnapshotTests \
             -only-testing:TimelineControllerTests/UgoiraPlaybackTests \
             -only-testing:TimelineControllerTests/VideoControlViewTests \
+            -only-testing:TimelineControllerTests/ProfileTimelinePagerTests \
             -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testSingleMediaLimitUsesStableWindowAndEmbeddedViewportGeometry \
             -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testViewportHeightChangeResizesSingleMediaAndPreservesReadingPosition \
             -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testSingleMediaLimitSwitchKeepsReadingPosition \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testLongPostExpandsDownwardFromItsPreview \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testContentWarningRevealsTextDownward \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testLongPostExpansionKeepsTimelineColumns \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testReboundTimelineCellUsesTheMatchingCachedHeight \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testExpandedHeightCanLayOutTheCurrentRowWithoutBeingReusedByAnotherCell \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testDetailAccessoryReusesItsHostUntilTheSelectedFilterChanges \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testDetailTabsFollowThePostWhileCommentsAreLoading \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testSortingCommentsKeepsTheMeasuredHeightOfAStillLoadedComment \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testSortingCommentsDiscardsTheExpandedHeightOfAnOffscreenComment \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryProgrammaticRefreshAtTopDoesNotJumpUpwardAfterFinishing \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryInitialLoadingToLoadedDoesNotStartRefreshOrShiftUpward \
+            -only-testing:TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryDeferredSnapshotsFlushWithoutLayoutPassWhenRefreshEnds \
+            -only-testing:TimelineControllerTests/RichTextUIViewTests/testPlainCommentReusesItsLabelWhenTheTextIsReplaced \
             -only-testing:TimelineControllerTests/TimelineRefreshAnimationTests \
             -only-testing:TimelineControllerTests/FlareTextColorTests \
             -only-testing:TimelineControllerTests/FlareTextColorIntegrationTests \
+            -only-testing:TimelineControllerTests/DateTimeTextTests \
+            -only-testing:TimelineControllerTests/LocalizationFallbackTests \
             -only-testing:TimelineControllerTests/StatusShareTests \
             -only-testing:TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaKeepsItsInitialHeightWhenLazyRowsAppearAndReturn \
             -only-testing:TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaIgnoresPlaybackViewportAndChromeInsetsButRespondsToResize \
             -only-testing:iOSTests/VideoPlaybackSessionTests \
+            -only-testing:iOSTests/LivePhotoExportTests \
             -only-testing:iOSTests/MediaPlaybackMemoryTests \
             -only-testing:iOSTests/TimelinePlaybackCoordinatorTests \
             -only-testing:iOSTests/MediaTransferCancellationTests \
+            -only-testing:iOSTests/ProfileTabSelectionTests \
             -only-testing:iOSTests/StateViewTests \
             -only-testing:iOSTests/TimelineCollectionViewTests/testRefreshCollapseAppliesAPendingPrependBookmarkBeforeAnimating \
+            -only-testing:iOSTests/TimelineCollectionViewTests/testUnrevealedBeginRefreshingAtTopDoesNotShiftContentWhenEnding \
+            -only-testing:iOSTests/TimelineCollectionViewTests/testSlightTopOverscrollBeginRefreshingDoesNotShiftContentWhenEnding \
+            -only-testing:iOSTests/TimelineCollectionViewTests/testSnapshotDeferralEndedFiresWhenNonAnimatingRefreshEndCompletes \
             -parallel-testing-enabled NO -collect-test-diagnostics never
       - name: Run media UI regressions
         working-directory: ./appleApp
+        # XCTest can time out waiting for the simulator to report the app PID.
         run: |
           xcodebuild test-without-building -project Flare.xcodeproj -scheme CI-iOS \
             -derivedDataPath build/DerivedData -destination "platform=iOS Simulator,id=$FLARE_TEST_SIMULATOR" \
             -only-testing:MediaViewerInteractionTests/TimelineMediaScrollTests \
             -only-testing:MediaViewerInteractionTests/MediaViewerInteractionTests/testVideoSummaryControlsStayBelowGrabberWithZeroHeightProposal \
-            -parallel-testing-enabled NO -collect-test-diagnostics never
+            -parallel-testing-enabled NO -collect-test-diagnostics never \
+            -retry-tests-on-failure -test-iterations 2
       - name: Run image translation error UI regressions
         working-directory: ./appleApp
         run: |
@@ -347,7 +404,7 @@ jobs:
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-job-macos
       cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
-    timeout-minutes: 180
+    timeout-minutes: 240
     env: *apple-env
     steps:
       - *clean-workspace
@@ -371,11 +428,37 @@ jobs:
       - *install-xcodegen
       - *firebase-config
       - *generate-xcode
+      - name: Resolve native macOS Swift packages
+        working-directory: ./appleApp
+        run: |
+          for attempt in 1 2 3; do
+            if xcodebuild -resolvePackageDependencies \
+              -project Flare.xcodeproj \
+              -scheme macOS \
+              -configuration ${{ github.event_name == 'pull_request' && 'Debug' || 'Release' }} \
+              -destination "generic/platform=macOS" \
+              -derivedDataPath build/DerivedData; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "SwiftPM resolution failed (attempt $attempt of 3). Retrying."
+              rm -rf "$HOME/Library/Caches/org.swift.swiftpm/repositories"
+              sleep "$((attempt * 10))"
+            fi
+          done
+          exit 1
       - name: Compile native macOS Kotlin libraries
         run: |
           ./gradlew :apple-shared:compileKotlinMacosArm64 --no-daemon --stacktrace \
             "-Dorg.gradle.jvmargs=-Xmx4G -Dfile.encoding=UTF-8"
-      - name: Build native macOS Kotlin framework
+      - name: Build native macOS Kotlin framework (Debug)
+        if: github.event_name == 'pull_request'
+        run: |
+          sysctl hw.memsize vm.swapusage
+          ./gradlew :apple-shared:linkDebugFrameworkMacosArm64 --no-daemon --stacktrace \
+            "-Dorg.gradle.jvmargs=-Xmx4G -Dfile.encoding=UTF-8"
+      - name: Build native macOS Kotlin framework (Release)
+        if: github.event_name != 'pull_request'
         run: |
           sysctl hw.memsize vm.swapusage
           # Keep dependency compiler state out of the uncached Release linker process.
@@ -448,12 +531,14 @@ jobs:
           xcodebuild build \
             -project Flare.xcodeproj \
             -scheme macOS \
-            -configuration Release \
+            -configuration ${{ github.event_name == 'pull_request' && 'Debug' || 'Release' }} \
             -destination "generic/platform=macOS" \
             -derivedDataPath build/DerivedData \
+            -disableAutomaticPackageResolution \
+            -skipPackageUpdates \
             -skipPackagePluginValidation \
             -skipMacroValidation \
-            GRADLE_JVM_ARGS="-Xmx5G -Dfile.encoding=UTF-8" \
+            GRADLE_JVM_ARGS="${{ github.event_name == 'pull_request' && '-Xmx4G' || '-Xmx5G' }} -Dfile.encoding=UTF-8" \
             MARKETING_VERSION="$NATIVE_MACOS_MARKETING_VERSION" \
             CURRENT_PROJECT_VERSION="$NATIVE_MACOS_BUILD_NUMBER" \
             CODE_SIGNING_ALLOWED=NO
@@ -471,6 +556,8 @@ jobs:
             -destination "generic/platform=macOS" \
             -archivePath "$RUNNER_TEMP/Flare-native-macOS.xcarchive" \
             -derivedDataPath build/DerivedData \
+            -disableAutomaticPackageResolution \
+            -skipPackageUpdates \
             -skipPackagePluginValidation \
             -skipMacroValidation \
             DEVELOPMENT_TEAM=7LFDZ96332 \
@@ -665,6 +752,7 @@ jobs:
         run: ./gradlew allTests :app:check :app:lint -x wasmJsBrowserTest -x ktlintCheck --stacktrace
       - *enable-emulator-acceleration
       - *android-ui-regressions
+      - *upload-android-ui-reports
       - name: Build Android store bundle
         run: ./gradlew :app:bundleRelease -x ktlintCheck --stacktrace
       - name: Prepare Android store bundle

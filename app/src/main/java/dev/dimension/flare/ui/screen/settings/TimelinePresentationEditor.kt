@@ -38,6 +38,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import dev.dimension.flare.R
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -87,6 +88,7 @@ internal fun TimelinePresentationEditor(
 ) {
     val layoutOverridesEnabled =
         appearancePatch.contains(AppearanceKeys.TimelineDisplayMode) ||
+            appearancePatch.contains(AppearanceKeys.GalleryContentDisplay) ||
             appearancePatch.contains(AppearanceKeys.FullWidthPost) ||
             appearancePatch.contains(AppearanceKeys.PostActionStyle) ||
             appearancePatch.contains(AppearanceKeys.PostActionFixedWidth) ||
@@ -218,6 +220,9 @@ internal fun TimelinePresentationEditor(
                                     .set(
                                         AppearanceKeys.TimelineDisplayMode,
                                         timelineAppearance.timelineDisplayMode,
+                                    ).set(
+                                        AppearanceKeys.GalleryContentDisplay,
+                                        timelineAppearance.galleryContentDisplay,
                                     ).set(AppearanceKeys.FullWidthPost, timelineAppearance.fullWidthPost)
                                     .set(
                                         AppearanceKeys.PostActionStyle,
@@ -230,6 +235,7 @@ internal fun TimelinePresentationEditor(
                             } else {
                                 appearancePatch.clearAll(
                                     AppearanceKeys.TimelineDisplayMode,
+                                    AppearanceKeys.GalleryContentDisplay,
                                     AppearanceKeys.FullWidthPost,
                                     AppearanceKeys.PostActionStyle,
                                     AppearanceKeys.PostActionFixedWidth,
@@ -260,6 +266,33 @@ internal fun TimelinePresentationEditor(
                         },
                         shapes = ListItemDefaults.first(),
                     )
+                    AnimatedVisibility(timelineAppearance.timelineDisplayMode == TimelineDisplayMode.Gallery) {
+                        SingleChoiceSettingsItem(
+                            headline = { Text(text = stringResource(id = R.string.settings_appearance_gallery_content_display)) },
+                            supporting = {
+                                Text(text = stringResource(id = R.string.settings_appearance_gallery_content_display_description))
+                            },
+                            items =
+                                persistentMapOf(
+                                    GalleryContentDisplay.Auto to
+                                        stringResource(id = R.string.settings_appearance_gallery_content_display_auto),
+                                    GalleryContentDisplay.Show to
+                                        stringResource(id = R.string.settings_appearance_gallery_content_display_show),
+                                    GalleryContentDisplay.Hide to
+                                        stringResource(id = R.string.settings_appearance_gallery_content_display_hide),
+                                ),
+                            selected = timelineAppearance.galleryContentDisplay,
+                            onSelected = {
+                                onAppearancePatchChange(
+                                    appearancePatch.set(
+                                        AppearanceKeys.GalleryContentDisplay,
+                                        it,
+                                    ),
+                                )
+                            },
+                            shapes = ListItemDefaults.item(),
+                        )
+                    }
                     SwitchSettingsItem(
                         title = stringResource(id = R.string.settings_appearance_full_width_post),
                         description = stringResource(id = R.string.settings_appearance_full_width_post_description),
@@ -540,6 +573,7 @@ internal fun TimelinePresentationEditor(
                                 supporting = { Text(text = stringResource(id = R.string.settings_appearance_media_layout_description)) },
                                 items =
                                     persistentMapOf(
+                                        TimelineMediaLayout.Auto to stringResource(id = R.string.settings_appearance_media_layout_auto),
                                         TimelineMediaLayout.Grid to stringResource(id = R.string.settings_appearance_media_layout_grid),
                                         TimelineMediaLayout.Carousel to
                                             stringResource(id = R.string.settings_appearance_media_layout_carousel),
@@ -555,7 +589,7 @@ internal fun TimelinePresentationEditor(
                                 },
                                 shapes = ListItemDefaults.item(),
                             )
-                            AnimatedVisibility(timelineAppearance.mediaLayout == TimelineMediaLayout.Grid) {
+                            AnimatedVisibility(timelineAppearance.mediaLayout.allowsGrid) {
                                 SwitchSettingsItem(
                                     title = stringResource(id = R.string.settings_appearance_limit_media_grid_to_nine),
                                     description = stringResource(id = R.string.settings_appearance_limit_media_grid_to_nine_description),

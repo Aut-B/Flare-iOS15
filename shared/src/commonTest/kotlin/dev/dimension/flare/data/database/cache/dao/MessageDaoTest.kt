@@ -17,6 +17,7 @@ import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiDMItem
 import dev.dimension.flare.ui.model.UiDMRoom
 import dev.dimension.flare.ui.model.UiHandle
+import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.render.toUi
 import dev.dimension.flare.ui.render.toUiPlainText
@@ -33,6 +34,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class MessageDaoTest : RobolectricTest() {
@@ -123,6 +125,100 @@ class MessageDaoTest : RobolectricTest() {
             val savedText = assertIs<UiDMItem.Message.Text>(savedLastMessage.content)
             assertEquals("hello dm", savedText.text.raw)
             assertEquals("cursor-1", db.messageDao().getLatestMessage(roomKey)?.remoteCursor)
+        }
+
+    @Test
+    fun groupRoomMetadata_roundTripsThroughProtobufCache() =
+        runTest {
+            val accountKey = MicroBlogKey("42", "m.weibo.cn")
+            val roomKey = MicroBlogKey("vvo-group:42:5001", "m.weibo.cn")
+            val avatar =
+                UiMedia.Image(
+                    url = "https://example.com/group.jpg",
+                    previewUrl = "https://example.com/group.jpg",
+                    description = null,
+                    width = 0f,
+                    height = 0f,
+                    sensitive = false,
+                )
+            val room =
+                UiDMRoom(
+                    key = roomKey,
+                    users = persistentListOf(),
+                    lastMessage = null,
+                    unreadCount = 3,
+                    title = "测试群聊".toUiPlainText(),
+                    avatar = avatar,
+                    isGroup = true,
+                )
+
+            db.messageDao().insertTimeline(
+                listOf(
+                    DbDirectMessageTimeline(
+                        accountType = AccountType.Specific(accountKey),
+                        roomKey = roomKey,
+                        sortId = 456,
+                        unreadCount = 3,
+                        content = room,
+                    ),
+                ),
+            )
+
+            val savedRoom =
+                assertNotNull(
+                    db
+                        .messageDao()
+                        .getRoomInfo(roomKey, AccountType.Specific(accountKey))
+                        .first(),
+                )
+            assertEquals(true, savedRoom.content.isGroup)
+            assertEquals("测试群聊", savedRoom.content.title?.raw)
+            assertEquals("https://example.com/group.jpg", savedRoom.content.avatar?.url)
+            assertEquals(emptyList(), savedRoom.content.users)
+        }
+
+    @Test
+    fun directMessageCursor_canSkipARecentSendReceipt() =
+        runTest {
+            val host = "example.test"
+            val roomKey = MicroBlogKey("room-1", host)
+            val received =
+                UiDMItem(
+                    key = MicroBlogKey("100", host),
+                    user = user(MicroBlogKey("peer", host)),
+                    content = UiDMItem.Message.Text("received".toUiPlainText()),
+                    timestamp = Instant.fromEpochMilliseconds(100).toUi(),
+                    isFromMe = false,
+                    sendState = null,
+                    showSender = false,
+                    remoteCursor = "100",
+                )
+            val sent =
+                received.copy(
+                    key = MicroBlogKey("102", host),
+                    user = user(MicroBlogKey("me", host)),
+                    timestamp = Instant.fromEpochMilliseconds(102).toUi(),
+                    isFromMe = true,
+                    remoteCursor = null,
+                )
+            val dao = db.messageDao()
+            dao.insertMessages(
+                listOf(received, sent).map { item ->
+                    DbMessageItem(
+                        messageKey = item.key,
+                        roomKey = roomKey,
+                        userKey = item.user.key,
+                        timestamp = item.timestamp.value.toEpochMilliseconds(),
+                        content = item,
+                        showSender = false,
+                        remoteCursor = item.remoteCursor,
+                    )
+                },
+            )
+
+            assertEquals(sent.key, dao.getLatestMessage(roomKey)?.messageKey)
+            assertNull(dao.getLatestRemoteCursor(roomKey, requireNonNull = false))
+            assertEquals("100", dao.getLatestRemoteCursor(roomKey, requireNonNull = true))
         }
 
     @Test

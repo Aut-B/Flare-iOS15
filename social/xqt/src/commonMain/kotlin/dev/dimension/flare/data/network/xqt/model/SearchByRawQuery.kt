@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param searchTimeline
  */
 @Serializable
-internal data class SearchByRawQuery(
+internal class SearchByRawQuery(
     @SerialName(value = "search_timeline")
     val searchTimeline: SearchTimeline,
 )

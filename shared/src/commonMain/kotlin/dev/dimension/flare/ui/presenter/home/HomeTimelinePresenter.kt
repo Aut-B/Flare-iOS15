@@ -10,7 +10,9 @@ import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.model.UiTimelineV2
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class HomeTimelinePresenter(
     private val accountType: AccountType,
 ) : TimelinePresenter() {

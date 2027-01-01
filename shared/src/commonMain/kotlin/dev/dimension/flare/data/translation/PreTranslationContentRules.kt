@@ -6,7 +6,9 @@ import dev.dimension.flare.ui.render.RenderContent
 import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.RenderTextStyle
 import dev.dimension.flare.ui.render.UiRichText
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public fun canonicalTranslationLanguage(language: String): String? {
     val normalized = language.trim().lowercase().replace('_', '-')
     if (normalized.isBlank()) {
@@ -28,9 +30,14 @@ public fun canonicalTranslationLanguage(language: String): String? {
     }
 }
 
+@HiddenFromObjC
+public fun hasTranslatableText(richText: UiRichText): Boolean =
+    richText.innerText.isNotBlank() &&
+        !PreTranslationContentRules.isNonTranslatableOnly(TranslationPayload(content = richText))
+
 internal object PreTranslationContentRules {
-    private val protectedTranslationPattern =
-        Regex("""https?://\S+|@[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+)?|#[\p{L}\p{N}_]+""")
+    internal val protectedTranslationPattern =
+        Regex("""https?://\S+|@[A-Za-z0-9._-]+(?:@[A-Za-z0-9.-]+)?|#[\p{L}\p{N}_]+""", RegexOption.IGNORE_CASE)
 
     fun sourceLanguages(timeline: UiTimelineV2): List<String> =
         when (timeline) {

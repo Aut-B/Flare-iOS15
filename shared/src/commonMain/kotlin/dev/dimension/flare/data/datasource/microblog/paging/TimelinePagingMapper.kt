@@ -1,8 +1,10 @@
 package dev.dimension.flare.data.datasource.microblog.paging
 
 import dev.dimension.flare.common.SnowflakeIdGenerator
+import dev.dimension.flare.common.encodeProtobuf
 import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
+import dev.dimension.flare.data.database.cache.model.DbReplyPreview
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
 import dev.dimension.flare.data.database.cache.model.DbStatusReferenceWithStatus
@@ -16,6 +18,7 @@ import dev.dimension.flare.data.database.cache.model.applyTranslation
 import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
+import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asTimelinePostItem
@@ -57,6 +60,28 @@ internal object TimelinePagingMapper {
         }
     }
 
+    fun toDbStatus(data: UiTimelineV2): DbStatusWithReference =
+        toDbStatus(
+            root = data.rootTimelineForDatabase(),
+            presentation = (data as? UiTimelineV2.TimelinePostItem)?.presentation,
+            context = MappingContext(),
+        )
+
+    private fun toDbStatus(
+        root: UiTimelineV2,
+        presentation: UiTimelineV2.PostPresentation?,
+        context: MappingContext,
+    ): DbStatusWithReference {
+        val status = context.status(root)
+        val references =
+            when (root) {
+                is UiTimelineV2.Post -> collectPostReferences(root, presentation, status.data.id, context)
+                is UiTimelineV2.UserList -> collectUserListReferences(root, status.data.id, context)
+                else -> emptyList()
+            }
+        return DbStatusWithReference(status = status, references = references)
+    }
+
     private suspend fun toDb(
         data: UiTimelineV2,
         root: UiTimelineV2,
@@ -66,20 +91,16 @@ internal object TimelinePagingMapper {
     ): DbPagingTimelineWithStatus {
         val timelineItem = data.asTimelinePostItem()
         val presentation = timelineItem?.presentation
-        val rootStatus = context.status(root)
+        val replyPreview = presentation?.replyPreview?.let { DbReplyPreview(it.target, it.totalCount) }
+        val status = toDbStatus(root, presentation, context)
+        val rootStatus = status.status.data
         val timelineId =
             DbPagingTimeline.createId(
                 pagingKey,
                 presentation?.notificationKey?.let {
                     "notification:${DbStatus.createId(root.accountType as DbAccountType, it)}"
-                } ?: rootStatus.data.id,
+                } ?: rootStatus.id,
             )
-        val semanticReferences =
-            when (root) {
-                is UiTimelineV2.Post -> collectPostReferences(root, presentation, rootStatus.data.id, context)
-                is UiTimelineV2.UserList -> collectUserListReferences(root, rootStatus.data.id, context)
-                else -> emptyList()
-            }
         val presentationReferences =
             if (root is UiTimelineV2.Post && presentation != null) {
                 collectPresentationReferences(
@@ -95,64 +116,106 @@ internal object TimelinePagingMapper {
             timeline =
                 DbPagingTimeline(
                     pagingKey = pagingKey,
-                    statusId = rootStatus.data.id,
+                    statusId = rootStatus.id,
                     sortId = sortId ?: SnowflakeIdGenerator.nextId(),
                     isGap = data is UiTimelineV2.Gap,
                     message = presentation?.message,
+                    messageRenderHash = presentation?.message?.renderHash,
+                    messageUserKey =
+                        presentation?.message?.user?.key
+                            ?: (root as? UiTimelineV2.User)?.message?.user?.key
+                            ?: (root as? UiTimelineV2.UserList)?.message?.user?.key
+                            ?: (root as? UiTimelineV2.Message)?.user?.key,
                     notificationKey = presentation?.notificationKey,
+                    replyPreview = replyPreview,
                     _id = timelineId,
                     semanticReferenceSignature =
                         semanticReferenceSignature(
-                            semanticReferences.map { it.reference } +
+                            status.references.map { it.reference } +
                                 presentationReferences.flatMap { it.status?.references.orEmpty() }.map { it.reference },
                         ),
                     presentationReferenceSignature =
-                        presentationReferenceSignature(presentationReferences.map { it.reference }),
+                        presentationReferenceSignature(presentationReferences.map { it.reference }, replyPreview),
                 ),
-            status =
-                DbStatusWithReference(
-                    status = rootStatus,
-                    references = semanticReferences,
-                ),
+            status = status,
             presentationReferences = presentationReferences,
         )
     }
 
-    fun semanticReferenceSignature(references: List<DbStatusReference>): String =
-        buildString {
-            references
-                .sortedWith(compareBy(DbStatusReference::statusId, DbStatusReference::referenceType, DbStatusReference::referenceStatusId))
-                .forEach { reference ->
-                    appendSignatureValue(reference.statusId)
-                    appendSignatureValue(reference.referenceType.name)
-                    appendSignatureValue(reference.referenceStatusId)
-                    append(reference.referenceOrder)
-                    append(';')
-                }
-        }
-
-    private fun presentationReferenceSignature(references: List<DbTimelineItemPresentationReference>): String =
-        buildString {
-            references
-                .sortedWith(
-                    compareBy(
-                        DbTimelineItemPresentationReference::presentationType,
-                        DbTimelineItemPresentationReference::referenceStatusId,
-                    ),
-                ).forEach { reference ->
-                    appendSignatureValue(reference.presentationType.name)
-                    appendSignatureValue(reference.referenceStatusId)
-                    append(reference.referenceOrder)
-                    append(';')
-                }
-        }
-
-    private fun StringBuilder.appendSignatureValue(value: String) {
-        append(value.length)
-        append(':')
-        append(value)
-        append(':')
+    fun semanticReferenceSignature(references: List<DbStatusReference>): Long {
+        if (references.isEmpty()) return 0L
+        var hash = FNV_1A_64_OFFSET_BASIS
+        references
+            .sortedWith(compareBy(DbStatusReference::statusId, DbStatusReference::referenceType, DbStatusReference::referenceStatusId))
+            .forEach { reference ->
+                hash = hash.fnv1a64LengthPrefixed(reference.statusId)
+                hash = hash.fnv1a64LengthPrefixed(reference.referenceType.name)
+                hash = hash.fnv1a64LengthPrefixed(reference.referenceStatusId)
+                hash = hash.fnv1a64Int(reference.referenceOrder)
+                hash = hash.fnv1a64Byte(';'.code)
+            }
+        return hash
     }
+
+    private fun presentationReferenceSignature(
+        references: List<DbTimelineItemPresentationReference>,
+        replyPreview: DbReplyPreview?,
+    ): Long {
+        if (references.isEmpty() && replyPreview == null) return 0L
+        var hash = FNV_1A_64_OFFSET_BASIS
+        references
+            .sortedWith(
+                compareBy(
+                    DbTimelineItemPresentationReference::presentationType,
+                    DbTimelineItemPresentationReference::referenceStatusId,
+                ),
+            ).forEach { reference ->
+                hash = hash.fnv1a64LengthPrefixed(reference.presentationType.name)
+                hash = hash.fnv1a64LengthPrefixed(reference.referenceStatusId)
+                hash = hash.fnv1a64Int(reference.referenceOrder)
+                hash = hash.fnv1a64Byte(';'.code)
+            }
+        if (replyPreview != null) {
+            val previewBytes = replyPreview.encodeProtobuf()
+            hash = hash.fnv1a64Int(previewBytes.size)
+            hash = hash.fnv1a64Byte(':'.code)
+            hash = hash.fnv1a64Bytes(previewBytes)
+            hash = hash.fnv1a64Byte(':'.code)
+        }
+        return hash
+    }
+
+    private fun Long.fnv1a64Byte(byte: Int): Long = (this xor (byte.toLong() and 0xffL)) * FNV_1A_64_PRIME
+
+    private fun Long.fnv1a64Int(value: Int): Long {
+        var hash = this
+        hash = hash.fnv1a64Byte(value)
+        hash = hash.fnv1a64Byte(value ushr 8)
+        hash = hash.fnv1a64Byte(value ushr 16)
+        hash = hash.fnv1a64Byte(value ushr 24)
+        return hash
+    }
+
+    private fun Long.fnv1a64Bytes(bytes: ByteArray): Long {
+        var hash = this
+        for (byte in bytes) {
+            hash = hash.fnv1a64Byte(byte.toInt())
+        }
+        return hash
+    }
+
+    private fun Long.fnv1a64LengthPrefixed(value: String): Long {
+        var hash = fnv1a64Int(value.length)
+        for (i in value.indices) {
+            val code = value[i].code
+            hash = hash.fnv1a64Byte(code)
+            hash = hash.fnv1a64Byte(code ushr 8)
+        }
+        return hash
+    }
+
+    private const val FNV_1A_64_OFFSET_BASIS = -3750763034362895579L
+    private const val FNV_1A_64_PRIME = 1099511628211L
 
     fun toUi(
         item: DbPagingTimelineWithStatus,
@@ -368,6 +431,12 @@ internal object TimelinePagingMapper {
                     .firstOrNull { it.first == DbTimelineItemPresentationType.Repost }
                     ?.second
                     ?.displayPost ?: semantic.repost,
+            replyPreview =
+                item.timeline.replyPreview?.toUi(
+                    references
+                        .filter { it.first == DbTimelineItemPresentationType.ReplyPreviewItem }
+                        .mapNotNull { it.second?.post },
+                ),
         )
     }
 
@@ -418,6 +487,7 @@ internal object TimelinePagingMapper {
 
         val inlineParents = ArrayList<UiTimelineV2.TimelinePostItem>()
         val quotes = ArrayList<UiTimelineV2.Post>()
+        val replies = ArrayList<UiTimelineV2.Post>()
         var repost: UiTimelineV2.Post? = null
         val references = item.presentationReferences.inReferenceOrder { it.reference.referenceOrder }
         references.forEach { referenceWithStatus ->
@@ -442,6 +512,10 @@ internal object TimelinePagingMapper {
                 DbTimelineItemPresentationType.Repost -> {
                     if (repost == null) repost = status
                 }
+
+                DbTimelineItemPresentationType.ReplyPreviewItem -> {
+                    replies += status
+                }
             }
         }
         val semantic = semanticPresentation(item.references, ::resolve)
@@ -451,8 +525,14 @@ internal object TimelinePagingMapper {
             inlineParents = inlineParents.toImmutableList(),
             quotes = quotes.toImmutableList().ifEmpty { semantic.quotes },
             repost = repost ?: semantic.repost,
+            replyPreview = item.timeline.replyPreview?.toUi(replies),
         )
     }
+
+    private fun DbReplyPreview.toUi(items: List<UiTimelineV2.Post>): UiTimelineV2.ReplyPreview? =
+        UiTimelineV2
+            .ReplyPreview(items.toImmutableList(), target, totalCount)
+            .takeIf { items.isNotEmpty() || target is ClickEvent.Deeplink }
 
     private fun <T> List<T>.inReferenceOrder(order: (T) -> Int): List<T> {
         for (index in 1 until size) {
@@ -485,12 +565,18 @@ internal object TimelinePagingMapper {
                 val canonicalParents = presentation.inlineParents.mapProfilesIfChanged(canonicalProfiles)
                 val canonicalQuotes = presentation.quotes.mapProfilesIfChanged(canonicalProfiles)
                 val canonicalRepost = presentation.repost?.canonicalizeProfiles(canonicalProfiles) as? UiTimelineV2.Post
+                val canonicalPreview =
+                    presentation.replyPreview?.let { preview ->
+                        val items = preview.items.mapProfilesIfChanged(canonicalProfiles)
+                        if (items === preview.items) preview else preview.copy(items = items)
+                    }
                 if (
                     canonicalPost === post &&
                     canonicalMessage === presentation.message &&
                     canonicalParents === presentation.inlineParents &&
                     canonicalQuotes === presentation.quotes &&
-                    canonicalRepost === presentation.repost
+                    canonicalRepost === presentation.repost &&
+                    canonicalPreview === presentation.replyPreview
                 ) {
                     this
                 } else {
@@ -502,6 +588,7 @@ internal object TimelinePagingMapper {
                                 inlineParents = canonicalParents,
                                 quotes = canonicalQuotes,
                                 repost = canonicalRepost,
+                                replyPreview = canonicalPreview,
                             ),
                     )
                 }
@@ -582,6 +669,7 @@ internal object TimelinePagingMapper {
                 presentation.message?.collectProfiles(collect)
                 presentation.inlineParents.forEach { it.collectProfiles(collect) }
                 presentation.quotes.forEach { it.collectProfiles(collect) }
+                presentation.replyPreview?.items?.forEach { it.collectProfiles(collect) }
                 presentation.repost?.collectProfiles(collect)
             }
 
@@ -721,6 +809,18 @@ internal object TimelinePagingMapper {
                     ),
                 )
             }
+            presentation.replyPreview?.items?.forEach { reply ->
+                add(
+                    presentationReferenceWithStatus(
+                        pagingKey,
+                        timelineId,
+                        UiTimelineV2.TimelinePostItem(reply),
+                        DbTimelineItemPresentationType.ReplyPreviewItem,
+                        order++,
+                        context,
+                    ),
+                )
+            }
         }.distinctBy {
             it.reference.presentationType to it.reference.referenceStatusId
         }
@@ -793,10 +893,9 @@ internal object TimelinePagingMapper {
             data =
                 DbStatus(
                     statusKey = data.statusKey,
+                    accountType = data.accountType as DbAccountType,
                     content = data,
                     renderHash = data.renderHash,
-                    accountType = data.accountType as DbAccountType,
-                    text = data.searchText,
                 ),
         )
 

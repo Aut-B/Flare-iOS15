@@ -12,6 +12,10 @@ import dev.dimension.flare.data.datasource.microblog.NotificationFilter
 import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSource
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelineTabConfigurationDataSource
@@ -33,18 +37,21 @@ import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.data.network.nostr.AmberSignerBridge
 import dev.dimension.flare.data.network.nostr.NostrService
+import dev.dimension.flare.data.network.nostr.NostrUserTimelineFilter
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.NostrCredential
 import dev.dimension.flare.data.platform.normalized
 import dev.dimension.flare.data.platform.signerStableId
 import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.shared.image.ImageCompressor
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.mapper.nostrLike
 import dev.dimension.flare.ui.model.mapper.nostrRepost
@@ -70,11 +77,13 @@ internal class NostrDataSource(
     RelationDataSource,
     TimelineTabConfigurationDataSource,
     PostDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler,
     AutoCloseable {
     private val ioScope: CoroutineScope by koinInject()
     private val nostrCache: NostrCache by koinInject()
     private val amberSignerBridge: AmberSignerBridge by koinInject()
+    private val imageCompressor: ImageCompressor by koinInject()
     private val loader by lazy {
         NostrLoader(
             accountKey = accountKey,
@@ -157,6 +166,23 @@ internal class NostrDataSource(
             loader = loader,
         )
     }
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        NostrAccountSettingsCapability(
+            accountKey = accountKey,
+            credentialFlow = credentialFlow,
+            profileEditorFactory = {
+                NostrAccountProfileEditor(
+                    accountKey = accountKey,
+                    credentialFlow = credentialFlow,
+                    serviceManager = serviceManager,
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = { updatedProfile ->
+                        userHandler.updateUser(updatedProfile)
+                    },
+                )
+            },
+        )
+    }
     override val relationHandler by lazy {
         RelationHandler(
             accountType =
@@ -229,8 +255,10 @@ internal class NostrDataSource(
         userKey: MicroBlogKey,
         mediaOnly: Boolean,
     ): RemoteLoader<UiTimelineV2> =
-        object : CacheableRemoteLoader<UiTimelineV2> {
-            override val pagingKey: String =
+        userProfileTimelineLoader(
+            userKey = userKey,
+            filter = if (mediaOnly) NostrUserTimelineFilter.Media else NostrUserTimelineFilter.Posts,
+            pagingKey =
                 buildString {
                     append("user_timeline")
                     if (mediaOnly) {
@@ -238,7 +266,16 @@ internal class NostrDataSource(
                     }
                     append(accountKey.toString())
                     append(userKey.toString())
-                }
+                },
+        )
+
+    private fun userProfileTimelineLoader(
+        userKey: MicroBlogKey,
+        filter: NostrUserTimelineFilter,
+        pagingKey: String,
+    ): RemoteLoader<UiTimelineV2> =
+        object : CacheableRemoteLoader<UiTimelineV2> {
+            override val pagingKey: String = pagingKey
 
             override suspend fun load(
                 pageSize: Int,
@@ -253,24 +290,19 @@ internal class NostrDataSource(
                         is PagingRequest.Append -> request.nextKey.toLongOrNull()
                         is PagingRequest.Prepend -> null
                     }
-                val data =
+                val page =
                     serviceManager.withService {
-                        it.loadUserTimeline(
+                        it.loadUserTimelinePage(
                             targetPubkey = userKey.id,
                             pageSize = pageSize,
                             until = until,
-                            mediaOnly = mediaOnly,
+                            filter = filter,
                         )
                     }
-                val nextKey =
-                    data
-                        .mapNotNull { it.asTimelinePostItem() }
-                        .minOfOrNull { it.createdAt.value.epochSeconds - 1 }
-                        ?.takeIf { data.isNotEmpty() }
-                        ?.toString()
+                val nextKey = page.nextUntil?.toString()
                 return PagingResult(
-                    endOfPaginationReached = data.isEmpty(),
-                    data = data,
+                    endOfPaginationReached = nextKey == null,
+                    data = page.items,
                     nextKey = nextKey,
                 )
             }
@@ -281,6 +313,22 @@ internal class NostrDataSource(
             statusKey = statusKey,
             accountKey = accountKey,
             serviceManager = serviceManager,
+        )
+
+    override val searchOperations: Set<SearchOperation> = setOf(SearchOperation.Posts, SearchOperation.Profiles)
+
+    override val supportsRemoteSearchSuggestions: Boolean = false
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
         )
 
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
@@ -362,6 +410,56 @@ internal class NostrDataSource(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader = userTimeline(userKey = userKey, mediaOnly = false),
+            ),
+            ProfileTab(
+                name = UiStrings.PostsWithReplies,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.PostsWithReplies,
+                        pagingKey = "user_timeline_replies_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Media,
+                displayType = ProfileTab.DisplayType.Gallery,
+                loader = userTimeline(userKey = userKey, mediaOnly = true),
+            ),
+            ProfileTab(
+                name = UiStrings.Reposts,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Reposts,
+                        pagingKey = "user_timeline_reposts_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Articles,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Articles,
+                        pagingKey = "user_timeline_articles_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Liked,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Liked,
+                        pagingKey = "user_timeline_liked_${accountKey}_$userKey",
+                    ),
+            ),
+            ProfileTab(
+                name = UiStrings.Bookmark,
+                loader =
+                    userProfileTimelineLoader(
+                        userKey = userKey,
+                        filter = NostrUserTimelineFilter.Bookmarks,
+                        pagingKey = "user_timeline_bookmarks_${accountKey}_$userKey",
+                    ),
             ),
         )
 

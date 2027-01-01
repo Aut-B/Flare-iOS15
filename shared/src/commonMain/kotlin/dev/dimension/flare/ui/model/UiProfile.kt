@@ -35,7 +35,23 @@ public data class UiProfile public constructor(
     public val mark: SerializableImmutableList<Mark>,
     public val bottomContent: BottomContent?,
     public val pluginId: String? = null,
+    internal val clearedMarks: SerializableImmutableList<Mark> = persistentListOf(),
+    public val url: String? = null,
+    @Transient
+    public val descriptionTranslation: UiRichText? = null,
+    @Transient
+    public val translationBar: TranslationBarState? = null,
 ) {
+    public fun visibleDescriptions(showOriginal: Boolean): List<UiRichText> {
+        val original = description ?: return emptyList()
+        val translated = translationDisplayState == TranslationDisplayState.Translated
+        return when {
+            !translated || descriptionTranslation == null -> listOf(original)
+            showOriginal -> listOf(original, descriptionTranslation)
+            else -> listOf(descriptionTranslation)
+        }
+    }
+
     public constructor(
         key: MicroBlogKey,
         handle: UiHandle,
@@ -51,6 +67,7 @@ public data class UiProfile public constructor(
         matrices: Matrices,
         mark: SerializableImmutableList<Mark>,
         bottomContent: BottomContent?,
+        url: String? = null,
     ) : this(
         key = key,
         handle = handle,
@@ -66,6 +83,7 @@ public data class UiProfile public constructor(
         matrices = matrices,
         mark = mark,
         bottomContent = bottomContent,
+        url = url,
     )
 
     // If name is blank, use handle without @ as display name
@@ -97,9 +115,11 @@ public data class UiProfile public constructor(
             description = description ?: existing.description,
             sourceLanguages = if (sourceLanguages.isEmpty()) existing.sourceLanguages else sourceLanguages,
             matrices = matrices.mergeWith(existing.matrices),
-            mark = (existing.mark + mark).distinct().toPersistentList(),
+            mark = (existing.mark + mark).distinct().filterNot { it in clearedMarks }.toPersistentList(),
             bottomContent = bottomContent.mergeWith(existing.bottomContent),
             pluginId = pluginId,
+            clearedMarks = clearedMarks,
+            url = url?.takeIf { it.isNotBlank() } ?: existing.url?.takeIf { it.isNotBlank() },
         )
     }
 

@@ -7,9 +7,7 @@ import dev.dimension.flare.data.datasource.microblog.loader.UserLoader
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.network.fanbox.FanboxFollowRequest
 import dev.dimension.flare.data.network.fanbox.FanboxService
-import dev.dimension.flare.data.network.fanbox.requireCsrfToken
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
@@ -27,30 +25,25 @@ internal class FanboxLoader(
 
     override suspend fun userByHandleAndHost(uiHandle: UiHandle): UiProfile {
         val creatorId = uiHandle.normalizedRaw.removePrefix("@")
-        val imageHeaders = service.fanboxImageHeaders()
-        return runCatching {
-            service
-                .getCreator(creatorId = creatorId)
-                .body
-                .toUiProfile(
-                    accountKey = accountKey,
-                    imageHeaders = imageHeaders,
-                )
-        }.getOrElse { cause ->
-            if (cause is CancellationException) {
-                throw cause
+        val creator =
+            runCatching {
+                service.getCreator(creatorId = creatorId).body
+            }.getOrElse { cause ->
+                if (cause is CancellationException) {
+                    throw cause
+                }
+                service
+                    .searchCreatorsRaw(query = creatorId, page = 0)
+                    .body
+                    .creators
+                    .firstOrNull { it.creatorId == creatorId || it.user?.name == creatorId }
+                    ?: throw NoSuchElementException("FANBOX creator not found: ${uiHandle.canonical}")
             }
-            service
-                .searchCreatorsRaw(query = creatorId, page = 0)
-                .body
-                .creators
-                .firstOrNull { it.creatorId == creatorId || it.user?.name == creatorId }
-                ?.toUiProfile(
-                    accountKey = accountKey,
-                    imageHeaders = imageHeaders,
-                )
-                ?: throw NoSuchElementException("FANBOX creator not found: ${uiHandle.canonical}")
-        }
+        val mediaAuth = service.fanboxMediaAuth()
+        return creator.toUiProfile(
+            accountKey = accountKey,
+            mediaAuth = mediaAuth,
+        )
     }
 
     override suspend fun userById(id: String): UiProfile {
@@ -60,7 +53,7 @@ internal class FanboxLoader(
                 .toUiProfile(
                     accountKey = accountKey,
                     profileKey = accountKey,
-                    imageHeaders = credential.toFanboxImageHeaders(),
+                    mediaAuth = credential.toFanboxMediaAuth(),
                 )
         }
         return service
@@ -68,7 +61,7 @@ internal class FanboxLoader(
             .body
             .toUiProfile(
                 accountKey = accountKey,
-                imageHeaders = service.fanboxImageHeaders(),
+                mediaAuth = service.fanboxMediaAuth(),
             )
     }
 
@@ -87,22 +80,14 @@ internal class FanboxLoader(
         val creator = service.getCreator(creatorId = userKey.id).body
         val userId = creator.user?.userId
         require(!userId.isNullOrBlank()) { "FANBOX creator user id is missing: ${userKey.id}" }
-        val credential = service.credentialWithCsrf()
-        service.followCreator(
-            csrfToken = credential.requireCsrfToken(),
-            request = FanboxFollowRequest(userId),
-        )
+        service.followCreatorWithCsrf(userId)
     }
 
     override suspend fun unfollow(userKey: MicroBlogKey) {
         val creator = service.getCreator(creatorId = userKey.id).body
         val userId = creator.user?.userId
         require(!userId.isNullOrBlank()) { "FANBOX creator user id is missing: ${userKey.id}" }
-        val credential = service.credentialWithCsrf()
-        service.unfollowCreator(
-            csrfToken = credential.requireCsrfToken(),
-            request = FanboxFollowRequest(userId),
-        )
+        service.unfollowCreatorWithCsrf(userId)
     }
 
     override suspend fun block(userKey: MicroBlogKey): Unit = throw UnsupportedOperationException("FANBOX block is not supported")
@@ -119,7 +104,7 @@ internal class FanboxLoader(
             .body
             .toUiTimeline(
                 accountKey = accountKey,
-                imageHeaders = service.fanboxImageHeaders(),
+                mediaAuth = service.fanboxMediaAuth(),
             )
 
     override suspend fun deleteStatus(statusKey: MicroBlogKey): Unit =
@@ -139,19 +124,16 @@ internal class FanboxRecommendedCreatorLoader(
         if (request != PagingRequest.Refresh) {
             return PagingResult(endOfPaginationReached = true)
         }
-        val imageHeaders = service.fanboxImageHeaders()
+        val creators = service.listRecommendedCreators(limit = pageSize.coerceAtLeast(1)).body.creators
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
-                service
-                    .listRecommendedCreators(limit = pageSize.coerceAtLeast(1))
-                    .body
-                    .creators
-                    .map {
-                        it.toUiProfile(
-                            accountKey = accountKey,
-                            imageHeaders = imageHeaders,
-                        )
-                    },
+                creators.map {
+                    it.toUiProfile(
+                        accountKey = accountKey,
+                        mediaAuth = mediaAuth,
+                    )
+                },
             endOfPaginationReached = true,
         )
     }
@@ -170,19 +152,16 @@ internal class FanboxFollowingCreatorLoader(
         if (request != PagingRequest.Refresh) {
             return PagingResult(endOfPaginationReached = true)
         }
-        val imageHeaders = service.fanboxImageHeaders()
+        val creators = service.listFollowingCreators().body.creators
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
-                service
-                    .listFollowingCreators()
-                    .body
-                    .creators
-                    .map {
-                        it.toUiProfile(
-                            accountKey = accountKey,
-                            imageHeaders = imageHeaders,
-                        )
-                    },
+                creators.map {
+                    it.toUiProfile(
+                        accountKey = accountKey,
+                        mediaAuth = mediaAuth,
+                    )
+                },
             endOfPaginationReached = true,
         )
     }
@@ -219,7 +198,7 @@ internal class FanboxSearchCreatorLoader(
                     error("Handled above")
                 }
             }
-        val imageHeaders = service.fanboxImageHeaders()
+        val mediaAuth = service.fanboxMediaAuth()
         return PagingResult(
             data =
                 response
@@ -228,7 +207,7 @@ internal class FanboxSearchCreatorLoader(
                     .map {
                         it.toUiProfile(
                             accountKey = accountKey,
-                            imageHeaders = imageHeaders,
+                            mediaAuth = mediaAuth,
                         )
                     },
             nextKey = response.body.nextPage?.toString(),

@@ -1,25 +1,19 @@
 package dev.dimension.flare.ui.screen.compose
 
-import androidx.compose.animation.ExperimentalSharedTransitionApi
-import androidx.compose.ui.window.DialogProperties
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
-import androidx.navigation3.scene.DialogSceneStrategy
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.ui.component.composeFabContainerTransformMetadata
+import dev.dimension.flare.ui.component.composeModalDialogMetadata
 import dev.dimension.flare.ui.presenter.compose.ComposeStatus
 import dev.dimension.flare.ui.route.Route
 
-@OptIn(ExperimentalSharedTransitionApi::class)
 internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     navigate: (Route) -> Unit,
     onBack: () -> Unit,
 ) {
     entry<Route.Compose.New>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = composeFabContainerTransformMetadata(),
     ) {
         ComposeScreen(
             onBack = onBack,
@@ -31,11 +25,7 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     }
 
     entry<Route.Compose.Draft>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = composeModalDialogMetadata(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
@@ -48,11 +38,7 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     }
 
     entry<Route.Compose.Reply>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = composeModalDialogMetadata(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
@@ -65,11 +51,7 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     }
 
     entry<Route.Compose.Quote>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = composeModalDialogMetadata(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,
@@ -83,11 +65,7 @@ internal fun EntryProviderScope<NavKey>.composeEntryBuilder(
     }
 
     entry<Route.Compose.VVOReplyComment>(
-        metadata = DialogSceneStrategy.dialog(
-            dialogProperties = DialogProperties(
-                dismissOnClickOutside = false,
-            )
-        )
+        metadata = composeModalDialogMetadata(),
     ) { args ->
         ComposeScreen(
             onBack = onBack,

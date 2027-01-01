@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,20 +25,20 @@ import androidx.compose.foundation.layout.windowInsetsTopHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SecondaryScrollableTabRow
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -57,18 +59,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toSize
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Images
 import compose.icons.fontawesomeicons.solid.Robot
+import compose.icons.fontawesomeicons.solid.ShareNodes
 import dev.dimension.flare.R
 import dev.dimension.flare.common.PagingState
 import dev.dimension.flare.common.refreshSuspend
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -79,6 +83,7 @@ import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.component.PillTab
 import dev.dimension.flare.ui.component.ProfileHeader
 import dev.dimension.flare.ui.component.ProfileHeaderLoading
 import dev.dimension.flare.ui.component.ProfileMenu
@@ -86,19 +91,26 @@ import dev.dimension.flare.ui.component.ProfileTabsLoadingPlaceholder
 import dev.dimension.flare.ui.component.RefreshContainer
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabRowIndicator
+import dev.dimension.flare.ui.component.adaptive.AdaptiveSplitLayout
+import dev.dimension.flare.ui.component.adaptive.SplitPaneMode
+import dev.dimension.flare.ui.component.adaptive.calculateProfileTitleAlpha
+import dev.dimension.flare.ui.component.adaptive.rememberProfilePrimaryWidthStrategy
+import dev.dimension.flare.ui.component.adaptive.rememberSplitPaneState
 import dev.dimension.flare.ui.component.placeholder
-import dev.dimension.flare.ui.component.platform.adaptiveSideContentSize
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.status.AdaptiveCard
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.component.status.MediaItem
+import dev.dimension.flare.ui.component.status.ProfileGalleryGridCells
+import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.component.status.StatusPlaceholder
 import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.component.status.statusLoadingPlaceholders
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiRelation
+import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.contentPostOrNull
@@ -117,13 +129,12 @@ import dev.dimension.flare.ui.presenter.profile.ProfilePresenter
 import dev.dimension.flare.ui.presenter.profile.ProfileState
 import dev.dimension.flare.ui.presenter.profile.ProfileWithUserNameAndHostPresenter
 import dev.dimension.flare.ui.screen.home.RegisterTabCallback
+import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 import moe.tlaster.nestedscrollview.VerticalNestedScrollView
 import moe.tlaster.nestedscrollview.rememberNestedScrollViewState
 import moe.tlaster.precompose.molecule.producePresenter
-import kotlin.math.max
 
 @Composable
 internal fun ProfileWithUserNameAndHostDeeplinkRoute(
@@ -136,9 +147,11 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
     onFollowListClick: (userKey: MicroBlogKey) -> Unit,
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
+    onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
+    onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "acct_${accountType}_$userName@$host") {
         profileWithUserNameAndHostPresenter(
@@ -159,10 +172,12 @@ internal fun ProfileWithUserNameAndHostDeeplinkRoute(
                 onFollowListClick = onFollowListClick,
                 onFansListClick = onFansListClick,
                 onProfileInsightClick = onProfileInsightClick,
+                onProfileShareClick = onProfileShareClick,
                 userKey = it.key,
                 onBack = onBack,
                 showBackButton = showBackButton,
                 onMediaClick = onMediaClick,
+                onEditAccountClick = onEditAccountClick,
             )
         }.onLoading {
             ProfileLoadingScreen(
@@ -204,22 +219,37 @@ private fun ProfileErrorScreen(onBack: () -> Unit) {
 
 @Composable
 private fun ProfileLoadingScreen(onBack: () -> Unit) {
+    val isCompact = !isBigScreen()
+    val isPlain = LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
+    val headerBackground = profileHeaderBackground(plainProfile = isCompact && isPlain)
     FlareScaffold {
         LazyColumn(
             contentPadding = it,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                ProfileHeaderLoading(withStatusBarHeight = false)
+                ProfileHeaderLoading(
+                    withStatusBarHeight = false,
+                    modifier = Modifier.background(headerBackground),
+                    cardBelowBanner = isCompact && !isPlain,
+                )
             }
             items(5) {
                 StatusPlaceholder(
-                    modifier = Modifier.padding(horizontal = screenHorizontalPadding),
+                    modifier = Modifier.padding(horizontal = StatusComponentDefaults.horizontalPadding),
                 )
             }
         }
     }
 }
+
+@Composable
+private fun profileHeaderBackground(plainProfile: Boolean): Color =
+    if (plainProfile && isLightTheme()) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        Color.Transparent
+    }
 
 @Composable
 private fun profileWithUserNameAndHostPresenter(
@@ -251,10 +281,12 @@ internal fun ProfileScreen(
     onFollowListClick: (userKey: MicroBlogKey) -> Unit,
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     onProfileInsightClick: (userKey: MicroBlogKey) -> Unit,
+    onProfileShareClick: (userKey: MicroBlogKey) -> Unit,
+    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     userKey: MicroBlogKey? = null,
     onBack: () -> Unit = {},
     showBackButton: Boolean = true,
-    onMediaClick: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
+    onEditAccountClick: (MicroBlogKey) -> Unit = {},
 ) {
     val state by producePresenter(key = "${accountType}_$userKey") {
         profilePresenter(userKey = userKey, accountType = accountType)
@@ -273,20 +305,32 @@ internal fun ProfileScreen(
             showBlockedProfileContent = false
         }
     }
-    val windowSize =
-        with(LocalDensity.current) {
-            LocalWindowInfo.current.containerSize
-                .toSize()
-                .toDpSize()
-        }
+    val splitState = rememberSplitPaneState(initialIsSplit = isBigScreen())
+    val isSplit = splitState.mode.isSplit
+    val profilePrimaryWidthStrategy = rememberProfilePrimaryWidthStrategy(horizontalPadding = 32.dp)
+    val isPlain = LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain
+    val plainTabs = !isSplit && isPlain
+    val cardProfileHeader = !isSplit && !isPlain
+    val showsProfileContent = !isBlockedProfile || showBlockedProfileContent
+    val showsTabRow =
+        showsProfileContent &&
+            when (val tabs = state.tabs) {
+                is UiState.Loading -> true
+                is UiState.Success -> tabs.data.size > 1
+                is UiState.Error -> false
+            }
+    val headerBottomSpacing = if (cardProfileHeader && showsTabRow) ProfileCardHeaderBottomSpacing else 0.dp
+    val headerBackground = profileHeaderBackground(plainTabs)
+    val tabSpacing = if (plainTabs) 0.dp else 8.dp
     val profileTabHeight =
         with(LocalDensity.current) {
-            MaterialTheme.typography.bodyLarge.lineHeight
-                .toDp()
-        } + 16.dp
-    val bigScreen = isBigScreen()
+            val height =
+                MaterialTheme.typography.bodyLarge.lineHeight
+                    .toDp() + 16.dp
+            if (plainTabs) height.coerceAtLeast(48.dp) else height
+        }
     val scrollBehavior =
-        if (bigScreen) {
+        if (isSplit) {
             TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
         } else {
             TopAppBarDefaults.pinnedScrollBehavior()
@@ -299,22 +343,17 @@ internal fun ProfileScreen(
                 .contentWindowInsets
                 .exclude(WindowInsets.statusBars),
         topBar = {
-            val titleAlpha by remember {
+            val titleAlpha by remember(nestedScrollState, splitState) {
                 derivedStateOf {
-                    if (nestedScrollState.offset == nestedScrollState.maxOffset ||
-                        bigScreen
-                    ) {
-                        1f
-                    } else {
-                        max(
-                            0f,
-                            nestedScrollState.offset / nestedScrollState.maxOffset,
-                        )
-                    }
+                    calculateProfileTitleAlpha(
+                        offset = nestedScrollState.offset,
+                        maxOffset = nestedScrollState.maxOffset,
+                        isSplit = splitState.mode.isSplit,
+                    )
                 }
             }
             Box {
-                if (!bigScreen) {
+                if (!isSplit) {
                     Column(
                         modifier =
                             Modifier
@@ -355,12 +394,8 @@ internal fun ProfileScreen(
                         TopAppBarDefaults.topAppBarColors(
                             containerColor = Color.Transparent,
                             scrolledContainerColor = Color.Transparent,
+                            actionIconContentColor = MaterialTheme.colorScheme.onSurface,
                         ),
-//                    windowInsets = if (bigScreen) {
-//                        TopAppBarDefaults.windowInsets
-//                    } else {
-//                        WindowInsets()
-//                    },
                     scrollBehavior = scrollBehavior,
                     navigationIcon = {
                         if (showBackButton) {
@@ -377,10 +412,14 @@ internal fun ProfileScreen(
                                     ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            if (!bigScreen) {
+                            if (!isSplit) {
                                 ProfileInsightAction(
                                     profileState = state.state,
                                     onClick = onProfileInsightClick,
+                                )
+                                ProfileShareAction(
+                                    profileState = state.state,
+                                    onClick = onProfileShareClick,
                                 )
                                 ProfileMenu(
                                     profileState = state.state,
@@ -392,17 +431,215 @@ internal fun ProfileScreen(
                 )
             }
         },
-    ) {
-        Row {
-            if (bigScreen) {
-                val width by adaptiveSideContentSize()
+    ) { scaffoldPadding ->
+        val onRefreshProfile: () -> Unit = {
+            scope.launch {
+                isRefreshing = true
+                try {
+                    activeTabRefresh()
+                } finally {
+                    isRefreshing = false
+                }
+            }
+        }
+        val tabAndPagerContent: @Composable (Dp) -> Unit = { bottomInset ->
+            if (!showsProfileContent) {
+                BlockedProfileGate(
+                    onShow = {
+                        showBlockedProfileContent = true
+                    },
+                )
+            } else {
+                state.tabs.onLoading {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(tabSpacing),
+                    ) {
+                        ProfileTabsLoadingPlaceholder(
+                            modifier = Modifier.background(headerBackground),
+                            tabHeight = profileTabHeight,
+                            verticalPadding = 0.dp,
+                        )
+                        LazyStatusVerticalStaggeredGrid(
+                            contentPadding =
+                                PaddingValues(
+                                    top = 8.dp,
+                                    bottom = 8.dp + bottomInset,
+                                ),
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            statusLoadingPlaceholders()
+                        }
+                    }
+                }
+                state.tabs.onError { error ->
+                    ErrorContent(
+                        error = error,
+                        onRetry = state.state::retryTabs,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                state.pagerState.onSuccess { pagerState ->
+                    state.tabs.onSuccess { tabs ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(tabSpacing),
+                        ) {
+                            ProfileTabRow(
+                                titles = tabs.map { it.name },
+                                currentPage = pagerState.currentPage,
+                                plainProfile = plainTabs,
+                                tabHeight = profileTabHeight,
+                                headerBackground = headerBackground,
+                                onTabSelected = { index -> scope.launch { pagerState.animateScrollToPage(index) } },
+                            )
+                            HorizontalPager(
+                                state = pagerState,
+                                key = { index ->
+                                    tabs.getOrNull(index)?.id ?: "profile_tab_$index"
+                                },
+                            ) { index ->
+                                val tab = tabs[index]
+                                when (tab) {
+                                    is ProfileTabItem.Media -> {
+                                        val tabState = rememberProfileMediaTabState(tab)
+                                        val data = tabState.mediaState
+                                        val latestData = rememberUpdatedState(data)
+                                        if (index == pagerState.currentPage) {
+                                            LaunchedEffect(tab.id, index) {
+                                                activeTabRefresh = {
+                                                    latestData.value.refreshSuspend()
+                                                }
+                                            }
+                                        }
+                                        val gridState = rememberLazyStaggeredGridState()
+                                        ProfileMediaTab(
+                                            mediaState = data,
+                                            state = gridState,
+                                            onItemClicked = { statusKey, mediaIndex, preview ->
+                                                onMediaClick(statusKey, mediaIndex, preview)
+                                            },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+
+                                    is ProfileTabItem.Timeline -> {
+                                        val tabState = rememberProfileTimelineTabState(tab)
+                                        val data = tabState.listState
+                                        val latestData = rememberUpdatedState(data)
+                                        if (index == pagerState.currentPage) {
+                                            LaunchedEffect(tab.id, index) {
+                                                activeTabRefresh = {
+                                                    latestData.value.refreshSuspend()
+                                                }
+                                            }
+                                        }
+                                        val listState = rememberLazyStaggeredGridState()
+                                        if (index == pagerState.currentPage) {
+                                            RegisterTabCallback(
+                                                lazyListState = listState,
+                                                onRefresh = {
+                                                    scope.launch {
+                                                        activeTabRefresh()
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        LazyStatusVerticalStaggeredGrid(
+                                            state = listState,
+                                            contentPadding =
+                                                PaddingValues(
+                                                    top = 8.dp,
+                                                    bottom = 8.dp + bottomInset,
+                                                ),
+                                            modifier = Modifier.fillMaxSize(),
+                                        ) {
+                                            status(data)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AdaptiveSplitLayout(
+            primaryWidthStrategy = profilePrimaryWidthStrategy,
+            state = splitState,
+            contentPadding = scaffoldPadding,
+            divider = { mode ->
+                if (mode is SplitPaneMode.VerticalSplit && mode.gapHeight == 0.dp) {
+                    HorizontalDivider()
+                }
+            },
+            compactContent = { padding ->
+                RefreshContainer(
+                    modifier = Modifier.fillMaxSize(),
+                    onRefresh = onRefreshProfile,
+                    isRefreshing = isRefreshing,
+                    indicatorPadding = padding,
+                    content = {
+                        VerticalNestedScrollView(
+                            state = nestedScrollState,
+                            contentTopPadding = padding.calculateTopPadding(),
+                            header = {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .background(headerBackground)
+                                            .padding(bottom = headerBottomSpacing),
+                                ) {
+                                    ProfileHeader(
+                                        state = state.state,
+                                        menu = {
+                                            Spacer(modifier = Modifier.width(screenHorizontalPadding))
+                                        },
+                                        onAvatarClick = {
+                                            state.state.userState.onSuccess {
+//                                                onMediaClick(it.avatar)
+                                            }
+                                        },
+                                        onBannerClick = {
+                                            state.state.userState.onSuccess {
+//                                                it.banner?.let { it1 -> onMediaClick(it1) }
+                                            }
+                                        },
+                                        isBigScreen = false,
+                                        useCard = false,
+                                        cardBelowBanner = cardProfileHeader,
+                                        onFollowListClick = onFollowListClick,
+                                        onFansListClick = onFansListClick,
+                                        onEditAccountClick = {
+                                            state.state.myAccountKey.onSuccess(onEditAccountClick)
+                                        },
+                                    )
+                                    if (showsProfileContent) {
+                                        state.state.tabs.onSuccess { tabs ->
+                                            if (tabs.size == 1 && plainTabs) {
+                                                HorizontalDivider(modifier = Modifier.padding(top = 8.dp))
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            content = {
+                                tabAndPagerContent(padding.calculateBottomPadding())
+                            },
+                        )
+                    },
+                )
+            },
+            primaryPane = { mode, padding ->
                 Column(
                     modifier =
                         Modifier
+                            .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .width(width)
-                            .padding(horizontal = 16.dp)
-                            .padding(it),
+                            .padding(padding)
+                            .padding(
+                                horizontal = 16.dp,
+                                vertical = if (mode is SplitPaneMode.VerticalSplit) 4.dp else 0.dp,
+                            ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     AdaptiveCard {
@@ -412,6 +649,10 @@ internal fun ProfileScreen(
                                 ProfileInsightAction(
                                     profileState = state.state,
                                     onClick = onProfileInsightClick,
+                                )
+                                ProfileShareAction(
+                                    profileState = state.state,
+                                    onClick = onProfileShareClick,
                                 )
                                 ProfileMenu(
                                     profileState = state.state,
@@ -434,221 +675,85 @@ internal fun ProfileScreen(
                             isBigScreen = true,
                             onFollowListClick = onFollowListClick,
                             onFansListClick = onFansListClick,
+                            onEditAccountClick = {
+                                state.state.myAccountKey.onSuccess(onEditAccountClick)
+                            },
                         )
                     }
                 }
-            }
-            RefreshContainer(
-                modifier = Modifier.fillMaxSize(),
-                onRefresh = {
-                    scope.launch {
-                        isRefreshing = true
-                        try {
-                            activeTabRefresh()
-                        } finally {
-                            isRefreshing = false
-                        }
-                    }
-                },
-                isRefreshing = isRefreshing,
-                indicatorPadding = it,
-                content = {
-                    val content = @Composable {
-                        if (isBlockedProfile && !showBlockedProfileContent) {
-                            BlockedProfileGate(
-                                onShow = {
-                                    showBlockedProfileContent = true
-                                },
-                            )
-                        } else {
-                            state.tabs.onLoading {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    ProfileTabsLoadingPlaceholder(
-                                        tabHeight = profileTabHeight,
-                                        verticalPadding = 0.dp,
-                                    )
-                                    LazyStatusVerticalStaggeredGrid(
-                                        contentPadding =
-                                            PaddingValues(
-                                                top = 8.dp,
-                                                bottom = 8.dp + it.calculateBottomPadding(),
-                                            ),
-                                        modifier = Modifier.fillMaxSize(),
-                                    ) {
-                                        statusLoadingPlaceholders()
-                                    }
-                                }
-                            }
-                            state.tabs.onError { error ->
-                                ErrorContent(
-                                    error = error,
-                                    onRetry = state.state::retryTabs,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            state.pagerState.onSuccess { pagerState ->
-                                state.tabs.onSuccess { tabs ->
-                                    Column(
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        if (tabs.size > 1) {
-                                            SecondaryScrollableTabRow(
-                                                containerColor = Color.Transparent,
-                                                selectedTabIndex = pagerState.currentPage,
-                                                modifier = Modifier.fillMaxWidth(),
-                                                edgePadding = screenHorizontalPadding,
-                                                divider = {},
-                                                indicator = {
-                                                    TabRowIndicator(
-                                                        selectedIndex =
-                                                            minOf(
-                                                                pagerState.currentPage,
-                                                                tabs.size - 1,
-                                                            ),
-                                                    )
-                                                },
-                                            ) {
-                                                tabs
-                                                    .toImmutableList()
-                                                    .forEachIndexed { index, profileTab ->
-                                                        Tab(
-                                                            modifier = Modifier.clip(CircleShape),
-                                                            selected = pagerState.currentPage == index,
-                                                            onClick = {
-                                                                scope.launch {
-                                                                    pagerState.animateScrollToPage(index)
-                                                                }
-                                                            },
-                                                        ) {
-                                                            dev.dimension.flare.ui.component.Text(
-                                                                text = profileTab.name,
-                                                                modifier =
-                                                                    Modifier
-                                                                        .padding(8.dp),
-                                                            )
-                                                        }
-                                                    }
-                                            }
-                                        }
-                                        HorizontalPager(
-                                            state = pagerState,
-                                            key = { index ->
-                                                tabs.getOrNull(index)?.id ?: "profile_tab_$index"
-                                            },
-                                        ) { index ->
-                                            val tab = tabs[index]
-                                            when (tab) {
-                                                is ProfileTabItem.Media -> {
-                                                    val tabState = rememberProfileMediaTabState(tab)
-                                                    val data = tabState.mediaState
-                                                    val latestData = rememberUpdatedState(data)
-                                                    if (index == pagerState.currentPage) {
-                                                        LaunchedEffect(tab.id, index) {
-                                                            activeTabRefresh = {
-                                                                latestData.value.refreshSuspend()
-                                                            }
-                                                        }
-                                                    }
-                                                    val gridState = rememberLazyStaggeredGridState()
-                                                    ProfileMediaTab(
-                                                        mediaState = data,
-                                                        state = gridState,
-                                                        onItemClicked = { statusKey, index, preview ->
-                                                            onMediaClick(statusKey, index, preview)
-                                                        },
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-
-                                                is ProfileTabItem.Timeline -> {
-                                                    val tabState = rememberProfileTimelineTabState(tab)
-                                                    val data = tabState.listState
-                                                    val latestData = rememberUpdatedState(data)
-                                                    if (index == pagerState.currentPage) {
-                                                        LaunchedEffect(tab.id, index) {
-                                                            activeTabRefresh = {
-                                                                latestData.value.refreshSuspend()
-                                                            }
-                                                        }
-                                                    }
-                                                    val listState = rememberLazyStaggeredGridState()
-                                                    if (index == pagerState.currentPage) {
-                                                        RegisterTabCallback(
-                                                            lazyListState = listState,
-                                                            onRefresh = {
-                                                                scope.launch {
-                                                                    activeTabRefresh()
-                                                                }
-                                                            },
-                                                        )
-                                                    }
-                                                    LazyStatusVerticalStaggeredGrid(
-                                                        state = listState,
-                                                        contentPadding =
-                                                            PaddingValues(
-                                                                top = 8.dp,
-                                                                bottom = 8.dp + it.calculateBottomPadding(),
-                                                            ),
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    ) {
-                                                        status(data)
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (bigScreen) {
+            },
+            secondaryPane = { _, padding ->
+                val layoutDirection = LocalLayoutDirection.current
+                RefreshContainer(
+                    modifier = Modifier.fillMaxSize(),
+                    onRefresh = onRefreshProfile,
+                    isRefreshing = isRefreshing,
+                    indicatorPadding = padding,
+                    content = {
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
                                     .padding(
-                                        top = it.calculateTopPadding(),
+                                        start = padding.calculateStartPadding(layoutDirection),
+                                        top = padding.calculateTopPadding(),
+                                        end = padding.calculateEndPadding(layoutDirection),
                                     ),
                         ) {
-                            content.invoke()
+                            tabAndPagerContent(padding.calculateBottomPadding())
                         }
-                    } else {
-                        VerticalNestedScrollView(
-                            state = nestedScrollState,
-                            contentTopPadding = it.calculateTopPadding(),
-                            header = {
-                                Column {
-                                    ProfileHeader(
-                                        state = state.state,
-                                        menu = {
-                                            Spacer(modifier = Modifier.width(screenHorizontalPadding))
-                                        },
-                                        onAvatarClick = {
-                                            state.state.userState.onSuccess {
-//                                                    onMediaClick(it.avatar)
-                                            }
-                                        },
-                                        onBannerClick = {
-                                            state.state.userState.onSuccess {
-//                                                    it.banner?.let { it1 -> onMediaClick(it1) }
-                                            }
-                                        },
-                                        isBigScreen = false,
-                                        onFollowListClick = onFollowListClick,
-                                        onFansListClick = onFansListClick,
-                                    )
-                                }
-                            },
-                            content = {
-                                content.invoke()
-                            },
-                        )
-                    }
-                },
-            )
+                    },
+                )
+            },
+        )
+    }
+}
+
+// Pill tabs sit 16dp above the first post (8dp row spacing + 8dp list top padding);
+// mirror that gap between the header card and the tabs.
+private val ProfileCardHeaderBottomSpacing = 16.dp
+
+@Composable
+internal fun ProfileTabRow(
+    titles: List<UiText>,
+    currentPage: Int,
+    plainProfile: Boolean,
+    tabHeight: Dp,
+    headerBackground: Color,
+    onTabSelected: (Int) -> Unit,
+) {
+    if (titles.size <= 1) return
+    val selectedIndex = minOf(currentPage, titles.lastIndex)
+    SecondaryScrollableTabRow(
+        selectedTabIndex = selectedIndex,
+        containerColor = headerBackground,
+        modifier = Modifier.fillMaxWidth(),
+        edgePadding = if (plainProfile) 0.dp else screenHorizontalPadding,
+        divider = { if (plainProfile) HorizontalDivider() },
+        indicator = {
+            if (plainProfile) {
+                TabRowDefaults.SecondaryIndicator(Modifier.tabIndicatorOffset(selectedIndex, matchContentSize = false))
+            } else {
+                TabRowIndicator(selectedIndex)
+            }
+        },
+    ) {
+        val tabColors = MaterialTheme.colorScheme
+        titles.forEachIndexed { index, title ->
+            if (plainProfile) {
+                Tab(
+                    modifier = Modifier.heightIn(min = tabHeight),
+                    selected = selectedIndex == index,
+                    selectedContentColor = tabColors.primary,
+                    unselectedContentColor = tabColors.onSurfaceVariant,
+                    onClick = { onTabSelected(index) },
+                ) {
+                    dev.dimension.flare.ui.component
+                        .Text(text = title, modifier = Modifier.padding(8.dp))
+                }
+            } else {
+                PillTab(title = title, selected = selectedIndex == index, onClick = { onTabSelected(index) })
+            }
         }
     }
 }
@@ -706,13 +811,33 @@ private fun ProfileInsightAction(
 }
 
 @Composable
+private fun ProfileShareAction(
+    profileState: ProfileState,
+    onClick: (MicroBlogKey) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    profileState.userState.onSuccess { profile ->
+        IconButton(
+            onClick = {
+                onClick(profile.key)
+            },
+            modifier = modifier,
+        ) {
+            FAIcon(
+                imageVector = FontAwesomeIcons.Solid.ShareNodes,
+                contentDescription = stringResource(id = R.string.settings_post_action_family_share),
+            )
+        }
+    }
+}
+
+@Composable
 private fun ProfileMediaTab(
     mediaState: PagingState<ProfileMedia>,
     state: LazyStaggeredGridState,
     onItemClicked: (statusKey: MicroBlogKey, index: Int, preview: String?) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isBigScreen = isBigScreen()
     val uriHandler = LocalUriHandler.current
     CompositionLocalProvider(
         LocalTimelineAppearance provides
@@ -720,16 +845,10 @@ private fun ProfileMediaTab(
                 videoAutoplay = VideoAutoplay.NEVER,
             ),
     ) {
-        val size =
-            if (isBigScreen) {
-                240.dp
-            } else {
-                120.dp
-            }
         LazyVerticalStaggeredGrid(
             modifier = modifier,
             state = state,
-            columns = StaggeredGridCells.Adaptive(size),
+            columns = ProfileGalleryGridCells,
             verticalItemSpacing = 8.dp,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 8.dp, horizontal = screenHorizontalPadding),

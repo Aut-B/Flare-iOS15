@@ -8,3 +8,14 @@
 html {
     scrollbar-gutter: stable;
 }
+
+.post-quote-frame {
+    --post-quote-padding: 0.5rem;
+    --quote-border-width: 1px;
+    --quote-inset: calc(var(--post-quote-padding) + var(--quote-border-width));
+    --quote-corner-radius: max(var(--radius-box), calc(var(--quote-inset) + 0.5rem));
+    --post-embedded-radius: calc(var(--quote-corner-radius) - var(--quote-inset));
+    border: var(--quote-border-width) solid var(--color-base-300);
+    border-radius: var(--quote-corner-radius);
+    overflow: hidden;
+}

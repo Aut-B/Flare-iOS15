@@ -1,14 +1,18 @@
 package dev.dimension.flare.data.datasource.pixiv
 
 import dev.dimension.flare.common.Cacheable
-import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchSuggestions
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilter
+import dev.dimension.flare.data.datasource.microblog.SearchTabFilterOption
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.GalleryDetail
-import dev.dimension.flare.data.datasource.microblog.datasource.GalleryOrientation
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
@@ -32,6 +36,7 @@ import dev.dimension.flare.data.network.pixiv.PixivRankingMode
 import dev.dimension.flare.data.network.pixiv.PixivRestrict
 import dev.dimension.flare.data.network.pixiv.PixivService
 import dev.dimension.flare.data.network.pixiv.PixivWorkType
+import dev.dimension.flare.data.network.pixiv.model.PixivUserDetailResponse
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.PixivCredential
 import dev.dimension.flare.data.platform.PixivPlatformSpec
@@ -39,33 +44,51 @@ import dev.dimension.flare.media.UgoiraFrame
 import dev.dimension.flare.media.UgoiraMetadata
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
-import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiHashtag
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.contentPostOrNull
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+
+private const val MAX_SEARCH_SUGGESTIONS = 5
 
 internal class PixivDataSource(
     override val accountKey: MicroBlogKey,
     private val credentialFlow: Flow<PixivCredential>,
     private val updateCredential: suspend (PixivCredential) -> Unit,
+    service: PixivService?,
+    private val userDetailProvider: (suspend (Long) -> PixivUserDetailResponse)? = null,
 ) : AuthenticatedMicroblogDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     UserDataSource,
+    DynamicProfileTabsDataSource,
     GalleryDataSource,
     PostDataSource,
     RelationDataSource,
     PostEventHandler.Handler {
+    constructor(
+        accountKey: MicroBlogKey,
+        credentialFlow: Flow<PixivCredential>,
+        updateCredential: suspend (PixivCredential) -> Unit,
+    ) : this(
+        accountKey = accountKey,
+        credentialFlow = credentialFlow,
+        updateCredential = updateCredential,
+        service = null,
+    )
     private val service =
-        PixivService(
+        service ?: PixivService(
             accountKey = accountKey,
             credentialFlow = credentialFlow,
             onCredentialRefreshed = updateCredential,
@@ -73,7 +96,7 @@ internal class PixivDataSource(
     private val loader by lazy {
         PixivLoader(
             accountKey = accountKey,
-            service = service,
+            service = this.service,
             credentialFlow = credentialFlow,
         )
     }
@@ -165,6 +188,17 @@ internal class PixivDataSource(
                 data = TimelineSpec.AccountBasedData(accountKey),
             ),
         )
+    }
+
+    override val addableTimelineTabs: ImmutableList<TimelineCandidate<*>> by lazy {
+        val data = TimelineSpec.AccountBasedData(accountKey)
+        buildList {
+            addAll(builtInTimelineTabs)
+            add(PixivPlatformSpec.rankingDayAiTimelineSpec.galleryCandidate(data))
+            add(PixivPlatformSpec.rankingDayR18TimelineSpec.galleryCandidate(data))
+            add(PixivPlatformSpec.rankingWeekR18TimelineSpec.galleryCandidate(data))
+            add(PixivPlatformSpec.rankingDayR18AiTimelineSpec.galleryCandidate(data))
+        }.toImmutableList()
     }
 
     override val shortcuts: ImmutableList<ShortcutSpec> by lazy {
@@ -343,51 +377,7 @@ internal class PixivDataSource(
     override fun galleryDetail(statusKey: MicroBlogKey): Cacheable<GalleryDetail> =
         postHandler.post(statusKey).map {
             val post = it.contentPostOrNull() ?: error("Gallery detail should be a post")
-            val actionItems = post.actions.filterIsInstance<ActionMenu.Item>()
-            val favouriteAction =
-                actionItems.firstOrNull { action ->
-                    val text = action.text as? ActionMenu.Item.Text.Localized
-                    text?.type == ActionMenu.Item.Text.Localized.Type.Favorite ||
-                        text?.type == ActionMenu.Item.Text.Localized.Type.UnFavorite
-                }
-            val favouriteText = favouriteAction?.text as? ActionMenu.Item.Text.Localized
-            val favourited = favouriteText?.type == ActionMenu.Item.Text.Localized.Type.UnFavorite
-            val favouriteCount = favouriteAction?.count?.value ?: 0L
-            GalleryDetail(
-                orientation = GalleryOrientation.Vertical,
-                statusKey = post.statusKey,
-                accountType = post.accountType,
-                url = "https://www.pixiv.net/artworks/${post.statusKey.id}",
-                images = post.images,
-                title =
-                    post.contentWarning
-                        ?.original
-                        ?.raw
-                        .orEmpty(),
-                author = post.user,
-                createdAt = post.createdAt,
-                content = post.content.original.takeUnless { content -> content.isEmpty },
-                isBookmarked = favourited,
-                bookmarkAction =
-                    ClickEvent.event(
-                        accountKey = accountKey,
-                        postEvent =
-                            PostEvent.Pixiv.Bookmark(
-                                postKey = post.statusKey,
-                                bookmarked = favourited,
-                                count = favouriteCount,
-                                accountKey = accountKey,
-                            ),
-                    ),
-                matrix =
-                    actionItems
-                        .mapNotNull { action ->
-                            GalleryDetail.Matrix(
-                                icon = action.icon ?: return@mapNotNull null,
-                                count = action.count?.value ?: return@mapNotNull null,
-                            )
-                        }.toImmutableList(),
-            )
+            post.toGalleryDetail(accountKey)
         } as Cacheable<GalleryDetail>
 
     override fun galleryComments(statusKey: MicroBlogKey): RemoteLoader<UiTimelineV2> =
@@ -404,11 +394,92 @@ internal class PixivDataSource(
             statusKey = statusKey,
         )
 
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.gallery(
+                id = "illusts",
+                title = UiStrings.Illustrations.asText(),
+                filter =
+                    SearchTabFilter(
+                        options =
+                            persistentListOf(
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_DATE_DESC, title = UiStrings.Latest.asText()),
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_POPULAR, title = UiStrings.Popular.asText()),
+                                SearchTabFilterOption(id = PIXIV_SEARCH_SORT_DATE_ASC, title = UiStrings.Oldest.asText()),
+                            ),
+                        defaultOptionId = PIXIV_SEARCH_SORT_DATE_DESC,
+                    ),
+            ) { optionId ->
+                val sortOptionId =
+                    when (optionId) {
+                        PIXIV_SEARCH_SORT_POPULAR -> PIXIV_SEARCH_SORT_POPULAR
+                        PIXIV_SEARCH_SORT_DATE_ASC -> PIXIV_SEARCH_SORT_DATE_ASC
+                        else -> PIXIV_SEARCH_SORT_DATE_DESC
+                    }
+                PixivSearchTimelineLoader(
+                    service = service,
+                    accountKey = accountKey,
+                    query = query,
+                    sortOptionId = sortOptionId,
+                    credentialFlow = credentialFlow,
+                )
+            },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
+
+    override suspend fun searchSuggestions(query: String): SearchSuggestions {
+        if (query.isBlank()) return SearchSuggestions()
+        return coroutineScope {
+            val tagsDeferred =
+                async {
+                    try {
+                        service
+                            .searchAutoComplete(query)
+                            .tags
+                            .asSequence()
+                            .filter { it.name.isNotBlank() }
+                            .take(MAX_SEARCH_SUGGESTIONS)
+                            .map { it.toUiHashtag() }
+                            .toImmutableList()
+                    } catch (cause: CancellationException) {
+                        throw cause
+                    } catch (_: Exception) {
+                        persistentListOf()
+                    }
+                }
+            val usersDeferred =
+                async {
+                    try {
+                        service
+                            .searchUsers(query)
+                            .userPreviews
+                            .asSequence()
+                            .take(MAX_SEARCH_SUGGESTIONS)
+                            .map { it.user.toUiProfile(accountKey) }
+                            .toImmutableList()
+                    } catch (cause: CancellationException) {
+                        throw cause
+                    } catch (_: Exception) {
+                        persistentListOf()
+                    }
+                }
+            SearchSuggestions(
+                users = usersDeferred.await(),
+                hashtags = tagsDeferred.await(),
+            )
+        }
+    }
+
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
         PixivSearchTimelineLoader(
             service = service,
             accountKey = accountKey,
             query = query,
+            sortOptionId = PIXIV_SEARCH_SORT_DATE_DESC,
+            credentialFlow = credentialFlow,
         )
 
     override fun searchUser(query: String): RemoteLoader<UiProfile> =
@@ -461,33 +532,152 @@ internal class PixivDataSource(
 
     override fun fans(userKey: MicroBlogKey): RemoteLoader<UiProfile> = notSupported()
 
-    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
-        persistentListOf(
-            ProfileTab(
-                name = UiStrings.Illustrations,
-                displayType = ProfileTab.DisplayType.Gallery,
-                showAllImagesInGallery = false,
-                loader =
-                    PixivUserTimelineLoader(
-                        service = service,
-                        accountKey = accountKey,
-                        userKey = userKey,
-                        type = PixivWorkType.Illust,
-                    ),
-            ),
-            ProfileTab(
-                name = UiStrings.Manga,
-                displayType = ProfileTab.DisplayType.Gallery,
-                showAllImagesInGallery = false,
-                loader =
-                    PixivUserTimelineLoader(
-                        service = service,
-                        accountKey = accountKey,
-                        userKey = userKey,
-                        type = PixivWorkType.Manga,
-                    ),
-            ),
+    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
+        val userId = userKey.id.toLongOrNull()
+        if (userId == null) {
+            return buildProfileTabs(
+                userKey = userKey,
+                includeIllusts = true,
+                includeManga = true,
+                includeNovels = false,
+                includePublicFavourites = true,
+            )
+        }
+        val detail = userDetailProvider?.invoke(userId) ?: service.userDetail(userId)
+        val profile = detail.profile
+        if (profile == null) {
+            return buildProfileTabs(
+                userKey = userKey,
+                includeIllusts = true,
+                includeManga = true,
+                includeNovels = false,
+                includePublicFavourites = true,
+            )
+        }
+        val hasIllusts = profile.totalIllusts > 0L
+        val hasManga = profile.totalManga > 0L
+        val hasNovels = profile.totalNovels > 0L
+        val hasPublicFavourites = profile.totalIllustBookmarksPublic > 0L
+        val needsFallback =
+            !hasIllusts && !hasManga && !hasNovels && !hasPublicFavourites && userKey != accountKey
+        return buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = hasIllusts || needsFallback,
+            includeManga = hasManga,
+            includeNovels = hasNovels,
+            includePublicFavourites = hasPublicFavourites,
         )
+    }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = true,
+            includeManga = true,
+            includeNovels = true,
+            includePublicFavourites = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        if (cached.isEmpty()) {
+            return false
+        }
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includeIllusts = false,
+            includeManga = false,
+            includeNovels = false,
+            includePublicFavourites = false,
+        ).all { it.id in cachedIds }
+    }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includeIllusts: Boolean,
+        includeManga: Boolean,
+        includeNovels: Boolean,
+        includePublicFavourites: Boolean,
+    ): ImmutableList<ProfileTab> =
+        listOfNotNull(
+            if (includeIllusts) {
+                ProfileTab(
+                    name = UiStrings.Illustrations,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                            type = PixivWorkType.Illust,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeManga) {
+                ProfileTab(
+                    name = UiStrings.Manga,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                            type = PixivWorkType.Manga,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeNovels) {
+                ProfileTab(
+                    name = UiStrings.Novels,
+                    displayType = ProfileTab.DisplayType.Timeline,
+                    loader =
+                        PixivUserNovelTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includePublicFavourites) {
+                ProfileTab(
+                    name = UiStrings.Favourite,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader =
+                        PixivUserBookmarkTimelineLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.PixivPrivateFavourites,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    showAllImagesInGallery = false,
+                    loader = bookmarkTimelineLoader(PixivRestrict.Private),
+                )
+            } else {
+                null
+            },
+        ).toImmutableList()
 
     override suspend fun handle(
         event: PostEvent,

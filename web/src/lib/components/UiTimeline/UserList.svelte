@@ -35,7 +35,7 @@
 	{/if}
 
 	{#if userList.post}
-		<section class="user-list-post rounded-box border border-base-300" aria-label={m.relatedPostAriaLabel()}>
+		<section class="post-quote-frame user-list-post" aria-label={m.relatedPostAriaLabel()}>
 			<UiTimelinePost post={userList.post} isQuote forceHideActions />
 		</section>
 	{/if}
@@ -46,7 +46,6 @@
 		--user-list-padding-x: 1rem;
 		--user-list-padding-y: 0.5rem;
 		--user-list-gap: 0.5rem;
-		--user-list-post-padding: 0.5rem;
 		--user-list-bg: var(--color-base-100);
 		--user-list-text: var(--color-base-content);
 		display: grid;
@@ -79,9 +78,8 @@
 	}
 
 	.user-list-post {
-		overflow: hidden;
 		background: var(--user-list-bg);
-		padding: var(--user-list-post-padding);
+		padding: var(--post-quote-padding);
 	}
 
 	@media (max-width: 520px) {

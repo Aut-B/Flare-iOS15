@@ -6,6 +6,7 @@ import dev.dimension.flare.data.datasource.microblog.paging.RemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.ShareRepliesLoader
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.model.ReferenceType
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -64,23 +65,32 @@ class StatusShareTest {
         }
 
     @Test
-    fun commentChildrenAreIndividuallySelectableInsteadOfImplicitlyQuoted() =
+    fun commentChildrenAreIndividuallySelectableAndQuotesStayAttached() =
         runTest {
             val parent = post("comment")
-            val child = post("child")
-            val item = UiTimelineV2.TimelinePostItem(parent, UiTimelineV2.PostPresentation(quotes = persistentListOf(child)))
+            val replyReference = UiTimelineV2.Post.Reference(parent.statusKey, ReferenceType.Reply)
+            val child = post("child").copy(references = persistentListOf(replyReference))
+            val quote = post("quote")
+            val item =
+                UiTimelineV2.TimelinePostItem(
+                    parent,
+                    UiTimelineV2.PostPresentation(
+                        quotes = persistentListOf(quote),
+                        replyPreview = UiTimelineV2.ReplyPreview(persistentListOf(child)),
+                    ),
+                )
             val loader = ShareRepliesLoader(loader { PagingResult(data = listOf(item)) }, post("root").statusKey, comments = true)
             val result = loader.load(20, PagingRequest.Refresh)
             assertEquals(listOf(parent.statusKey, child.statusKey), result.data.map { it.statusKey })
-            assertTrue((result.data.first() as UiTimelineV2.TimelinePostItem).presentation.quotes.isEmpty())
+            val presentation = (result.data.first() as UiTimelineV2.TimelinePostItem).presentation
+            assertEquals(listOf(quote), presentation.quotes)
+            assertNull(presentation.replyPreview)
             assertEquals(
-                parent.statusKey,
+                listOf(replyReference),
                 result.data
                     .last()
                     .contentPostOrNull()!!
-                    .references
-                    .single()
-                    .statusKey,
+                    .references,
             )
         }
 

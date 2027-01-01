@@ -50,9 +50,66 @@ public struct AppearanceThemeSettingsSection: View {
                 Image(systemName: "textformat.size.larger")
             }
         }
+        PostLineSpacingSetting(spacing: globalAppearance.postLineSpacing) { newValue in
+            presenter.state.updatePostLineSpacing(value: newValue)
+        }
         #endif
     }
 }
+
+#if os(iOS)
+private struct PostLineSpacingSetting: View {
+    let spacing: PostLineSpacing
+    let onChange: (PostLineSpacing) -> Void
+    @State private var selection: PostLineSpacing?
+
+    private var selectedSpacing: PostLineSpacing {
+        selection ?? spacing
+    }
+
+    private var label: Text {
+        switch selectedSpacing {
+        case .compact:
+            Text("appearance_post_line_spacing_compact", bundle: FlareAppleUILocalization.bundle)
+        case .standard:
+            Text("appearance_post_line_spacing_default", bundle: FlareAppleUILocalization.bundle)
+        case .slightlyWide:
+            Text("appearance_post_line_spacing_slightly_wide", bundle: FlareAppleUILocalization.bundle)
+        case .wide:
+            Text("appearance_post_line_spacing_wide", bundle: FlareAppleUILocalization.bundle)
+        case .extraWide:
+            Text("appearance_post_line_spacing_extra_wide", bundle: FlareAppleUILocalization.bundle)
+        }
+    }
+
+    var body: some View {
+        let levels = PostLineSpacing.allCases
+        let title = Text("appearance_post_line_spacing", bundle: FlareAppleUILocalization.bundle)
+        VStack(alignment: .leading) {
+            HStack {
+                title
+                Spacer(minLength: 8)
+                label.foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(get: {
+                Double(selectedSpacing.ordinal)
+            }, set: { value in
+                let next = levels[Int(value.rounded())]
+                guard next != selectedSpacing else { return }
+                selection = next
+                onChange(next)
+            }), in: 0...Double(levels.count - 1), step: 1) {
+                title
+            } minimumValueLabel: {
+                Image(systemName: "minus")
+            } maximumValueLabel: {
+                Image(systemName: "plus")
+            }
+            .accessibilityValue(label)
+        }
+    }
+}
+#endif
 
 public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View {
     @StateObject private var presenter = KotlinPresenter(presenter: SettingsPresenter())
@@ -81,6 +138,18 @@ public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View 
                 Text("appearance_timeline_display_mode", bundle: FlareAppleUILocalization.bundle)
                 Text("appearance_timeline_display_mode_description", bundle: FlareAppleUILocalization.bundle)
             }
+            Picker(selection: Binding(get: {
+                appearance.galleryContentDisplay
+            }, set: { newValue in
+                presenter.state.updateGalleryContentDisplay(value: newValue)
+            })) {
+                Text("appearance_gallery_content_display_auto", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.auto)
+                Text("appearance_gallery_content_display_show", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.show)
+                Text("appearance_gallery_content_display_hide", bundle: FlareAppleUILocalization.bundle).tag(GalleryContentDisplay.hide)
+            } label: {
+                Text("appearance_gallery_content_display", bundle: FlareAppleUILocalization.bundle)
+                Text("appearance_gallery_content_display_description", bundle: FlareAppleUILocalization.bundle)
+            }
             #if os(iOS)
             Toggle(isOn: Binding(get: {
                 globalAppearance.showBottomBarLabels
@@ -89,6 +158,32 @@ public struct AppearanceLayoutSettingsSection<PostActionLayoutLink: View>: View 
             })) {
                 Text("appearance_show_bottom_bar_labels", bundle: FlareAppleUILocalization.bundle)
                 Text("appearance_show_bottom_bar_labels_description", bundle: FlareAppleUILocalization.bundle)
+            }
+            if #available(iOS 26.0, *) {
+                Toggle(isOn: Binding(get: {
+                    globalAppearance.bottomBarBehavior.minimizesBarsOnScroll
+                }, set: { newValue in
+                    presenter.state.updateBottomBarBehavior(
+                        value: BottomBarBehavior.forMinimizeOnScroll(newValue)
+                    )
+                })) {
+                    Text("appearance_minimize_tab_bar_on_scroll", bundle: FlareAppleUILocalization.bundle)
+                    if #available(iOS 27.0, *) {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: true)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    } else {
+                        Text(
+                            LocalizedStringKey(
+                                BottomBarMinimizationCopy.descriptionKey(supportsNavigationBarMinimization: false)
+                            ),
+                            bundle: FlareAppleUILocalization.bundle
+                        )
+                    }
+                }
             }
             Toggle(isOn: Binding(get: {
                 globalAppearance.deckMode
@@ -472,6 +567,8 @@ public struct AppearanceMediaSettingsSection: View {
                 }, set: { newValue in
                     presenter.state.updateMediaLayout(value: newValue)
                 })) {
+                    Text("appearance_media_layout_auto", bundle: FlareAppleUILocalization.bundle)
+                        .tag(TimelineMediaLayout.auto)
                     Text("appearance_media_layout_grid", bundle: FlareAppleUILocalization.bundle)
                         .tag(TimelineMediaLayout.grid)
                     Text("appearance_media_layout_carousel", bundle: FlareAppleUILocalization.bundle)
@@ -480,7 +577,7 @@ public struct AppearanceMediaSettingsSection: View {
                     Text("appearance_media_layout", bundle: FlareAppleUILocalization.bundle)
                     Text("appearance_media_layout_description", bundle: FlareAppleUILocalization.bundle)
                 }
-                if appearance.mediaLayout == .grid {
+                if appearance.mediaLayout.allowsGrid {
                     Toggle(isOn: Binding(get: {
                         appearance.limitMediaGridToNine
                     }, set: { newValue in

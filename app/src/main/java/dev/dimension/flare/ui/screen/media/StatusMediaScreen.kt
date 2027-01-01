@@ -4,20 +4,27 @@ import android.Manifest
 import android.content.ClipData
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +34,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,27 +52,36 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularWavyProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -83,19 +100,34 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
@@ -111,13 +143,13 @@ import com.google.accompanist.permissions.rememberPermissionState
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Backward
+import compose.icons.fontawesomeicons.solid.Check
 import compose.icons.fontawesomeicons.solid.CircleInfo
 import compose.icons.fontawesomeicons.solid.Compress
 import compose.icons.fontawesomeicons.solid.Copy
 import compose.icons.fontawesomeicons.solid.Download
 import compose.icons.fontawesomeicons.solid.Expand
 import compose.icons.fontawesomeicons.solid.Forward
-import compose.icons.fontawesomeicons.solid.GaugeHigh
 import compose.icons.fontawesomeicons.solid.Images
 import compose.icons.fontawesomeicons.solid.Language
 import compose.icons.fontawesomeicons.solid.Pause
@@ -128,11 +160,13 @@ import dev.dimension.flare.R
 import dev.dimension.flare.common.AndroidDownloadManager
 import dev.dimension.flare.common.MediaFileNamePolicy
 import dev.dimension.flare.common.shareImageMedia
+import dev.dimension.flare.data.datastore.model.VideoPlaybackSpeed
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.FAIcon
+import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.MediaViewerPlayback
@@ -141,27 +175,30 @@ import dev.dimension.flare.ui.component.SurfaceBindingManager
 import dev.dimension.flare.ui.component.UgoiraPlayer
 import dev.dimension.flare.ui.component.VideoPlayer
 import dev.dimension.flare.ui.component.accessibleDescription
+import dev.dimension.flare.ui.component.onMediaDownloadProgress
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.rememberMediaImageRequest
 import dev.dimension.flare.ui.component.status.CommonStatusComponent
 import dev.dimension.flare.ui.component.status.ListEmptyView
+import dev.dimension.flare.ui.component.status.LocalStatusBackgroundColor
+import dev.dimension.flare.ui.component.status.StatusComponentDefaults
+import dev.dimension.flare.ui.component.status.hasVisiblePostActions
 import dev.dimension.flare.ui.humanizer.humanize
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.contentPostOrNull
-import dev.dimension.flare.ui.model.isSuccess
-import dev.dimension.flare.ui.model.onLoading
+import dev.dimension.flare.ui.model.map
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.invoke
 import dev.dimension.flare.ui.presenter.media.ImageTranslationPresenter
+import dev.dimension.flare.ui.presenter.media.VideoPlaybackSettingsPresenter
 import dev.dimension.flare.ui.presenter.status.StatusPresenter
 import dev.dimension.flare.ui.screen.settings.imageTranslationText
 import dev.dimension.flare.ui.theme.FlareTheme
-import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
@@ -185,6 +222,7 @@ import moe.tlaster.precompose.molecule.producePresenter
 import moe.tlaster.swiper.Swiper
 import moe.tlaster.swiper.rememberSwiperState
 import org.koin.compose.koinInject
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -344,7 +382,14 @@ internal fun MediaViewerScreen(
                 }
             },
         )
-    var playbackSpeed by remember { mutableFloatStateOf(NORMAL_PLAYBACK_SPEED) }
+    val playbackSettings = remember { VideoPlaybackSettingsPresenter() }.invoke()
+    var isFastPlayback by remember { mutableStateOf(false) }
+    LaunchedEffect(playbackSettings.saveFailed) {
+        if (playbackSettings.saveFailed) {
+            Toast.makeText(context, R.string.media_playback_speed_save_error, Toast.LENGTH_SHORT).show()
+            playbackSettings.clearError()
+        }
+    }
     MediaLandscapeEffect(
         enabled = state.isLandscapeViewing,
         originalOrientation = state.originalOrientation,
@@ -352,7 +397,7 @@ internal fun MediaViewerScreen(
     )
     LaunchedEffect(pagerState.currentPage) {
         state.setCurrentPage(pagerState.currentPage)
-        playbackSpeed = NORMAL_PLAYBACK_SPEED
+        isFastPlayback = false
     }
     MediaViewerPlaybackTheme {
         val motionScheme = MaterialTheme.motionScheme
@@ -388,14 +433,17 @@ internal fun MediaViewerScreen(
                                 // Keep the loading placeholder attached to the image originally tapped.
                                 key = { index -> if (medias is UiState.Success) index else initialIndex },
                             ) { index ->
-                                AnimatedContent(
-                                    medias,
-                                    transitionSpec = {
-                                        fadeIn() togetherWith fadeOut()
-                                    },
-                                ) {
-                                    it
-                                        .onSuccess { medias ->
+                                val pageImage = mediaItems.getOrNull(index)?.takeIf { it is UiMedia.Image || it is UiMedia.Gif }
+                                val displayedImage = pageImage?.let(translation::displayed)
+                                var pageLoad by remember(displayedImage) { mutableStateOf<ViewerImageLoad?>(null) }
+                                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                    AnimatedContent(
+                                        medias,
+                                        transitionSpec = {
+                                            fadeIn() togetherWith fadeOut()
+                                        },
+                                    ) { pageState ->
+                                        pageState.onSuccess { medias ->
                                             val media = medias.getOrNull(index)
                                             if (media == null) {
                                                 CompositionLocalProvider(
@@ -411,6 +459,7 @@ internal fun MediaViewerScreen(
                                             }
                                             if (pagerState.currentPage != index || media is UiMedia.Image || media is UiMedia.Gif) {
                                                 ImageItem(
+                                                    onOriginalLoad = if (media == pageImage) { load -> pageLoad = load } else null,
                                                     translating = translation.item(media).loading,
                                                     modifier =
                                                         Modifier
@@ -448,9 +497,12 @@ internal fun MediaViewerScreen(
                                                 )
                                             } else if (media is UiMedia.Ugoira) {
                                                 val zoom = rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f))
-                                                LaunchedEffect(zoom.zoomFraction) { state.setLockPager((zoom.zoomFraction ?: 0f) > .01f) }
+                                                LaunchedEffect(zoom.zoomFraction) {
+                                                    state.setLockPager((zoom.zoomFraction ?: 0f) > .01f)
+                                                }
                                                 UgoiraPlayer(media, Modifier.fillMaxSize().zoomable(zoom))
                                             } else if (media is UiMedia.Video) {
+                                                val selectedSpeed = playbackSettings.speedFor(media)
                                                 Box(
                                                     modifier = Modifier.fillMaxSize(),
                                                 ) {
@@ -459,7 +511,14 @@ internal fun MediaViewerScreen(
                                                         contentDescription = media.accessibleDescription(),
                                                         modifier = Modifier.fillMaxSize(),
                                                         aspectRatio = media.aspectRatio,
-                                                        autoPlay = true,
+                                                        autoPlay = selectedSpeed != null,
+                                                        playbackSpeed =
+                                                            if (isFastPlayback) {
+                                                                FAST_PLAYBACK_SPEED
+                                                            } else {
+                                                                selectedSpeed?.rate
+                                                                    ?: NORMAL_PLAYBACK_SPEED
+                                                            },
                                                         onClick = null,
                                                         showControls = true,
                                                         keepScreenOn = true,
@@ -473,8 +532,8 @@ internal fun MediaViewerScreen(
                                                                 onClick = {
                                                                     state.setShowUi(!state.showUi)
                                                                 },
-                                                                onPlaybackSpeedChanged = {
-                                                                    playbackSpeed = it
+                                                                onFastPlaybackChanged = {
+                                                                    isFastPlayback = it
                                                                 },
                                                                 modifier = Modifier.fillMaxSize(),
                                                             )
@@ -497,7 +556,8 @@ internal fun MediaViewerScreen(
                                                     },
                                                 )
                                             }
-                                        }.onLoading {
+                                        }
+                                        if (pageState !is UiState.Success) {
                                             if (preview != null) {
                                                 ImageItem(
                                                     media = preview.toUiImage(proxy = previewProxy),
@@ -520,10 +580,17 @@ internal fun MediaViewerScreen(
                                                         Modifier
                                                             .aspectRatio(1f)
                                                             .fillMaxSize()
-                                                            .placeholder(true),
+                                                            .placeholder(pageState is UiState.Loading),
                                                 )
                                             }
                                         }
+                                    }
+                                    val loadingOriginal =
+                                        pageImage != null && displayedImage?.isRemote == true && !translation.item(pageImage).loading
+                                    ImageLoadingIndicator(
+                                        pending = medias is UiState.Loading || (loadingOriginal && pageLoad?.finished != true),
+                                        progress = { pageLoad?.fraction },
+                                    )
                                 }
                             }
                         }
@@ -650,11 +717,11 @@ internal fun MediaViewerScreen(
                             when {
                                 state.isLandscapeViewing -> {
                                     isCurrentVideo &&
-                                        (state.showUi || playbackSpeed > NORMAL_PLAYBACK_SPEED)
+                                        (state.showUi || isFastPlayback)
                                 }
 
                                 isCurrentVideo -> {
-                                    state.showUi || playbackSpeed > NORMAL_PLAYBACK_SPEED
+                                    state.showUi || isFastPlayback
                                 }
 
                                 else -> {
@@ -687,11 +754,16 @@ internal fun MediaViewerScreen(
                                 shape = MaterialTheme.shapes.extraLarge,
                                 color = BottomSheetDefaults.ContainerColor,
                             ) {
+                                val hasPagerControls = state.showUi && !state.isLandscapeViewing && pagerState.pageCount > 1
                                 Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    modifier =
+                                        Modifier.padding(
+                                            horizontal = 12.dp,
+                                            vertical = if (isCurrentVideo && !hasPagerControls) 6.dp else 8.dp,
+                                        ),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                 ) {
-                                    if (!state.isLandscapeViewing && pagerState.pageCount > 1) {
+                                    if (hasPagerControls) {
                                         if (status == null && pagerState.pageCount > 10) {
                                             MediaPageSlider(
                                                 pageCount = pagerState.pageCount,
@@ -738,15 +810,23 @@ internal fun MediaViewerScreen(
                                             ) {
                                                 medias.getOrNull(state.currentPage)
                                             }
-                                        if (current is UiMedia.Video) {
+                                        val selectedSpeed = (current as? UiMedia.Video)?.let(playbackSettings::speedFor)
+                                        if (current is UiMedia.Video && selectedSpeed != null) {
                                             surfaceBindingManager.playerFor(current)?.let { player ->
                                                 key(current.url) {
                                                     PlayerControl(
                                                         player,
-                                                        playbackSpeed = playbackSpeed,
-                                                        modifier =
-                                                            Modifier
-                                                                .widthIn(max = 480.dp),
+                                                        selectedSpeed = selectedSpeed,
+                                                        onSpeedSelected =
+                                                            if (current.kind ==
+                                                                UiMedia.Video.Kind.Video
+                                                            ) {
+                                                                playbackSettings::selectSpeed
+                                                            } else {
+                                                                null
+                                                            },
+                                                        isFastPlayback = isFastPlayback,
+                                                        modifier = Modifier.fillMaxWidth(),
                                                     )
                                                 }
                                             }
@@ -769,7 +849,15 @@ internal fun MediaViewerScreen(
                             ) {
                                 CompositionLocalProvider(
                                     LocalUriHandler provides uriHandler,
+                                    LocalStatusBackgroundColor provides MaterialTheme.colorScheme.surface,
                                 ) {
+                                    val appearance = LocalTimelineAppearance.current
+                                    val showsActions =
+                                        status.hasVisiblePostActions(
+                                            appearance = appearance,
+                                            isDetail = true,
+                                            forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
+                                        )
                                     CommonStatusComponent(
                                         item = status,
                                         quotes = quotes,
@@ -777,8 +865,10 @@ internal fun MediaViewerScreen(
                                         modifier =
                                             Modifier
                                                 .padding(
-                                                    horizontal = screenHorizontalPadding,
-                                                    vertical = 8.dp,
+                                                    start = StatusComponentDefaults.horizontalPadding,
+                                                    top = StatusComponentDefaults.topPadding,
+                                                    end = StatusComponentDefaults.horizontalPadding,
+                                                    bottom = StatusComponentDefaults.postBottomPadding(showsActions),
                                                 ).windowInsetsPadding(
                                                     WindowInsets.systemBars.only(
                                                         WindowInsetsSides.End + WindowInsetsSides.Vertical,
@@ -788,7 +878,7 @@ internal fun MediaViewerScreen(
                                         showExpandButton = false,
                                         isQuote = false,
                                         isDetail = true,
-                                        forceHideActions = LocalTimelineAppearance.current.postActionStyle == PostActionStyle.Hidden,
+                                        forceHideActions = appearance.postActionStyle == PostActionStyle.Hidden,
                                     )
                                 }
                             }
@@ -1031,86 +1121,178 @@ private fun MediaPageSlider(
     }
 }
 
+private const val SEEK_SETTLE_TOLERANCE_MS = 250L
+private const val SEEK_END_LOOP_POSITION_MS = 500L
+private const val SEEK_SETTLE_TIMEOUT_MS = 350L
+private val SPEED_SLOT_MIN_WIDTH = 64.dp
+private val PLAYER_CONTROL_MIN_HEIGHT = 48.dp
+internal const val PLAYER_CONTROL_TEST_TAG = "video-player-control"
+internal val PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH = 460.dp
+internal val PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH = 180.dp
+
+internal fun shouldUseSingleRowPlayerControl(
+    availableWidthDp: Float,
+    reservedNonSliderWidthDp: Float,
+): Boolean =
+    availableWidthDp >= PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH.value &&
+        availableWidthDp - reservedNonSliderWidthDp >= PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH.value
+
+internal data class PlayerControlLayoutMetrics(
+    val useSingleRow: Boolean,
+    val sliderWidthPx: Int,
+)
+
+internal fun resolvePlayerControlLayout(
+    maxWidthPx: Int,
+    playWidthPx: Int,
+    timeWidthPx: Int,
+    reservedSpeedWidthPx: Int,
+    singleRowSpacingPx: Int,
+    minSingleRowWidthPx: Int,
+    minSingleRowSliderWidthPx: Int,
+): PlayerControlLayoutMetrics {
+    val safeMaxWidthPx = maxWidthPx.coerceAtLeast(0)
+    val reservedNonSliderWidthPx = playWidthPx + timeWidthPx + reservedSpeedWidthPx + singleRowSpacingPx * 3
+    val useSingleRow =
+        safeMaxWidthPx >= minSingleRowWidthPx &&
+            safeMaxWidthPx - reservedNonSliderWidthPx >= minSingleRowSliderWidthPx
+    val sliderWidthPx =
+        if (useSingleRow) {
+            (safeMaxWidthPx - reservedNonSliderWidthPx).coerceAtLeast(0)
+        } else {
+            safeMaxWidthPx
+        }
+    return PlayerControlLayoutMetrics(
+        useSingleRow = useSingleRow,
+        sliderWidthPx = sliderWidthPx,
+    )
+}
+
+internal data class PendingVideoSeek(
+    val targetPositionMs: Long,
+    val previousPositionMs: Long,
+    val startedAtMs: Long,
+    val isPlaying: Boolean,
+)
+
+internal fun hasPendingVideoSeekSettled(
+    playerPositionMs: Long,
+    pendingSeek: PendingVideoSeek,
+    durationMs: Long,
+    nowMs: Long,
+): Boolean {
+    if (nowMs - pendingSeek.startedAtMs >= SEEK_SETTLE_TIMEOUT_MS) return true
+    if (abs(playerPositionMs - pendingSeek.targetPositionMs) <= SEEK_SETTLE_TOLERANCE_MS) return true
+    if (
+        pendingSeek.isPlaying &&
+        durationMs > SEEK_END_LOOP_POSITION_MS &&
+        pendingSeek.previousPositionMs > SEEK_END_LOOP_POSITION_MS &&
+        pendingSeek.targetPositionMs >= durationMs - SEEK_SETTLE_TOLERANCE_MS &&
+        playerPositionMs <= SEEK_END_LOOP_POSITION_MS
+    ) {
+        return true
+    }
+    return false
+}
+
+private fun formatPlayerTime(
+    positionMs: Long,
+    durationMs: Long,
+): Pair<String, String> {
+    val formattedDuration = durationMs.milliseconds.humanize()
+    val formattedTime =
+        buildString {
+            append(positionMs.milliseconds.humanize())
+            append(" / ")
+            append(formattedDuration)
+        }
+    return formattedTime to formattedDuration
+}
+
 @androidx.annotation.OptIn(UnstableApi::class)
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerControl(
+internal fun PlayerControl(
     player: ExoPlayer,
+    selectedSpeed: VideoPlaybackSpeed,
+    onSpeedSelected: ((VideoPlaybackSpeed) -> Unit)?,
     modifier: Modifier = Modifier,
-    playbackSpeed: Float = NORMAL_PLAYBACK_SPEED,
+    isFastPlayback: Boolean = false,
 ) {
     val playPauseButtonState = rememberPlayPauseButtonState(player)
     val playbackPositionLabel = stringResource(R.string.media_playback_position)
     var isLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(player) {
         while (!isLoaded) {
-            isLoaded = player.isPlaying
+            isLoaded = player.playbackState == androidx.media3.common.Player.STATE_READY
             awaitFrame()
         }
     }
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        AnimatedVisibility(
-            visible = playbackSpeed > NORMAL_PLAYBACK_SPEED,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .padding(top = 8.dp)
-                        .background(Color.Black.copy(alpha = 0.65f), CircleShape)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FAIcon(
-                    FontAwesomeIcons.Solid.GaugeHigh,
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = Color.White,
-                )
-                Text(
-                    "${playbackSpeed.formatSpeed()}x",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
+    if (!isLoaded) {
         Row(
+            modifier = modifier,
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (!isLoaded) {
-                LinearWavyProgressIndicator(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                )
-            } else {
-                var time by remember { mutableStateOf("") }
-                var isSliderChanging by remember {
-                    mutableStateOf(false)
+            LinearWavyProgressIndicator(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(16.dp),
+            )
+            AnimatedFastPlaybackBadge(visible = isFastPlayback) {
+                Box(
+                    modifier = Modifier.defaultMinSize(minHeight = PLAYER_CONTROL_MIN_HEIGHT),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FastPlaybackBadge(label = VideoPlaybackSpeed.DOUBLE.label)
                 }
-                val sliderState = rememberSliderState()
-                if (!playPauseButtonState.showPlay && !isSliderChanging) {
-                    LaunchedEffect(Unit) {
-                        while (true) {
-                            sliderState.value = player.currentPosition.toFloat() / player.duration.toFloat()
-                            time =
-                                buildString {
-                                    append(player.currentPosition.milliseconds.humanize())
-                                    append(" / ")
-                                    append(player.duration.milliseconds.humanize())
-                                }
-                            awaitFrame()
+            }
+        }
+    } else {
+        var time by remember { mutableStateOf("") }
+        var durationText by remember { mutableStateOf("") }
+        var isSliderChanging by remember { mutableStateOf(false) }
+        var pendingSeek by remember { mutableStateOf<PendingVideoSeek?>(null) }
+        val sliderState = rememberSliderState()
+        val sliderInteractionSource = remember { MutableInteractionSource() }
+        if (!isSliderChanging) {
+            LaunchedEffect(player, playPauseButtonState.showPlay, pendingSeek) {
+                while (true) {
+                    val duration = player.duration.coerceAtLeast(0)
+                    val playerPosition = player.currentPosition.coerceIn(0, duration)
+                    val activePending = pendingSeek
+                    val displayedPosition =
+                        if (activePending != null) {
+                            if (
+                                hasPendingVideoSeekSettled(
+                                    playerPositionMs = playerPosition,
+                                    pendingSeek = activePending,
+                                    durationMs = duration,
+                                    nowMs = SystemClock.elapsedRealtime(),
+                                )
+                            ) {
+                                pendingSeek = null
+                                playerPosition
+                            } else {
+                                activePending.targetPositionMs.coerceIn(0, duration)
+                            }
+                        } else {
+                            playerPosition
                         }
-                    }
+                    sliderState.value = if (duration > 0) displayedPosition.toFloat() / duration else 0f
+                    val (formattedTime, formattedDuration) = formatPlayerTime(displayedPosition, duration)
+                    durationText = formattedDuration
+                    time = formattedTime
+                    if (playPauseButtonState.showPlay && pendingSeek == null) break
+                    delay(50)
                 }
+            }
+        }
+        val timeStyle = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum")
+        PlayerControlResponsiveLayout(
+            modifier = modifier,
+            play = {
                 IconButton(
                     onClick = {
                         playPauseButtonState.onClick()
@@ -1134,52 +1316,513 @@ private fun PlayerControl(
                         modifier = Modifier.size(16.dp),
                     )
                 }
-                Slider(
-                    state = sliderState,
-                    onValueChange = {
-                        isSliderChanging = true
-                        sliderState.value = it
-                        time =
-                            buildString {
-                                append((player.duration * it).toLong().milliseconds.humanize())
-                                append(" / ")
-                                append(player.duration.milliseconds.humanize())
-                            }
-                    },
-                    onValueChangeFinished = {
-                        player.seekTo((player.duration * sliderState.value).toLong())
-                        isSliderChanging = false
-                    },
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .semantics {
-                                contentDescription = playbackPositionLabel
-                            },
+            },
+            slider = {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+                    Slider(
+                        state = sliderState,
+                        interactionSource = sliderInteractionSource,
+                        thumb = {
+                            SliderDefaults.Thumb(
+                                interactionSource = sliderInteractionSource,
+                                thumbSize = DpSize(4.dp, 28.dp),
+                            )
+                        },
+                        onValueChange = {
+                            val duration = player.duration.coerceAtLeast(0)
+                            isSliderChanging = true
+                            pendingSeek = null
+                            sliderState.value = it
+                            val (formattedTime, formattedDuration) =
+                                formatPlayerTime((duration * it).toLong().coerceIn(0, duration), duration)
+                            durationText = formattedDuration
+                            time = formattedTime
+                        },
+                        onValueChangeFinished = {
+                            val duration = player.duration.coerceAtLeast(0)
+                            val targetMs = (duration * sliderState.value).toLong().coerceIn(0, duration)
+                            pendingSeek =
+                                PendingVideoSeek(
+                                    targetPositionMs = targetMs,
+                                    previousPositionMs = player.currentPosition.coerceIn(0, duration),
+                                    startedAtMs = SystemClock.elapsedRealtime(),
+                                    isPlaying = !playPauseButtonState.showPlay,
+                                )
+                            player.seekTo(targetMs)
+                            isSliderChanging = false
+                        },
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .semantics {
+                                    contentDescription = playbackPositionLabel
+                                },
+                    )
+                }
+            },
+            time = {
+                Text(
+                    text = time,
+                    style = timeStyle,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(time)
-                Spacer(Modifier.width(screenHorizontalPadding))
+            },
+            timeProbe = {
+                if (durationText.isNotEmpty()) {
+                    Text(
+                        text = "$durationText / $durationText",
+                        style = timeStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            },
+            speed = {
+                PlayerSpeedSlot(
+                    isFastPlayback = isFastPlayback,
+                    selectedSpeed = selectedSpeed,
+                    onSpeedSelected = onSpeedSelected,
+                )
+            },
+            speedReserve = {
+                PlayerSpeedSlotReserveProbe()
+            },
+        )
+    }
+}
+
+@Composable
+private fun PlayerControlResponsiveLayout(
+    play: @Composable () -> Unit,
+    slider: @Composable () -> Unit,
+    time: @Composable () -> Unit,
+    timeProbe: @Composable () -> Unit,
+    speed: @Composable () -> Unit,
+    speedReserve: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val singleRowSpacingPx = with(density) { 8.dp.roundToPx() }
+    val twoRowTimeLeadingGapPx = with(density) { 4.dp.roundToPx() }
+    val twoRowTimeOverheadPx = with(density) { 12.dp.roundToPx() }
+    val minRowHeightPx = with(density) { PLAYER_CONTROL_MIN_HEIGHT.roundToPx() }
+    val minSingleRowWidthPx = with(density) { PLAYER_CONTROL_MIN_SINGLE_ROW_WIDTH.roundToPx() }
+    val minSingleRowSliderWidthPx = with(density) { PLAYER_CONTROL_MIN_SINGLE_ROW_SLIDER_WIDTH.roundToPx() }
+
+    Layout(
+        modifier = modifier.testTag(PLAYER_CONTROL_TEST_TAG),
+        content = {
+            Box(Modifier.layoutId("play")) { play() }
+            Box(Modifier.layoutId("slider"), propagateMinConstraints = true) { slider() }
+            Box(Modifier.layoutId("time")) { time() }
+            Box(Modifier.layoutId("timeProbe").alpha(0f).clearAndSetSemantics {}) { timeProbe() }
+            Box(Modifier.layoutId("speed")) { speed() }
+            Box(Modifier.layoutId("speedReserve")) { speedReserve() }
+        },
+    ) { measurables, constraints ->
+        val playMeasurable = measurables.first { it.layoutId == "play" }
+        val sliderMeasurable = measurables.first { it.layoutId == "slider" }
+        val timeMeasurable = measurables.first { it.layoutId == "time" }
+        val timeProbeMeasurable = measurables.first { it.layoutId == "timeProbe" }
+        val speedMeasurable = measurables.first { it.layoutId == "speed" }
+        val speedReserveMeasurable = measurables.first { it.layoutId == "speedReserve" }
+
+        val looseConstraints =
+            Constraints(
+                minWidth = 0,
+                maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth else Constraints.Infinity,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight,
+            )
+
+        val playPlaceable = playMeasurable.measure(looseConstraints)
+        val speedPlaceable = speedMeasurable.measure(looseConstraints)
+        val speedReservePlaceable = speedReserveMeasurable.measure(looseConstraints)
+        // Reserve worst-case speed slot width strictly for the mode decision so toggling 2x or switching 1x -> 0.75x never flips rows.
+        val reservedSpeedWidthPx = maxOf(speedPlaceable.width, speedReservePlaceable.width)
+        val naturalTimeWidthPx =
+            maxOf(
+                timeMeasurable.maxIntrinsicWidth(constraints.maxHeight),
+                timeProbeMeasurable.maxIntrinsicWidth(constraints.maxHeight),
+            )
+        // Guard unbounded horizontal containers (e.g. horizontalScroll) with a finite compact fallback width.
+        val maxWidth =
+            if (constraints.hasBoundedWidth) {
+                constraints.maxWidth
+            } else {
+                maxOf(
+                    constraints.minWidth,
+                    playPlaceable.width +
+                        twoRowTimeLeadingGapPx +
+                        naturalTimeWidthPx +
+                        singleRowSpacingPx +
+                        reservedSpeedWidthPx,
+                )
+            }
+
+        val metrics =
+            resolvePlayerControlLayout(
+                maxWidthPx = maxWidth,
+                playWidthPx = playPlaceable.width,
+                timeWidthPx = naturalTimeWidthPx,
+                reservedSpeedWidthPx = reservedSpeedWidthPx,
+                singleRowSpacingPx = singleRowSpacingPx,
+                minSingleRowWidthPx = minSingleRowWidthPx,
+                minSingleRowSliderWidthPx = minSingleRowSliderWidthPx,
+            )
+
+        if (metrics.useSingleRow) {
+            val boundedLooseConstraints = looseConstraints.copy(maxWidth = maxWidth)
+            val timePlaceable = timeMeasurable.measure(boundedLooseConstraints)
+            val timeProbePlaceable = timeProbeMeasurable.measure(boundedLooseConstraints)
+            val timeSlotWidthPx = maxOf(timeProbePlaceable.width, timePlaceable.width)
+            val speedGapPx = if (speedPlaceable.width > 0) singleRowSpacingPx else 0
+            val liveSliderWidthPx =
+                (
+                    maxWidth -
+                        playPlaceable.width -
+                        timeSlotWidthPx -
+                        speedPlaceable.width -
+                        singleRowSpacingPx * 2 -
+                        speedGapPx
+                ).coerceAtLeast(0)
+            val sliderPlaceable =
+                sliderMeasurable.measure(
+                    Constraints(
+                        minWidth = liveSliderWidthPx,
+                        maxWidth = liveSliderWidthPx,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight,
+                    ),
+                )
+            val totalHeight =
+                maxOf(
+                    minRowHeightPx,
+                    playPlaceable.height,
+                    sliderPlaceable.height,
+                    timePlaceable.height,
+                    speedPlaceable.height,
+                ).coerceIn(constraints.minHeight, constraints.maxHeight)
+            val layoutWidth = maxWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+            layout(layoutWidth, totalHeight) {
+                var x = 0
+                playPlaceable.placeRelative(
+                    x = x,
+                    y = (totalHeight - playPlaceable.height) / 2,
+                )
+                x += playPlaceable.width + singleRowSpacingPx
+                sliderPlaceable.placeRelative(
+                    x = x,
+                    y = (totalHeight - sliderPlaceable.height) / 2,
+                )
+                x += sliderPlaceable.width + singleRowSpacingPx
+                // Right-align within the reserved duration slot in 1-row mode so growing elapsed digits don't jitter the slider.
+                timePlaceable.placeRelative(
+                    x = x + (timeSlotWidthPx - timePlaceable.width),
+                    y = (totalHeight - timePlaceable.height) / 2,
+                )
+                if (speedPlaceable.width > 0) {
+                    x += timeSlotWidthPx + singleRowSpacingPx
+                    speedPlaceable.placeRelative(
+                        x = x,
+                        y = (totalHeight - speedPlaceable.height) / 2,
+                    )
+                }
+            }
+        } else {
+            val sliderPlaceable =
+                sliderMeasurable.measure(
+                    Constraints(
+                        minWidth = maxWidth,
+                        maxWidth = maxWidth,
+                        minHeight = 0,
+                        maxHeight = constraints.maxHeight,
+                    ),
+                )
+            val maxTimeWidthPx =
+                (maxWidth - playPlaceable.width - speedPlaceable.width - twoRowTimeOverheadPx)
+                    .coerceAtLeast(0)
+            val timePlaceable =
+                timeMeasurable.measure(
+                    looseConstraints.copy(maxWidth = maxTimeWidthPx),
+                )
+            val row2Height =
+                maxOf(
+                    minRowHeightPx,
+                    playPlaceable.height,
+                    timePlaceable.height,
+                    speedPlaceable.height,
+                )
+            val totalHeight =
+                (sliderPlaceable.height + row2Height).coerceIn(constraints.minHeight, constraints.maxHeight)
+            val layoutWidth = maxWidth.coerceIn(constraints.minWidth, constraints.maxWidth)
+            val row2Top = sliderPlaceable.height
+            layout(layoutWidth, totalHeight) {
+                sliderPlaceable.placeRelative(x = 0, y = 0)
+                playPlaceable.placeRelative(
+                    x = 0,
+                    y = row2Top + (row2Height - playPlaceable.height) / 2,
+                )
+                // Anchor leading in 2-row mode so short elapsed time stays tucked next to Play.
+                timePlaceable.placeRelative(
+                    x = playPlaceable.width + twoRowTimeLeadingGapPx,
+                    y = row2Top + (row2Height - timePlaceable.height) / 2,
+                )
+                if (speedPlaceable.width > 0) {
+                    speedPlaceable.placeRelative(
+                        x = layoutWidth - speedPlaceable.width,
+                        y = row2Top + (row2Height - speedPlaceable.height) / 2,
+                    )
+                }
             }
         }
     }
 }
 
-private fun Float.formatSpeed(): String =
-    if (this % 1f == 0f) {
-        toInt().toString()
-    } else {
-        "%.1f".format(this)
+@Composable
+private fun PlayerSpeedSlotReserveProbe(modifier: Modifier = Modifier) {
+    Box(
+        modifier =
+            modifier
+                .alpha(0f)
+                .clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        FastPlaybackBadge(
+            label = VideoPlaybackSpeed.DOUBLE.label,
+            minWidth = SPEED_SLOT_MIN_WIDTH,
+        )
+        Box(
+            modifier =
+                Modifier
+                    .defaultMinSize(minWidth = SPEED_SLOT_MIN_WIDTH, minHeight = PLAYER_CONTROL_MIN_HEIGHT)
+                    .padding(ButtonDefaults.TextButtonContentPadding),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = VideoPlaybackSpeed.THREE_QUARTERS.label,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 1,
+            )
+        }
     }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun AnimatedFastPlaybackBadge(
+    visible: Boolean,
+    content: @Composable () -> Unit,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter =
+            fadeIn(motionScheme.fastEffectsSpec()) +
+                expandHorizontally(motionScheme.fastSpatialSpec(), expandFrom = Alignment.End) +
+                scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
+        exit =
+            fadeOut(motionScheme.fastEffectsSpec()) +
+                shrinkHorizontally(motionScheme.fastSpatialSpec(), shrinkTowards = Alignment.End) +
+                scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec()),
+    ) {
+        content()
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PlayerSpeedSlot(
+    isFastPlayback: Boolean,
+    selectedSpeed: VideoPlaybackSpeed,
+    onSpeedSelected: ((VideoPlaybackSpeed) -> Unit)?,
+    modifier: Modifier = Modifier,
+) {
+    val motionScheme = MaterialTheme.motionScheme
+    val density = LocalDensity.current
+    var measuredMenuWidthPx by remember { mutableIntStateOf(0) }
+    var measuredMenuHeightPx by remember { mutableIntStateOf(0) }
+    var measuredBadgeWidthPx by remember { mutableIntStateOf(0) }
+    var measuredBadgeHeightPx by remember { mutableIntStateOf(0) }
+    val matchedWidth =
+        maxOf(
+            SPEED_SLOT_MIN_WIDTH,
+            with(density) { maxOf(measuredMenuWidthPx, measuredBadgeWidthPx).toDp() },
+        )
+    val matchedHeight =
+        maxOf(
+            PLAYER_CONTROL_MIN_HEIGHT,
+            with(density) { maxOf(measuredMenuHeightPx, measuredBadgeHeightPx).toDp() },
+        )
+
+    if (onSpeedSelected != null) {
+        Box(
+            modifier = modifier.defaultMinSize(minHeight = matchedHeight),
+            contentAlignment = Alignment.Center,
+        ) {
+            FastPlaybackBadge(
+                label = VideoPlaybackSpeed.DOUBLE.label,
+                minWidth = SPEED_SLOT_MIN_WIDTH,
+                modifier =
+                    Modifier
+                        .alpha(0f)
+                        .clearAndSetSemantics {}
+                        .onSizeChanged { size ->
+                            if (size.width > 0 && size.width != measuredBadgeWidthPx) {
+                                measuredBadgeWidthPx = size.width
+                            }
+                            if (size.height > 0 && size.height != measuredBadgeHeightPx) {
+                                measuredBadgeHeightPx = size.height
+                            }
+                        },
+            )
+            AnimatedContent(
+                targetState = isFastPlayback,
+                transitionSpec = {
+                    (
+                        fadeIn(motionScheme.fastEffectsSpec()) +
+                            scaleIn(initialScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
+                    ) togetherWith (
+                        fadeOut(motionScheme.fastEffectsSpec()) +
+                            scaleOut(targetScale = 0.88f, animationSpec = motionScheme.fastSpatialSpec())
+                    ) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.Center,
+                label = "PlayerSpeedSlot",
+            ) { fast ->
+                if (fast) {
+                    FastPlaybackBadge(
+                        label = VideoPlaybackSpeed.DOUBLE.label,
+                        minWidth = matchedWidth,
+                    )
+                } else {
+                    PlaybackSpeedMenu(
+                        selectedSpeed = selectedSpeed,
+                        onSpeedSelected = onSpeedSelected,
+                        minWidth = matchedWidth,
+                        onMeasuredWidth = { width ->
+                            if (width > 0 && width != measuredMenuWidthPx) {
+                                measuredMenuWidthPx = width
+                            }
+                        },
+                        onMeasuredHeight = { height ->
+                            if (height > 0 && height != measuredMenuHeightPx) {
+                                measuredMenuHeightPx = height
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    } else {
+        Box(
+            modifier = modifier.defaultMinSize(minHeight = PLAYER_CONTROL_MIN_HEIGHT),
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedFastPlaybackBadge(visible = isFastPlayback) {
+                FastPlaybackBadge(
+                    label = VideoPlaybackSpeed.DOUBLE.label,
+                    minWidth = SPEED_SLOT_MIN_WIDTH,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FastPlaybackBadge(
+    label: String,
+    modifier: Modifier = Modifier,
+    minWidth: Dp = SPEED_SLOT_MIN_WIDTH,
+) {
+    val speedLabel = stringResource(R.string.media_playback_speed)
+    Row(
+        modifier =
+            modifier
+                .defaultMinSize(minWidth = minWidth, minHeight = 36.dp)
+                .semantics(mergeDescendants = true) {
+                    contentDescription = speedLabel
+                    stateDescription = label
+                }.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FAIcon(
+            FontAwesomeIcons.Solid.Forward,
+            contentDescription = null,
+            modifier = Modifier.size(12.dp),
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PlaybackSpeedMenu(
+    selectedSpeed: VideoPlaybackSpeed,
+    onSpeedSelected: (VideoPlaybackSpeed) -> Unit,
+    minWidth: Dp = SPEED_SLOT_MIN_WIDTH,
+    onMeasuredWidth: (Int) -> Unit = {},
+    onMeasuredHeight: (Int) -> Unit = {},
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val label = stringResource(R.string.media_playback_speed)
+    Box {
+        TextButton(
+            onClick = { expanded = true },
+            modifier =
+                Modifier
+                    .defaultMinSize(minWidth = minWidth)
+                    .onSizeChanged { size ->
+                        if (size.width > 0) {
+                            onMeasuredWidth(size.width)
+                        }
+                        if (size.height > 0) {
+                            onMeasuredHeight(size.height)
+                        }
+                    }.semantics {
+                        contentDescription = label
+                        stateDescription = selectedSpeed.label
+                    },
+        ) {
+            Text(selectedSpeed.label, maxLines = 1)
+        }
+        FlareDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            VideoPlaybackSpeed.entries.forEach { speed ->
+                DropdownMenuItem(
+                    text = { Text(speed.label) },
+                    onClick = {
+                        onSpeedSelected(speed)
+                        expanded = false
+                    },
+                    modifier = Modifier.semantics { selected = selectedSpeed == speed },
+                    trailingIcon = {
+                        if (selectedSpeed == speed) {
+                            FAIcon(FontAwesomeIcons.Solid.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
 
 @Composable
 private fun VideoGestureOverlay(
     player: ExoPlayer,
     onClick: () -> Unit,
-    onPlaybackSpeedChanged: (Float) -> Unit,
+    onFastPlaybackChanged: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentOnClick by rememberUpdatedState(onClick)
-    val currentOnPlaybackSpeedChanged by rememberUpdatedState(onPlaybackSpeedChanged)
+    val currentOnFastPlaybackChanged by rememberUpdatedState(onFastPlaybackChanged)
     var seekFeedback by remember { mutableStateOf<SeekFeedback?>(null) }
     var seekFeedbackVersion by remember { mutableIntStateOf(0) }
     var fastPlaybackWasPlaying by remember { mutableStateOf(false) }
@@ -1193,22 +1836,20 @@ private fun VideoGestureOverlay(
     fun beginFastPlayback() {
         if (isFastPlayback) return
         fastPlaybackWasPlaying = player.isPlaying
-        player.setPlaybackSpeed(FAST_PLAYBACK_SPEED)
         if (!player.isPlaying) {
             player.play()
         }
         isFastPlayback = true
-        currentOnPlaybackSpeedChanged(FAST_PLAYBACK_SPEED)
+        currentOnFastPlaybackChanged(true)
     }
 
     fun endFastPlayback() {
         if (!isFastPlayback) return
-        player.setPlaybackSpeed(NORMAL_PLAYBACK_SPEED)
         if (!fastPlaybackWasPlaying) {
             player.pause()
         }
         isFastPlayback = false
-        currentOnPlaybackSpeedChanged(NORMAL_PLAYBACK_SPEED)
+        currentOnFastPlaybackChanged(false)
     }
 
     LaunchedEffect(seekFeedbackVersion) {
@@ -1218,11 +1859,11 @@ private fun VideoGestureOverlay(
         }
     }
 
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { endFastPlayback() }
     androidx.compose.runtime.DisposableEffect(player) {
         onDispose {
             if (isFastPlayback) {
-                player.setPlaybackSpeed(NORMAL_PLAYBACK_SPEED)
-                currentOnPlaybackSpeedChanged(NORMAL_PLAYBACK_SPEED)
+                currentOnFastPlaybackChanged(false)
             }
         }
     }
@@ -1358,6 +1999,56 @@ private const val NORMAL_PLAYBACK_SPEED = 1f
 private const val FAST_PLAYBACK_SPEED = 2f
 private const val MEDIA_VIEWER_PRESENTER_KEY = "media_viewer"
 
+internal class ViewerImageLoad {
+    var fraction by mutableStateOf<Float?>(null)
+    var finished by mutableStateOf(false)
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun ImageLoadingIndicator(
+    pending: Boolean,
+    progress: () -> Float?,
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(pending) {
+        if (pending) delay(300)
+        visible = pending
+    }
+    AnimatedVisibility(
+        visible = visible && pending,
+        enter = fadeIn(),
+        exit = fadeOut(),
+    ) {
+        val description = stringResource(R.string.media_image_loading)
+        val colors = IconButtonDefaults.filledTonalIconButtonColors()
+        val shape = IconButtonDefaults.filledShape
+        val fraction = progress()
+        Box(
+            Modifier.size(IconButtonDefaults.smallContainerSize()).clearAndSetSemantics {
+                contentDescription = description
+                progressBarRangeInfo = fraction?.let { ProgressBarRangeInfo(it, 0f..1f) } ?: ProgressBarRangeInfo.Indeterminate
+            },
+        ) {
+            if (fraction == null) {
+                ContainedLoadingIndicator(
+                    modifier = Modifier.matchParentSize(),
+                    containerColor = colors.containerColor,
+                    indicatorColor = colors.contentColor,
+                    containerShape = shape,
+                )
+            } else {
+                CircularWavyProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.matchParentSize().background(colors.containerColor, shape).padding(7.dp),
+                    color = colors.contentColor,
+                    trackColor = colors.contentColor.copy(alpha = 0.25f),
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalTelephotoApi::class)
 @Composable
 internal fun ImageItem(
@@ -1369,6 +2060,7 @@ internal fun ImageItem(
     modifier: Modifier = Modifier,
     onLoadError: () -> Unit = {},
     translating: Boolean = false,
+    onOriginalLoad: ((ViewerImageLoad) -> Unit)? = null,
 ) {
     val loadingEffect by animateFloatAsState(
         targetValue = if (translating) 1f else 0f,
@@ -1383,6 +2075,7 @@ internal fun ImageItem(
     val scope = rememberCoroutineScope()
     val zoomableState =
         rememberZoomableState(zoomSpec = ZoomSpec(maxZoomFactor = 10f))
+    val imageState = rememberZoomableImageState(zoomableState)
     LaunchedEffect(zoomableState.zoomFraction) {
         zoomableState.zoomFraction?.let {
             currentSetLockPager(it > 0.01f)
@@ -1396,26 +2089,31 @@ internal fun ImageItem(
         }
     }
     var imageAspect by remember { mutableFloatStateOf(0f) }
-    var loadedMediaKey by remember { mutableStateOf<String?>(null) }
     var previousCacheKey by remember { mutableStateOf<MemoryCache.Key?>(null) }
     val currentMediaKey by rememberUpdatedState(media?.cacheKey)
     val baseRequest = rememberMediaImageRequest(media, crossfade = false)
+    val load = remember(baseRequest) { ViewerImageLoad() }
+    var requestEnded by remember(baseRequest) { mutableStateOf(false) }
+    val trackDownload = onOriginalLoad != null && media?.isRemote == true
     val request =
-        remember(baseRequest) {
+        remember(baseRequest, trackDownload) {
             val requestedKey = media?.cacheKey
             baseRequest
                 .newBuilder()
                 .size(Size.ORIGINAL)
-                .apply { previousCacheKey?.let { placeholderMemoryCacheKey(it) } }
-                .listener(onError = { _, _ ->
-                    if (requestedKey == currentMediaKey) {
-                        loadedMediaKey = requestedKey
+                .apply {
+                    previousCacheKey?.let { placeholderMemoryCacheKey(it) }
+                    if (trackDownload) onMediaDownloadProgress { load.fraction = it }
+                }.listener(onError = { _, _ ->
+                    if (requestedKey == currentMediaKey && baseRequest.data == media?.url) {
+                        load.finished = true
+                        requestEnded = true
                         currentOnLoadError()
                     }
                 }, onSuccess = { _, result ->
                     if (requestedKey == currentMediaKey) {
                         previousCacheKey = result.memoryCacheKey
-                        loadedMediaKey = requestedKey
+                        requestEnded = true
                         if (result.image.width > 0) imageAspect = result.image.height.toFloat() / result.image.width
                     }
                 })
@@ -1424,12 +2122,19 @@ internal fun ImageItem(
     val isLongImage = imageAspect > 19.5f / 9f
     val alignment = if (isLongImage) Alignment.TopCenter else Alignment.Center
     val contentScale = if (isLongImage) ContentScale.FillWidth else ContentScale.Fit
+    if (onOriginalLoad != null) {
+        val displayed = requestEnded && imageState.isImageDisplayed
+        SideEffect {
+            if (displayed) load.finished = true
+            onOriginalLoad(load)
+        }
+    }
 
     Box(modifier) {
         ZoomableAsyncImage(
             model = request,
             contentDescription = description,
-            state = rememberZoomableImageState(zoomableState),
+            state = imageState,
             modifier =
                 Modifier
                     .matchParentSize()
@@ -1446,7 +2151,7 @@ internal fun ImageItem(
             onDoubleClick = DoubleClickToZoomListener.cycle(2f),
         )
         AnimatedVisibility(
-            visible = translating || (media != null && !media.isRemote && loadedMediaKey != media.cacheKey),
+            visible = translating || (media != null && !media.isRemote && !requestEnded),
             modifier = Modifier.align(Alignment.Center),
             enter = fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
             exit = fadeOut(MaterialTheme.motionScheme.defaultEffectsSpec()),
@@ -1467,24 +2172,18 @@ private fun statusMediaPresenter(
         remember(accountType, statusKey) {
             StatusPresenter(accountType = accountType, statusKey = statusKey)
         }.invoke()
-    var medias: UiState<ImmutableList<UiMedia>> by remember(accountType, statusKey) {
-        mutableStateOf(UiState.Loading())
-    }
     // Prevent media changes after the first successful load so the visible page stays stable.
-    if (!medias.isSuccess) {
-        LaunchedEffect(state) {
-            state.status
-                .onSuccess {
-                    medias =
-                        UiState.Success(
-                            it
-                                .contentPostOrNull()
-                                ?.images
-                                .orEmpty()
-                                .toImmutableList(),
-                        )
-                }
+    var firstMediaList by remember(accountType, statusKey) { mutableStateOf<UiState.Success<ImmutableList<UiMedia>>?>(null) }
+    val medias =
+        firstMediaList ?: state.status.map {
+            it
+                .contentPostOrNull()
+                ?.images
+                .orEmpty()
+                .toImmutableList()
         }
+    if (firstMediaList == null && medias is UiState.Success) {
+        SideEffect { firstMediaList = medias }
     }
     object {
         val status = state.status

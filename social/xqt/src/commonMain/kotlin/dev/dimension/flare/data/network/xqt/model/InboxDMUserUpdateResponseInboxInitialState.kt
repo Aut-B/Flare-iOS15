@@ -36,7 +36,7 @@ import kotlinx.serialization.Serializable
  * @param conversations
  */
 @Serializable
-internal data class InboxDMUserUpdateResponseInboxInitialState(
+internal class InboxDMUserUpdateResponseInboxInitialState(
     @SerialName(value = "last_seen_event_id")
     val lastSeenEventId: kotlin.String? = null,
     @SerialName(value = "trusted_last_seen_event_id")

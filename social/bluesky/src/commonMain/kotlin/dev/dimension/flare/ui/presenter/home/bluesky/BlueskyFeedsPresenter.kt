@@ -8,8 +8,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.paging.cachedIn
-import androidx.paging.compose.collectAsLazyPagingItems
 import dev.dimension.flare.common.PagingState
+import dev.dimension.flare.common.collectAsPagingItems
 import dev.dimension.flare.common.refreshSuspend
 import dev.dimension.flare.common.toPagingState
 import dev.dimension.flare.data.datasource.bluesky.BlueskyDataSource
@@ -23,7 +23,9 @@ import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class BlueskyFeedsPresenter(
     private val accountType: AccountType,
 ) : PresenterBase<BlueskyFeedsState>() {
@@ -48,14 +50,14 @@ public class BlueskyFeedsPresenter(
                         remember(service) {
                             service.feedHandler.data.cachedIn(scope)
                         }
-                    flow.collectAsLazyPagingItems()
+                    flow.collectAsPagingItems()
                 }.toPagingState()
         val popularFeeds =
             serviceState
                 .map { service ->
                     remember(service, query) {
                         service.popularFeeds(query = query, scope = scope)
-                    }.collectAsLazyPagingItems()
+                    }.collectAsPagingItems()
                 }.toPagingState()
 
         return object : BlueskyFeedsState {

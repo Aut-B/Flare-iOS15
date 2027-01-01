@@ -5,11 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versjon %1$s:</span>
             <ul>
-                <li>Lagt til bildeoversettelse. Når en oversettelsestjeneste er konfigurert, kan du bytte mellom originalen og oversettelsen og lagre eller dele resultatet.</li>
-                <li>Velg svar og undersvar som skal tas med når du deler et innlegg som bilde, med støtte for lange bilder.</li>
-                <li>Lagt til tidslinjer for Weibo-grupper, vennekrets og privat fulgte kontoer, innstillinger for innleggsynlighet og avspilling av Live Photo. Visning av IP-posisjon er gjenopprettet.</li>
-                <li>Lagt til globale proxyinnstillinger og egne innstillinger per konto, med støtte for HTTPS og SOCKS5.</li>
-                <li>Rettet enkelte feil ved bildelasting, bokmerkehandlinger i galleriet og åpning av FANBOX-lenker. Forbedret blandede tidslinjer, visning av oversettelser og lagring av kontovalget.</li>
+                <li>Rediger profilen din og del profiler som bilder.</li>
+                <li>Forhåndsvis svar på tidslinjen. Åpne et innlegg for å se svar, sitater, republiseringer og likerklikk i egne faner.</li>
+                <li>Juster linjeavstanden, plasser medier automatisk eller skjul teksten i gallerivisning.</li>
+                <li>Lagt til Index-Translate og oversettelse av siterte innlegg og forhåndsvisninger av svar.</li>
+                <li>Velg medier fra systemets bildevelger eller filbehandler når du skriver et innlegg.</li>
+                <li>Rettet feil med bilder og linjeskift i enkelte RSS-artikler og visning av avstemningsresultater på Misskey.</li>
             </ul>
         ]]></string>
 </resources>

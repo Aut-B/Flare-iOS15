@@ -56,7 +56,6 @@ import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Bars
 import compose.icons.fontawesomeicons.solid.EllipsisVertical
 import compose.icons.fontawesomeicons.solid.FaceSadTear
-import compose.icons.fontawesomeicons.solid.List
 import compose.icons.fontawesomeicons.solid.Plus
 import compose.icons.fontawesomeicons.solid.Trash
 import compose.icons.fontawesomeicons.solid.UserPlus
@@ -85,6 +84,8 @@ import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
+import dev.dimension.flare.ui.model.UiStrings
+import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.isError
 import dev.dimension.flare.ui.model.isSuccess
@@ -103,13 +104,29 @@ import moe.tlaster.precompose.molecule.producePresenter
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+internal data class AccountMenuAction(
+    val label: UiStrings,
+    val icon: UiIcon,
+)
+
+internal fun resolveAccountSettingsMenuAction(item: AccountItem): AccountMenuAction? {
+    if (!item.account.platformAvailable || !item.accountSettingsAvailability.isAvailable) {
+        return null
+    }
+    return if (item.accountSettingsAvailability.canEditProfile) {
+        AccountMenuAction(label = UiStrings.AccountEditTitle, icon = UiIcon.Edit)
+    } else {
+        AccountMenuAction(label = UiStrings.AccountSettingsTitle, icon = UiIcon.Settings)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AccountsScreen(
     onBack: () -> Unit,
     toLogin: () -> Unit,
     toRelogin: (ReloginTarget) -> Unit,
-    toNostrRelays: (MicroBlogKey) -> Unit,
+    toAccountEdit: (MicroBlogKey) -> Unit,
     toPlugins: () -> Unit,
 ) {
     val topAppBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
@@ -182,11 +199,78 @@ internal fun AccountsScreen(
                     }
                 }
             }
-            itemsIndexed(state.currentItems, key = { _, item -> item.account.accountKey.toString() }) { index, (account, data) ->
+            itemsIndexed(state.currentItems, key = { _, item -> item.account.accountKey.toString() }) { index, item ->
+                val account = item.account
+                val data = item.profile
+                val accountMenuAction = resolveAccountSettingsMenuAction(item)
                 val swipeState =
                     rememberSwipeToDismissBoxState()
                 val shape = ListItemDefaults.segmentedShapes2(index, state.currentItems.size)
                 var showMenu by remember { mutableStateOf(false) }
+                val overflowMenu: @Composable () -> Unit = {
+                    IconButton(
+                        onClick = {
+                            showMenu = true
+                        },
+                    ) {
+                        FAIcon(
+                            FontAwesomeIcons.Solid.EllipsisVertical,
+                            contentDescription = stringResource(id = R.string.more),
+                        )
+                        DropdownMenu(
+                            expanded = showMenu,
+                            onDismissRequest = {
+                                showMenu = false
+                            },
+                        ) {
+                            if (accountMenuAction != null) {
+                                val actionLabel = UiText.Localized(accountMenuAction.label).resolveText()
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(text = actionLabel)
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        toAccountEdit(account.accountKey)
+                                    },
+                                    leadingIcon = {
+                                        FAIcon(
+                                            imageVector = accountMenuAction.icon.toImageVector(),
+                                            contentDescription = actionLabel,
+                                        )
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = stringResource(id = R.string.settings_accounts_remove),
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    pendingDeleteAccountKey = account.accountKey
+                                    pendingDeleteAccountLabel =
+                                        when (val profile = data) {
+                                            is UiState.Success -> profile.data.handle.display
+                                            is UiState.Error, is UiState.Loading -> account.accountKey.toString()
+                                        }
+                                },
+                                leadingIcon = {
+                                    FAIcon(
+                                        imageVector = FontAwesomeIcons.Solid.Trash,
+                                        contentDescription =
+                                            stringResource(
+                                                id = R.string.settings_accounts_remove,
+                                            ),
+                                        tint = MaterialTheme.colorScheme.error,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
                 val isSwiping =
                     swipeState.dismissDirection != SwipeToDismissBoxValue.Settled
                 LaunchedEffect(swipeState.settledValue) {
@@ -243,6 +327,7 @@ internal fun AccountsScreen(
                             toRelogin = toRelogin,
                             unavailableAccount = account.takeUnless { it.platformAvailable },
                             toPlugins = toPlugins,
+                            errorTrailingContent = overflowMenu,
                             trailingContent = { user ->
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -279,72 +364,7 @@ internal fun AccountsScreen(
                                         )
                                     }
 
-                                    IconButton(
-                                        onClick = {
-                                            showMenu = true
-                                        },
-                                    ) {
-                                        FAIcon(
-                                            FontAwesomeIcons.Solid.EllipsisVertical,
-                                            contentDescription = stringResource(id = R.string.more),
-                                        )
-                                        DropdownMenu(
-                                            expanded = showMenu,
-                                            onDismissRequest = {
-                                                showMenu = false
-                                            },
-                                        ) {
-                                            if (account.supportsRelayManagement) {
-                                                DropdownMenuItem(
-                                                    text = {
-                                                        Text(
-                                                            text = stringResource(id = R.string.settings_nostr_relays_manage),
-                                                        )
-                                                    },
-                                                    onClick = {
-                                                        showMenu = false
-                                                        toNostrRelays(account.accountKey)
-                                                    },
-                                                    leadingIcon = {
-                                                        FAIcon(
-                                                            imageVector = FontAwesomeIcons.Solid.List,
-                                                            contentDescription =
-                                                                stringResource(
-                                                                    id = R.string.settings_nostr_relays_manage,
-                                                                ),
-                                                        )
-                                                    },
-                                                )
-                                            }
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = stringResource(id = R.string.settings_accounts_remove),
-                                                        color = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                                onClick = {
-                                                    showMenu = false
-                                                    pendingDeleteAccountKey = account.accountKey
-                                                    pendingDeleteAccountLabel =
-                                                        when (val profile = data) {
-                                                            is UiState.Success -> profile.data.handle.display
-                                                            is UiState.Error, is UiState.Loading -> account.accountKey.toString()
-                                                        }
-                                                },
-                                                leadingIcon = {
-                                                    FAIcon(
-                                                        imageVector = FontAwesomeIcons.Solid.Trash,
-                                                        contentDescription =
-                                                            stringResource(
-                                                                id = R.string.settings_accounts_remove,
-                                                            ),
-                                                        tint = MaterialTheme.colorScheme.error,
-                                                    )
-                                                },
-                                            )
-                                        }
-                                    }
+                                    overflowMenu()
                                 }
                             },
                         )
@@ -407,6 +427,7 @@ fun AccountItem(
     toRelogin: (ReloginTarget) -> Unit = { toLogin() },
     unavailableAccount: UiAccount? = null,
     toPlugins: (() -> Unit)? = null,
+    errorTrailingContent: (@Composable () -> Unit)? = null,
     trailingContent: @Composable (UiProfile) -> Unit = { },
     headlineContent: @Composable (UiProfile) -> Unit = {
         RichText(text = it.name, maxLines = 1)
@@ -531,18 +552,27 @@ fun AccountItem(
                         }
                     },
                     trailingContent =
-                        if (throwable is UnsupportedPlatformException && toPlugins != null) {
+                        if ((throwable is UnsupportedPlatformException && toPlugins != null) ||
+                            reloginTarget != null ||
+                            errorTrailingContent != null
+                        ) {
                             {
-                                TextButton(onClick = toPlugins) {
-                                    Text(text = stringResource(id = R.string.settings_plugins_title))
-                                }
-                            }
-                        } else if (reloginTarget != null) {
-                            {
-                                TextButton(
-                                    onClick = { toRelogin(reloginTarget) },
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
-                                    Text(text = stringResource(id = R.string.login_expired_relogin))
+                                    if (throwable is UnsupportedPlatformException && toPlugins != null) {
+                                        TextButton(onClick = toPlugins) {
+                                            Text(text = stringResource(id = R.string.settings_plugins_title))
+                                        }
+                                    } else if (reloginTarget != null) {
+                                        TextButton(
+                                            onClick = { toRelogin(reloginTarget) },
+                                        ) {
+                                            Text(text = stringResource(id = R.string.login_expired_relogin))
+                                        }
+                                    }
+                                    errorTrailingContent?.invoke()
                                 }
                             }
                         } else {

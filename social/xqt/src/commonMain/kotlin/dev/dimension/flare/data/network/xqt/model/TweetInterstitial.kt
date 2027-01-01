@@ -41,7 +41,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetInterstitial (
+internal class TweetInterstitial (
 
     @Contextual @SerialName(value = "__typename")
     val typename: TypeName,

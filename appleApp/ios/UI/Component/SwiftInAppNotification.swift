@@ -103,6 +103,16 @@ final class SwiftInAppNotification: InAppNotification {
                         icon: UIImage(fontAwesome: .circleExclamation)
                     )
                 )
+            case .accountEdit:
+                Drops.show(
+                    .init(
+                        title: String(
+                            localized: "notification_account_edit_error",
+                            defaultValue: "Failed to update profile"
+                        ),
+                        icon: UIImage(fontAwesome: .circleExclamation)
+                    )
+                )
             }
         }
     }
@@ -130,6 +140,16 @@ final class SwiftInAppNotification: InAppNotification {
             case .plugin:
                 // Only plugin failures are surfaced globally.
                 break
+            case .accountEdit:
+                Drops.show(
+                    .init(
+                        title: String(
+                            localized: "notification_account_edit_success",
+                            defaultValue: "Profile updated"
+                        ),
+                        icon: UIImage(fontAwesome: .circleCheck)
+                    )
+                )
             }
         }
     }

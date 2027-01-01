@@ -1,6 +1,7 @@
 package dev.dimension.flare.ui.model
 
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
 // strings should add after the last one, otherwise it will break the serialization compatibility.
 // If you want to remove a strings, please deprecate it and hide it from the tab/group icon picker instead of removing it directly.
@@ -67,8 +68,96 @@ public enum class UiStrings {
     Articles,
     WeiboFriendsCircle,
     WeiboPrivateFollowing,
+    PixivRankingDayAi,
+    PixivRankingDayR18,
+    PixivRankingWeekR18,
+    PixivRankingDayR18Ai,
+    QrLoginNewCode,
+    QrLoginRetrySave,
+    Comments,
+    ByPopularity,
+    ByTime,
+    Replies,
+    Quotes,
+    Relevance,
+    Recency,
+    Likes,
+    Oldest,
+    RepostedBy,
+    LikedBy,
+    Reactions,
+    AllReactions,
+    Users,
+    Hashtags,
+    Top,
+    Latest,
+    Creators,
+    Realtime,
+    AccountEditTitle,
+    AccountSettingsTitle,
+    AccountEditProfile,
+    AccountEditSave,
+    AccountEditDiscardTitle,
+    AccountEditDiscardMessage,
+    AccountEditDiscardConfirm,
+    AccountEditDisplayName,
+    AccountEditBio,
+    AccountEditAvatar,
+    AccountEditBanner,
+    AccountEditChooseImage,
+    AccountEditEnterImageUrl,
+    AccountEditRemoveImage,
+    AccountEditSectionProfileInfo,
+    AccountEditSectionProfileFields,
+    AccountEditSectionIdentityLinks,
+    AccountEditSectionAccountOptions,
+    AccountEditSectionPostingDefaults,
+    AccountEditSectionPrivacy,
+    AccountEditSectionAccountSettings,
+    AccountEditFieldLocation,
+    AccountEditFieldWebsite,
+    AccountEditFieldBirthday,
+    AccountEditFieldName,
+    AccountEditFieldNip05,
+    AccountEditFieldLud16,
+    AccountEditFieldPronouns,
+    AccountEditFieldLocked,
+    AccountEditFieldBot,
+    AccountEditFieldCat,
+    AccountEditFieldDiscoverable,
+    AccountEditFieldExplorable,
+    AccountEditFieldHideOnlineStatus,
+    AccountEditFieldAlwaysMarkNsfw,
+    AccountEditFieldDefaultPrivacy,
+    AccountEditFieldDefaultSensitive,
+    AccountEditFieldProtected,
+    AccountEditFieldCustomFields,
+    AccountEditFieldKeyPlaceholder,
+    AccountEditFieldValuePlaceholder,
+    AccountEditAddField,
+    AccountEditPrivacyPublic,
+    AccountEditPrivacyUnlisted,
+    AccountEditPrivacyPrivate,
+    NostrManageRelays,
+    AccountEditErrorTooLong,
+    AccountEditErrorBlank,
+    AccountEditErrorInvalidUrl,
+    AccountEditErrorInvalidDate,
+    AccountEditReset,
+    AccountEditNone,
+    AccountEditRetry,
+    AccountEditSaveFailed,
+    Videos,
+    Original,
+    Gallery,
+    Novels,
+    StarterPacks,
+    Clips,
+    Pages,
+    Plans,
 }
 
+@HiddenFromObjC
 public fun UiStrings.asText(): UiText = UiText.Localized(this)
 
 @Serializable
@@ -101,6 +190,7 @@ public sealed interface UiText {
     }
 }
 
+@HiddenFromObjC
 public val UiText.fallbackString: String
     get() =
         when (this) {

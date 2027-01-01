@@ -56,7 +56,7 @@ class PlatformRegistryTest {
         repeat(5) {
             assertSame(builtIn, registry.require("Mastodon"))
             assertSame(builtIn, registry.defaultGuest)
-            assertFalse(registry.supports("Other", PlatformCapability.RelayManagement))
+            assertFalse(registry.supports("Other", PlatformCapability.MxgaFiltering))
             assertTrue(registry.subscriptionTimelineSpecs.isEmpty())
             assertTrue(data.timelineSpecs.isEmpty())
         }
@@ -240,13 +240,13 @@ class PlatformRegistryTest {
 
     @Test
     fun capabilitiesAreRegistryDriven() {
-        val relay = spec("RelayNet", isDefaultGuest = true, capabilities = setOf(PlatformCapability.RelayManagement))
-        val registry = registry(listOf(relay))
+        val mxga = spec("MxgaNet", isDefaultGuest = true, capabilities = setOf(PlatformCapability.MxgaFiltering))
+        val registry = registry(listOf(mxga))
 
-        assertTrue(registry.supports("RelayNet", PlatformCapability.RelayManagement))
-        assertFalse(registry.supports("RelayNet", PlatformCapability.MxgaFiltering))
-        assertFalse(registry.supports("UnknownNet", PlatformCapability.RelayManagement))
-        assertSame(relay, registry.defaultGuest)
+        assertTrue(registry.supports("MxgaNet", PlatformCapability.MxgaFiltering))
+        assertFalse(registry.supports("MxgaNet", PlatformCapability.FirstEmbeddedQuoteTarget))
+        assertFalse(registry.supports("UnknownNet", PlatformCapability.MxgaFiltering))
+        assertSame(mxga, registry.defaultGuest)
     }
 
     @Test

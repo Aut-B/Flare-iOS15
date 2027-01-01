@@ -2,6 +2,7 @@ package dev.dimension.flare.data.repository
 
 import dev.dimension.flare.data.database.app.AppDatabase
 import dev.dimension.flare.data.database.app.model.DbKeywordFilter
+import dev.dimension.flare.data.database.observeReaderFirst
 import dev.dimension.flare.ui.model.UiKeywordFilter
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CoroutineScope
@@ -18,9 +19,9 @@ internal class LocalFilterRepository(
 ) {
     fun getAllFlow() =
         database
-            .keywordFilterDao()
-            .selectAll()
-            .map {
+            .observeReaderFirst("DbKeywordFilter") {
+                database.keywordFilterDao().selectAllSync()
+            }.map {
                 it
                     .map {
                         it.toUiKeywordFilter()
@@ -32,13 +33,14 @@ internal class LocalFilterRepository(
         forNotification: Boolean = false,
         forSearch: Boolean = false,
     ) = database
-        .keywordFilterDao()
-        .selectNotExpiredFor(
-            currentTime = Clock.System.now().toEpochMilliseconds(),
-            forTimeline = if (forTimeline) 1L else 0L,
-            forNotification = if (forNotification) 1L else 0L,
-            forSearch = if (forSearch) 1L else 0L,
-        ).map {
+        .observeReaderFirst("DbKeywordFilter") {
+            database.keywordFilterDao().selectNotExpiredForSync(
+                currentTime = Clock.System.now().toEpochMilliseconds(),
+                forTimeline = if (forTimeline) 1L else 0L,
+                forNotification = if (forNotification) 1L else 0L,
+                forSearch = if (forSearch) 1L else 0L,
+            )
+        }.map {
             it.map(DbKeywordFilter::toKeywordFilterPattern)
         }
 

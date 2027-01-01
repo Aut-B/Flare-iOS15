@@ -1,5 +1,6 @@
 package dev.dimension.flare.data.model
 
+import dev.dimension.flare.data.model.appearance.AppearanceKeys
 import kotlinx.serialization.Serializable
 
 /**
@@ -33,7 +34,7 @@ internal data class AppearanceSettings(
     val bottomBarBehavior: BottomBarBehavior = BottomBarBehavior.MinimizeOnScroll,
     val inAppBrowser: Boolean = true,
     val fullWidthPost: Boolean = false,
-    val postActionStyle: PostActionStyle = PostActionStyle.LeftAligned,
+    val postActionStyle: PostActionStyle = AppearanceKeys.PostActionStyle.default,
     val absoluteTimestamp: Boolean = false,
     val showPlatformLogo: Boolean = true,
     val timelineDisplayMode: TimelineDisplayMode = TimelineDisplayMode.Plain,
@@ -93,7 +94,40 @@ public enum class TimelineDisplayMode {
 }
 
 @Serializable
+public enum class PostMediaLayout {
+    Grid,
+    Carousel,
+}
+
+@Serializable
 public enum class TimelineMediaLayout {
     Grid,
     Carousel,
+    Auto,
+    ;
+
+    public val allowsGrid: Boolean
+        get() = this != Carousel
+
+    public fun resolve(preferred: PostMediaLayout): PostMediaLayout =
+        when (this) {
+            Grid -> PostMediaLayout.Grid
+            Carousel -> PostMediaLayout.Carousel
+            Auto -> preferred
+        }
+}
+
+@Serializable
+public enum class GalleryContentDisplay {
+    Auto,
+    Show,
+    Hide,
+    ;
+
+    public fun resolve(preferred: Boolean): Boolean =
+        when (this) {
+            Auto -> preferred
+            Show -> true
+            Hide -> false
+        }
 }

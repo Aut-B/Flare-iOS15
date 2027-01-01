@@ -38,7 +38,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetInterstitialRevealText (
+internal class TweetInterstitialRevealText (
 
     @SerialName(value = "entities")
     val entities: kotlin.collections.List<TweetInterstitialTextEntity>,

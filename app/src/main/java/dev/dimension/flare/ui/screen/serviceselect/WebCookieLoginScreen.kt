@@ -5,6 +5,7 @@ import android.view.ViewGroup.LayoutParams
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebStorage
 import android.widget.FrameLayout
@@ -31,6 +32,7 @@ import com.kevinnzou.web.AccompanistWebViewClient
 import com.kevinnzou.web.WebView
 import com.kevinnzou.web.rememberWebViewState
 import dev.dimension.flare.R
+import dev.dimension.flare.common.AndroidWebViewCookieLock
 import dev.dimension.flare.common.WebViewProxy
 import dev.dimension.flare.data.network.ProxyNetwork
 import dev.dimension.flare.data.network.ProxySnapshot
@@ -39,22 +41,17 @@ import dev.dimension.flare.ui.component.ErrorContent
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.FlareTopAppBar
 import dev.dimension.flare.ui.presenter.login.LoginCookieSnapshot
-import dev.dimension.flare.ui.presenter.login.LoginCookieValue
 import dev.dimension.flare.ui.presenter.login.LoginEffect
+import dev.dimension.flare.ui.presenter.login.parseRawCookieHeaderForProbe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.ByteArrayInputStream
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.seconds
 import android.webkit.WebView as AndroidWebView
-
-private val userAgent =
-    mapOf(
-        "user-agent" to "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.3",
-        "Pragma" to "no-cache",
-        "Cache-Control" to "no-cache",
-    )
 
 @Composable
 @OptIn(ExperimentalMaterial3Api::class)
@@ -70,10 +67,12 @@ internal fun WebCookieLoginScreen(
     var retry by remember { mutableStateOf(0) }
     var cookiesCleared by remember { mutableStateOf(false) }
     DisposableEffect(Unit) {
+        val interactiveLock = AndroidWebViewCookieLock.beginInteractive()
         onDispose {
             WebStorage.getInstance().deleteAllData()
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
+            interactiveLock.close()
         }
     }
     LaunchedEffect(retry) {
@@ -85,6 +84,7 @@ internal fun WebCookieLoginScreen(
             errorMessage = null
             try {
                 if (!cookiesCleared) {
+                    AndroidWebViewCookieLock.awaitBackgroundIdle()
                     WebStorage.getInstance().deleteAllData()
                     suspendCancellableCoroutine { continuation ->
                         CookieManager.getInstance().removeAllCookies { continuation.resume(Unit) }
@@ -160,6 +160,19 @@ private fun ProxyLoginWebView(
     }
     var unsubscribe by remember { mutableStateOf<(() -> Unit)?>(null) }
     var disposed by remember { mutableStateOf(false) }
+    var webViewUserAgent by remember { mutableStateOf<String?>(null) }
+    var activeWebView by remember(request, route.key) { mutableStateOf<AndroidWebView?>(null) }
+    val networkStopped = remember(request, route.key) { AtomicBoolean(false) }
+
+    fun stopLoginWebView(view: AndroidWebView? = activeWebView) {
+        networkStopped.set(true)
+        if (view != null && !disposed) {
+            view.stopLoading()
+            view.settings.blockNetworkLoads = true
+            view.loadUrl("about:blank")
+        }
+    }
+
     LaunchedEffect(request) {
         while (route.isValid) {
             webViewState.lastLoadedUrl?.let { loadedUrl ->
@@ -168,22 +181,13 @@ private fun ProxyLoginWebView(
                 val values =
                     request.probes
                         .flatMap { probe ->
-                            val expected = probe.names.toSet()
-                            manager
-                                .getCookie(probe.url)
-                                .orEmpty()
-                                .split(';')
-                                .mapNotNull { item ->
-                                    val name = item.substringBefore('=', missingDelimiterValue = "").trim()
-                                    if (name !in expected) return@mapNotNull null
-                                    LoginCookieValue(
-                                        sourceUrl = probe.url,
-                                        name = name,
-                                        value = item.substringAfter('=', missingDelimiterValue = "").trim(),
-                                    )
-                                }
-                        }.distinctBy { it.sourceUrl to it.name }
-                if (route.isValid && callback(LoginCookieSnapshot(values = values, rawHeader = rawHeader))) {
+                            parseRawCookieHeaderForProbe(
+                                rawHeader = manager.getCookie(probe.url),
+                                probe = probe,
+                            )
+                        }
+                if (route.isValid && callback(LoginCookieSnapshot(values = values, rawHeader = rawHeader, userAgent = webViewUserAgent))) {
+                    stopLoginWebView()
                     onBack()
                     return@LaunchedEffect
                 }
@@ -196,8 +200,18 @@ private fun ProxyLoginWebView(
         layoutParams = FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT),
         modifier = Modifier.alpha(0.99f).background(MaterialTheme.colorScheme.background).fillMaxSize(),
         client =
-            remember {
+            remember(request, route.key) {
                 object : AccompanistWebViewClient() {
+                    override fun shouldInterceptRequest(
+                        view: AndroidWebView?,
+                        request: WebResourceRequest?,
+                    ): WebResourceResponse? {
+                        if (networkStopped.get() || !route.isValid) {
+                            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+                        }
+                        return super.shouldInterceptRequest(view, request)
+                    }
+
                     override fun shouldOverrideUrlLoading(
                         view: AndroidWebView?,
                         request: WebResourceRequest?,
@@ -220,9 +234,10 @@ private fun ProxyLoginWebView(
                 }
             },
         onCreated = { view ->
+            activeWebView = view
             view.clearCache(true)
             with(view.settings) {
-                userAgentString = userAgent.getValue("user-agent")
+                webViewUserAgent = userAgentString
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 javaScriptCanOpenWindowsAutomatically = false
@@ -230,10 +245,11 @@ private fun ProxyLoginWebView(
                 allowFileAccess = false
                 mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                 cacheMode = WebSettings.LOAD_NO_CACHE
-                blockNetworkLoads = !route.isValid
+                blockNetworkLoads = !route.isValid || networkStopped.get()
             }
             unsubscribe =
                 route.onInvalidated {
+                    networkStopped.set(true)
                     view.post {
                         if (disposed) return@post
                         view.stopLoading()
@@ -243,7 +259,11 @@ private fun ProxyLoginWebView(
                 }
         },
         onDispose = { view ->
+            networkStopped.set(true)
             disposed = true
+            if (activeWebView === view) {
+                activeWebView = null
+            }
             unsubscribe?.invoke()
             unsubscribe = null
             clearLoginWebView(view)
@@ -253,6 +273,8 @@ private fun ProxyLoginWebView(
 
 private fun clearLoginWebView(webView: android.webkit.WebView) {
     webView.stopLoading()
+    webView.settings.blockNetworkLoads = true
+    webView.loadUrl("about:blank")
     webView.clearHistory()
     webView.clearCache(true)
     webView.destroy()

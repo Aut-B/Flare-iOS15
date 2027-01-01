@@ -4,15 +4,20 @@ import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.userActionsMenu
+import dev.dimension.flare.data.datasource.misskey.MISSKEY_CLIP_ID_PARAM
+import dev.dimension.flare.data.datasource.misskey.MISSKEY_CLIP_PAGE_ID
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.misskey.api.model.Antenna
 import dev.dimension.flare.data.network.misskey.api.model.Channel
+import dev.dimension.flare.data.network.misskey.api.model.Clip
 import dev.dimension.flare.data.network.misskey.api.model.DriveFile
 import dev.dimension.flare.data.network.misskey.api.model.EmojiSimple
+import dev.dimension.flare.data.network.misskey.api.model.GalleryPost
 import dev.dimension.flare.data.network.misskey.api.model.Meta200Response
 import dev.dimension.flare.data.network.misskey.api.model.Note
 import dev.dimension.flare.data.network.misskey.api.model.Notification
 import dev.dimension.flare.data.network.misskey.api.model.NotificationType
+import dev.dimension.flare.data.network.misskey.api.model.Page
 import dev.dimension.flare.data.network.misskey.api.model.User
 import dev.dimension.flare.data.network.misskey.api.model.UserList
 import dev.dimension.flare.data.network.misskey.api.model.UserLite
@@ -34,11 +39,13 @@ import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiPoll
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.asTimelinePostItem
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.bindMediaProxy
+import dev.dimension.flare.ui.model.pollOptionPercentage
 import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.model.withProxy
 import dev.dimension.flare.ui.render.RenderBlockStyle
@@ -54,6 +61,7 @@ import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.DeeplinkRoute.Profile.UserNameWithHost
 import dev.dimension.flare.ui.route.DeeplinkRoute.Search
 import dev.dimension.flare.ui.route.toUri
+import io.ktor.http.encodeURLPathPart
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
@@ -419,14 +427,12 @@ private fun Note.renderNotificationPost(accountKey: MicroBlogKey): UiTimelineV2.
     )
 }
 
+internal val Note.isQuote: Boolean
+    get() = text != null || cw != null || replyId != null || poll != null || !fileIds.isNullOrEmpty() || !files.isNullOrEmpty()
+
 internal fun Note.render(accountKey: MicroBlogKey): UiTimelineV2 {
     val wrapperStatus = this.renderStatus(accountKey)
-    val actualStatus =
-        if (!text.isNullOrEmpty() || !files.isNullOrEmpty() || poll != null || cw != null) {
-            this
-        } else {
-            renote ?: this
-        }
+    val actualStatus = if (isQuote) this else renote ?: this
     val topMessage =
         if (actualStatus !== this) {
             val user = user.render(accountKey)
@@ -589,7 +595,7 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
                                 renoteNote.user.host?.takeIf { host -> host.isNotEmpty() } ?: accountKey.host,
                             ),
                         type =
-                            if (text != null || !files.isNullOrEmpty() || cw != null || poll != null) {
+                            if (isQuote) {
                                 ReferenceType.Quote
                             } else {
                                 ReferenceType.Retweet
@@ -752,6 +758,7 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
             ).toImmutableList(),
         poll =
             poll?.let {
+                val totalVotes = poll.choices.sumOf { it.votes.toLong() }
                 UiPoll(
                     // misskey poll doesn't have id
                     id = "",
@@ -761,15 +768,10 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
                                 UiPoll.Option(
                                     title = option.text,
                                     votesCount = option.votes.toLong(),
-                                    percentage =
-                                        option.votes
-                                            .toFloat()
-                                            .div(
-                                                poll.choices.sumOf { it.votes }.toFloat(),
-                                            ).takeUnless { it.isNaN() } ?: 0f,
+                                    percentage = pollOptionPercentage(option.votes.toLong(), totalVotes),
                                 )
                             }.toPersistentList(),
-                    expiresAt = poll.expiresAt ?: Instant.DISTANT_PAST,
+                    expiresAt = poll.expiresAt,
                     multiple = poll.multiple,
                     ownVotes =
                         poll.choices
@@ -810,6 +812,75 @@ private fun Note.renderStatus(accountKey: MicroBlogKey): UiTimelineV2.Post {
     ).bindMediaProxy()
 }
 
+internal fun GalleryPost.render(accountKey: MicroBlogKey): UiTimelineV2.Post {
+    val remoteHost =
+        if (user.host.isNullOrEmpty()) {
+            accountKey.host
+        } else {
+            user.host
+        }
+    val renderedUser = user.render(accountKey)
+    val statusKey = MicroBlogKey("gallery:$id", accountKey.host)
+    val galleryUrl = "https://${accountKey.host}/gallery/$id"
+    val body =
+        buildString {
+            append(title.trim())
+            description?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                if (isNotEmpty()) append("\n\n")
+                append(it)
+            }
+            val cleanedTags = tags.orEmpty().map { it.trim().trimStart('#') }.filter { it.isNotEmpty() }
+            if (cleanedTags.isNotEmpty()) {
+                if (isNotEmpty()) append("\n\n")
+                append(cleanedTags.joinToString(" ") { "#$it" })
+            }
+        }
+    return UiTimelineV2.Post(
+        images =
+            files
+                ?.mapNotNull { file -> file.toUi() }
+                ?.toPersistentList()
+                ?: persistentListOf(),
+        contentWarning = null,
+        user = renderedUser,
+        content =
+            UiTranslatableText(
+                original =
+                    if (body.isNotEmpty()) {
+                        parseMisskeyText(body, accountKey, emptyMap(), remoteHost)
+                    } else {
+                        "".toUiPlainText()
+                    },
+            ),
+        actions =
+            persistentListOf(
+                ActionMenu.Item(
+                    icon = UiIcon.Share,
+                    text = ActionMenu.Item.Text.Localized(ActionMenu.Item.Text.Localized.Type.Share),
+                    clickEvent =
+                        ClickEvent.Deeplink(
+                            DeeplinkRoute.Status
+                                .ShareSheet(
+                                    statusKey = statusKey,
+                                    accountType = AccountType.Specific(accountKey),
+                                    shareUrl = galleryUrl,
+                                ),
+                        ),
+                    actionFamily = PostActionFamily.Share,
+                ),
+            ),
+        poll = null,
+        statusKey = statusKey,
+        card = null,
+        createdAt = (Instant.parseOrNull(createdAt) ?: Instant.fromEpochMilliseconds(0L)).toUi(),
+        visibility = UiTimelineV2.Post.Visibility.Public,
+        sensitive = isSensitive || files?.any { it.isSensitive } == true,
+        clickEvent = ClickEvent.Deeplink(galleryUrl),
+        platformId = MISSKEY_PLATFORM_ID,
+        accountType = accountKey.toAccountType(),
+    ).bindMediaProxy()
+}
+
 private fun DriveFile.toUi(): UiMedia? {
     if (type.startsWith("image/")) {
         return UiMedia.Image(
@@ -847,6 +918,8 @@ internal fun UserLite.render(accountKey: MicroBlogKey): UiProfile {
             id = id,
             host = accountKey.host,
         )
+    val trimmedUsername = username.trim()
+    val isLocalUser = host.isNullOrBlank() || host.equals(accountKey.host, ignoreCase = true)
     return UiProfile(
         avatar = avatarUrl.toUiImage(),
         nameInternal = parseName(name.orEmpty(), accountKey, emojis),
@@ -868,6 +941,7 @@ internal fun UserLite.render(accountKey: MicroBlogKey): UiProfile {
         bottomContent = null,
         platformId = MISSKEY_PLATFORM_ID,
         platformIcon = UiIcon.Misskey.asType(),
+        url = if (isLocalUser && trimmedUsername.isNotEmpty()) "https://${accountKey.host}/@$trimmedUsername" else null,
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile
@@ -892,6 +966,8 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
             host = accountKey.host,
         )
     val sourceLanguages = listOfNotNull(lang).toPersistentList()
+    val trimmedUsername = username.trim()
+    val isLocalUser = host.isNullOrBlank() || host.equals(accountKey.host, ignoreCase = true)
     return UiProfile(
         avatar = avatarUrl.toUiImage(),
         nameInternal = parseName(name.orEmpty(), accountKey, emojis, sourceLanguages),
@@ -942,6 +1018,13 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
                 },
         platformId = MISSKEY_PLATFORM_ID,
         platformIcon = UiIcon.Misskey.asType(),
+        url =
+            url?.trim()?.takeIf { it.isNotEmpty() }
+                ?: if (isLocalUser && trimmedUsername.isNotEmpty()) {
+                    "https://${accountKey.host}/@$trimmedUsername"
+                } else {
+                    null
+                },
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile
@@ -1357,3 +1440,61 @@ internal fun Channel.render(accountKey: MicroBlogKey): UiList.Channel =
         isFollowing = isFollowing,
         isFavorited = isFavorited,
     )
+
+internal fun Clip.render(accountKey: MicroBlogKey): UiTimelineV2.Feed {
+    val clipUrl = "https://${accountKey.host}/clips/$id"
+    val authorName = user.name?.takeIf { it.isNotBlank() } ?: "@${user.username}"
+    val timestamp =
+        lastClippedAt?.let { Instant.parseOrNull(it) }
+            ?: Instant.parseOrNull(createdAt)
+            ?: Instant.fromEpochMilliseconds(0L)
+    return UiTimelineV2
+        .Feed(
+            title = name,
+            description = description?.takeIf { it.isNotBlank() },
+            url = clipUrl,
+            createdAt = timestamp.toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = authorName,
+                    icon = user.avatarUrl,
+                ),
+            clickEvent =
+                ClickEvent.Deeplink(
+                    DeeplinkRoute.Timeline.Page(
+                        accountType = AccountType.Specific(accountKey),
+                        pluginId = MISSKEY_PLATFORM_ID,
+                        platformId = MISSKEY_PLATFORM_ID,
+                        packageHash = "",
+                        pageId = MISSKEY_CLIP_PAGE_ID,
+                        title = UiText.Raw(name),
+                        parameters = mapOf(MISSKEY_CLIP_ID_PARAM to id),
+                    ),
+                ),
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
+}
+
+internal fun Page.render(accountKey: MicroBlogKey): UiTimelineV2.Feed {
+    val host = user.host?.takeIf { it.isNotBlank() } ?: accountKey.host
+    val pageUrl = "https://$host/@${user.username.encodeURLPathPart()}/pages/${name.encodeURLPathPart()}"
+    val authorName = user.name?.takeIf { it.isNotBlank() } ?: "@${user.username}"
+    val timestamp =
+        Instant.parseOrNull(updatedAt)
+            ?: Instant.parseOrNull(createdAt)
+            ?: Instant.fromEpochMilliseconds(0L)
+    return UiTimelineV2
+        .Feed(
+            title = title.ifBlank { name },
+            description = summary?.takeIf { it.isNotBlank() },
+            url = pageUrl,
+            createdAt = timestamp.toUi(),
+            source =
+                UiTimelineV2.Feed.Source(
+                    name = authorName,
+                    icon = user.avatarUrl,
+                ),
+            clickEvent = ClickEvent.Deeplink(DeeplinkRoute.OpenLinkDirectly(pageUrl)),
+            accountType = AccountType.Specific(accountKey),
+        ).bindMediaProxy()
+}

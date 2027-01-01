@@ -3,11 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Weergawe %1$s:</span>
             <ul>
-                <li>Prentvertaling is bygevoeg. Stel ’n vertaaldiens op om tussen die oorspronklike en vertaalde prent te wissel en die resultaat te stoor of te deel.</li>
-                <li>Kies antwoorde en subantwoorde om in te sluit wanneer jy ’n plasing as ’n prent deel, met ondersteuning vir lang prente.</li>
-                <li>Weibo het nou tydlyne vir groepe, vriendekringe en private volglyste, instellings vir plasingsigbaarheid en Live Photo-afspeel. IP-liggingetikette is herstel.</li>
-                <li>Globale instellings en instellings per rekening vir HTTPS- en SOCKS5-instaanbedieners is bygevoeg.</li>
-                <li>Sekere prentlaaifoute, galeryboekmerkaksies en FANBOX-skakelnavigasie is reggestel. Gemengde tydlyne, vertaalvertoning en die onthou van rekeningkeuses is verbeter.</li>
+                <li>Wysig jou profiel en deel profiele as prente.</li>
+                <li>Sien voorskoue van antwoorde in die tydlyn. Bekyk antwoorde, aanhalings, herplasings en laaiks op aparte oortjies by die plasing.</li>
+                <li>Pas reëlspasiëring aan, rangskik media outomaties of versteek die teks in galerymodus.</li>
+                <li>Index-Translate is bygevoeg. Aangehaalde plasings en voorskoue van antwoorde kan ook vertaal word.</li>
+                <li>Kies media met die stelsel se fotokieser of die lêerbestuurder wanneer jy iets plaas.</li>
+                <li>Probleme met prente en reëlbreuke in sekere RSS-artikels en die vertoning van peilingsuitslae op Misskey is reggestel.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Welkom terug!</string>

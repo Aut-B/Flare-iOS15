@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.dimension.flare.data.model.appearance.AppearanceKey
 import dev.dimension.flare.data.model.appearance.AppearancePatch
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.data.repository.SettingsRepository
 import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.model.UiState
@@ -80,6 +81,8 @@ internal interface AppearanceSettingsUpdater : AppearanceState {
     fun clear(key: AppearanceKey<*>)
 
     fun updateFontScale(fontSizeDiff: Float)
+
+    fun updatePostLineSpacing(value: PostLineSpacing)
 }
 
 @Composable
@@ -116,5 +119,7 @@ internal fun appearancePresenter(): AppearanceSettingsUpdater =
                     }
                 }
             }
+
+            override fun updatePostLineSpacing(value: PostLineSpacing) = settingsRepository.savePostLineSpacing(value)
         }
     }

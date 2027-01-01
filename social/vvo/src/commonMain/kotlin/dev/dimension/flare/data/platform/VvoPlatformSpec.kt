@@ -134,11 +134,10 @@ public data object VvoPlatformSpec :
         VVODataSource(
             accountKey = context.accountKey,
             credentialFlow = context.credentialFlow(VVoCredential.serializer()),
-            updateCredential = { credential ->
-                context.updateCredential(
-                    serializer = VVoCredential.serializer(),
-                    credential = credential,
-                )
+            replaceCredential = { expected, updated ->
+                context.mutateCredential(VVoCredential.serializer()) { current ->
+                    updated.takeIf { current == expected }
+                } != null
             },
         )
 

@@ -23,12 +23,12 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     override init(frame: CGRect) {
         super.init(frame: frame)
         expiredLabel.font = .preferredFont(forTextStyle: .caption1)
-        expiredLabel.textColor = .secondaryLabel
+        expiredLabel.textColor = .flarePostSecondaryLabel
         expiredLabel.adjustsFontForContentSizeCategory = true
         expiredLabel.text = String(localized: "poll_expired")
 
         expiresAtLabel.font = .preferredFont(forTextStyle: .caption1)
-        expiresAtLabel.textColor = .secondaryLabel
+        expiresAtLabel.textColor = .flarePostSecondaryLabel
         expiresAtLabel.adjustsFontForContentSizeCategory = true
         expiresAtLabel.text = String(localized: "poll_expires_at")
 
@@ -39,19 +39,26 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(data: UiPoll, absoluteTimestamp: Bool) {
+    func configure(data: UiPoll, absoluteTimestamp: Bool, preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory) {
+        expiredLabel.setPostText(String(localized: "poll_expired"), preferredContentSizeCategory: preferredContentSizeCategory)
+        expiresAtLabel.setPostText(String(localized: "poll_expires_at"), preferredContentSizeCategory: preferredContentSizeCategory)
+        expiresAtTime.postTextContentSizeCategory = preferredContentSizeCategory
+        voteButton.titleLabel?.font = expiredLabel.font
         self.data = data
         self.selectedOption = []
+        let now = UiPoll.currentInstant
+        let isExpired = data.isExpiredAt(now: now)
+        let canVote = data.canVoteAt(now: now)
 
         var optionDesired: [UIView] = []
         for index in 0..<Int(data.options.count) {
             let option = data.options[index]
-            if data.canVote {
+            if canVote {
                 while buttonPool.count <= index {
                     buttonPool.append(PollOptionButton())
                 }
                 let row = buttonPool[index]
-                row.configure(index: index, title: option.title)
+                row.configure(index: index, title: option.title, preferredContentSizeCategory: preferredContentSizeCategory)
                 row.onToggle = { [weak self] idx in
                     guard let self, let data = self.data else { return }
                     if data.multiple {
@@ -75,7 +82,8 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
                     title: option.title,
                     percentage: option.percentage,
                     humanizedPercentage: option.humanizedPercentage,
-                    isOwnVote: data.ownVotes.contains(KotlinInt(value: Int32(index)))
+                    isOwnVote: data.ownVotes.contains(KotlinInt(value: Int32(index))),
+                    preferredContentSizeCategory: preferredContentSizeCategory
                 )
                 optionDesired.append(row)
             }
@@ -84,7 +92,7 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         syncManagedSubviews(parent: self, current: &optionViews, desired: optionDesired)
 
         var footerDesired: [UIView] = []
-        if data.expired {
+        if isExpired {
             footerDesired.append(expiredLabel)
         } else if let expiredAt = data.expiredAt {
             expiresAtTime.absoluteTimestamp = absoluteTimestamp
@@ -93,7 +101,7 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
             footerDesired.append(expiresAtTime)
         }
 
-        if data.canVote {
+        if canVote {
             footerDesired.append(voteButton)
         }
         syncManagedSubviews(parent: self, current: &footerViews, desired: footerDesired)
@@ -109,9 +117,11 @@ final class StatusPollUIView: UIView, ManualLayoutMeasurable, TimelineHeightProv
                 btn.setSelected(selectedOption.contains(btn.index))
             }
         }
+        voteButton.isEnabled = !selectedOption.isEmpty
     }
 
     @objc private func submitVote() {
+        guard !selectedOption.isEmpty else { return }
         onVote?(selectedOption)
     }
 
@@ -187,19 +197,22 @@ private final class PollOptionButton: UIControl, ManualLayoutMeasurable, Timelin
     override init(frame: CGRect) {
         super.init(frame: frame)
 
+        bg.isUserInteractionEnabled = false
         bg.layer.cornerRadius = 8
         bg.layer.cornerCurve = .continuous
         addSubview(bg)
 
         titleLabel.font = .preferredFont(forTextStyle: .caption1)
-        titleLabel.textColor = .flareLabel
+        titleLabel.textColor = .flarePostLabel
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        titleLabel.isUserInteractionEnabled = false
 
-        checkmark.tintColor = .secondaryLabel
+        checkmark.tintColor = .flarePostSecondaryLabel
         checkmark.contentMode = .scaleAspectFit
         checkmark.setContentHuggingPriority(.required, for: .horizontal)
+        checkmark.isUserInteractionEnabled = false
 
         addSubview(titleLabel)
         addSubview(checkmark)
@@ -210,9 +223,9 @@ private final class PollOptionButton: UIControl, ManualLayoutMeasurable, Timelin
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(index: Int, title: String) {
+    func configure(index: Int, title: String, preferredContentSizeCategory: UIContentSizeCategory) {
         self.index = index
-        titleLabel.text = title
+        titleLabel.setPostText(title, preferredContentSizeCategory: preferredContentSizeCategory)
         accessibilityLabel = title
         setSelected(false)
         invalidateIntrinsicContentSize()
@@ -294,17 +307,17 @@ private final class PollOptionResultView: UIView, ManualLayoutMeasurable, Timeli
     override init(frame: CGRect) {
         super.init(frame: frame)
         titleLabel.font = .preferredFont(forTextStyle: .caption1)
-        titleLabel.textColor = .flareLabel
+        titleLabel.textColor = .flarePostLabel
         titleLabel.adjustsFontForContentSizeCategory = true
         titleLabel.numberOfLines = 0
         titleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        check.tintColor = .label
+        check.tintColor = .flarePostLabel
         check.contentMode = .scaleAspectFit
         check.setContentHuggingPriority(.required, for: .horizontal)
 
         pct.font = .preferredFont(forTextStyle: .caption1)
-        pct.textColor = .secondaryLabel
+        pct.textColor = .flarePostSecondaryLabel
         pct.adjustsFontForContentSizeCategory = true
         pct.setContentHuggingPriority(.required, for: .horizontal)
 
@@ -317,9 +330,10 @@ private final class PollOptionResultView: UIView, ManualLayoutMeasurable, Timeli
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(title: String, percentage: Float, humanizedPercentage: String, isOwnVote: Bool) {
-        titleLabel.text = title
-        pct.text = humanizedPercentage
+    func configure(title: String, percentage: Float, humanizedPercentage: String, isOwnVote: Bool,
+                   preferredContentSizeCategory: UIContentSizeCategory) {
+        titleLabel.setPostText(title, preferredContentSizeCategory: preferredContentSizeCategory)
+        pct.setPostText(humanizedPercentage, preferredContentSizeCategory: preferredContentSizeCategory)
         progress.progress = percentage
         check.isHidden = !isOwnVote
         accessibilityLabel = title
@@ -383,5 +397,76 @@ private final class PollOptionResultView: UIView, ManualLayoutMeasurable, Timeli
             progress.frame = CGRect(x: 0, y: rowHeight + progressSpacing, width: width, height: ceil(progressHeight)).integral
         }
         return totalHeight
+    }
+}
+
+// MARK: - Live poll render hashes
+// `UiTimelineV2.renderHash` is lazily cached in Kotlin, so UIKit views and caches
+// mix in live poll expiry/votable state to re-render when a poll expires in memory.
+
+private func combineRenderHash(_ base: Int32, _ value: Int32) -> Int32 {
+    base &* 31 &+ value
+}
+
+private func resolvePollInstant(_ cache: inout KotlinInstant?) -> KotlinInstant {
+    if let cache { return cache }
+    let now = UiPoll.currentInstant
+    cache = now
+    return now
+}
+
+private func mixPollState(into hash: inout Int32, post: UiTimelineV2.Post, now: inout KotlinInstant?) {
+    guard let poll = post.poll else { return }
+    hash = combineRenderHash(hash, poll.livePollStateBits(at: resolvePollInstant(&now)))
+}
+
+private func mixPollState(into hash: inout Int32, item: UiTimelineV2.TimelinePostItem, now: inout KotlinInstant?) {
+    mixPollState(into: &hash, post: item.post, now: &now)
+    if let repost = item.presentation.repost {
+        mixPollState(into: &hash, post: repost, now: &now)
+    }
+    for quote in item.presentation.quotes {
+        mixPollState(into: &hash, post: quote, now: &now)
+    }
+    for parent in item.presentation.inlineParents {
+        mixPollState(into: &hash, item: parent, now: &now)
+    }
+}
+
+extension UiPoll {
+    static var currentInstant: KotlinInstant {
+        KotlinInstant.companion.fromEpochMilliseconds(epochMilliseconds: Int64(Date().timeIntervalSince1970 * 1000))
+    }
+
+    func livePollStateBits(at now: KotlinInstant) -> Int32 {
+        (isExpiredAt(now: now) ? 2 : 0) | (canVoteAt(now: now) ? 1 : 0)
+    }
+}
+
+extension UiTimelineV2 {
+    var liveRenderHash: Int32 {
+        var now: KotlinInstant?
+        return liveRenderHash(now: &now)
+    }
+
+    func liveRenderHash(now: inout KotlinInstant?) -> Int32 {
+        switch onEnum(of: self) {
+        case .post(let post):
+            var hash = post.renderHash
+            mixPollState(into: &hash, post: post, now: &now)
+            return hash
+        case .timelinePostItem(let item):
+            var hash = item.renderHash
+            mixPollState(into: &hash, item: item, now: &now)
+            return hash
+        case .userList(let userList):
+            var hash = userList.renderHash
+            if let post = userList.post {
+                mixPollState(into: &hash, post: post, now: &now)
+            }
+            return hash
+        case .gap, .feed, .user, .message:
+            return renderHash
+        }
     }
 }

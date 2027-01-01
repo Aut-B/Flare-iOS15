@@ -1,7 +1,6 @@
 package dev.dimension.flare.ui.component
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -22,8 +21,11 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentWithReceiverOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,28 +43,15 @@ import compose.icons.fontawesomeicons.solid.Globe
 import compose.icons.fontawesomeicons.solid.LocationDot
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.Robot
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.profile_field_location
-import dev.dimension.flare.compose.ui.profile_field_verified_link
-import dev.dimension.flare.compose.ui.profile_field_website
-import dev.dimension.flare.compose.ui.profile_header_button_blocked
-import dev.dimension.flare.compose.ui.profile_header_button_follow
-import dev.dimension.flare.compose.ui.profile_header_button_following
-import dev.dimension.flare.compose.ui.profile_header_button_is_fans
-import dev.dimension.flare.compose.ui.profile_header_button_request_follow
-import dev.dimension.flare.compose.ui.profile_header_button_requested
-import dev.dimension.flare.compose.ui.profile_mark_bot
-import dev.dimension.flare.compose.ui.profile_mark_cat
-import dev.dimension.flare.compose.ui.profile_mark_locked
-import dev.dimension.flare.compose.ui.profile_mark_verified
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.platform.PlatformErrorButton
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
 import dev.dimension.flare.ui.component.platform.PlatformOutlinedButton
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.component.platform.isBigScreen
-import dev.dimension.flare.ui.component.status.TranslationDisplayBadge
-import dev.dimension.flare.ui.model.TranslationDisplayState
+import dev.dimension.flare.ui.component.status.StatusComponentDefaults
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiRelation
 import dev.dimension.flare.ui.model.UiState
@@ -72,9 +61,12 @@ import dev.dimension.flare.ui.presenter.profile.FollowButtonState
 import dev.dimension.flare.ui.presenter.profile.ProfileState
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
+import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
+import dev.dimension.flare.ui.theme.profileName
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun ProfileHeader(
@@ -85,6 +77,7 @@ public fun ProfileHeader(
     onFollowListClick: (userKey: MicroBlogKey) -> Unit,
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     modifier: Modifier = Modifier,
+    onEditAccountClick: () -> Unit = {},
 ) {
     val isBigScreen: Boolean = isBigScreen()
     ProfileHeader(
@@ -96,6 +89,7 @@ public fun ProfileHeader(
         onBannerClick = onBannerClick,
         onFollowListClick = onFollowListClick,
         onFansListClick = onFansListClick,
+        onEditAccountClick = onEditAccountClick,
     )
 }
 
@@ -109,10 +103,27 @@ public fun ProfileHeader(
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
     modifier: Modifier = Modifier,
     isBigScreen: Boolean = false,
+    useCard: Boolean = !isBigScreen(),
+    cardBelowBanner: Boolean = false,
+    showTranslateButton: Boolean = true,
+    onEditAccountClick: () -> Unit = {},
 ) {
+    // Keep an open menu attached when the loaded header replaces its placeholder.
+    val currentMenu by rememberUpdatedState(menu)
+    val headerMenu =
+        remember {
+            movableContentWithReceiverOf<RowScope> {
+                CompositionLocalProvider(PlatformContentColor provides PlatformTheme.colorScheme.onCard) { currentMenu() }
+            }
+        }
     when (val userState = state.userState) {
         is UiState.Loading -> {
-            ProfileHeaderLoading(modifier = modifier, withStatusBarHeight = true)
+            ProfileHeaderLoading(
+                modifier = modifier,
+                withStatusBarHeight = true,
+                menu = headerMenu,
+                cardBelowBanner = cardBelowBanner,
+            )
         }
 
         is UiState.Error -> {
@@ -129,12 +140,17 @@ public fun ProfileHeader(
                 onFollowClick = state::follow,
                 onUnfollowClick = state::unfollow,
                 isMe = state.isMe,
-                menu = menu,
+                accountSettingsAvailability = state.accountSettingsAvailability,
+                menu = headerMenu,
                 expandMatrices = isBigScreen,
+                useCard = useCard,
+                cardBelowBanner = cardBelowBanner,
+                showTranslateButton = showTranslateButton,
                 onAvatarClick = onAvatarClick,
                 onBannerClick = onBannerClick,
                 onFollowListClick = onFollowListClick,
                 onFansListClick = onFansListClick,
+                onEditAccountClick = onEditAccountClick,
             )
         }
     }
@@ -151,11 +167,16 @@ private fun ProfileHeaderSuccess(
     onAvatarClick: () -> Unit,
     onBannerClick: () -> Unit,
     isMe: UiState<Boolean>,
+    accountSettingsAvailability: AccountSettingsAvailability,
     menu: @Composable RowScope.() -> Unit,
     onFollowListClick: (userKey: MicroBlogKey) -> Unit,
     onFansListClick: (userKey: MicroBlogKey) -> Unit,
+    onEditAccountClick: () -> Unit,
+    useCard: Boolean,
+    cardBelowBanner: Boolean,
     modifier: Modifier = Modifier,
     expandMatrices: Boolean = false,
+    showTranslateButton: Boolean = true,
 ) {
     val uriLauncher = LocalUriHandler.current
     CommonProfileHeader(
@@ -165,6 +186,8 @@ private fun ProfileHeaderSuccess(
         displayName = user.name,
         userKey = user.key,
         handle = user.handle,
+        useCard = useCard,
+        cardBelowBanner = cardBelowBanner,
         headerTrailing = {
             isMe.onSuccess {
                 if (!it) {
@@ -182,7 +205,7 @@ private fun ProfileHeaderSuccess(
 //                                    shape = ButtonDefaults.filledTonalShape,
                                     ),
                             ) {
-                                PlatformText(text = stringResource(Res.string.profile_header_button_follow))
+                                PlatformText(text = composeString(ComposeUiString.profile_header_button_follow))
                             }
                         }
 
@@ -211,7 +234,7 @@ private fun ProfileHeaderSuccess(
                                                     )
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_blocked))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_blocked))
                                             }
                                         }
 
@@ -221,7 +244,7 @@ private fun ProfileHeaderSuccess(
                                                     onUnfollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_following))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_following))
                                             }
                                         }
 
@@ -231,7 +254,7 @@ private fun ProfileHeaderSuccess(
                                                     onUnfollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_requested))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_requested))
                                             }
                                         }
 
@@ -241,7 +264,7 @@ private fun ProfileHeaderSuccess(
                                                     onFollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_request_follow))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_request_follow))
                                             }
                                         }
 
@@ -251,20 +274,32 @@ private fun ProfileHeaderSuccess(
                                                     onFollowClick.invoke(user.key)
                                                 },
                                             ) {
-                                                PlatformText(text = stringResource(Res.string.profile_header_button_follow))
+                                                PlatformText(text = composeString(ComposeUiString.profile_header_button_follow))
                                             }
                                         }
                                     }
                                 }
                                 if (relationState.takeSuccess()?.isFans == true) {
                                     PlatformText(
-                                        text = stringResource(Res.string.profile_header_button_is_fans),
+                                        text = composeString(ComposeUiString.profile_header_button_is_fans),
                                         textAlign = TextAlign.Center,
                                         style = PlatformTheme.typography.caption,
                                     )
                                 }
                             }
                         }
+                    }
+                } else if (accountSettingsAvailability.isAvailable) {
+                    PlatformOutlinedButton(
+                        onClick = onEditAccountClick,
+                    ) {
+                        val labelRes =
+                            if (accountSettingsAvailability.canEditProfile) {
+                                ComposeUiString.account_edit_profile
+                            } else {
+                                ComposeUiString.account_settings_title
+                            }
+                        PlatformText(text = composeString(labelRes))
                     }
                 }
             }
@@ -297,108 +332,53 @@ private fun ProfileHeaderSuccess(
             }
         },
         handleTrailing = {
-            user.mark.fastForEach {
-                when (it) {
-                    UiProfile.Mark.Verified -> {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.CircleCheck,
-                            contentDescription = stringResource(Res.string.profile_mark_verified),
-                            modifier =
-                                Modifier
-                                    .size(12.dp),
-                            tint = Color.Blue,
-                        )
-                    }
-
-                    UiProfile.Mark.Cat -> {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Cat,
-                            contentDescription = stringResource(Res.string.profile_mark_cat),
-                            tint = PlatformTheme.colorScheme.caption,
-                            modifier =
-                                Modifier
-                                    .size(12.dp),
-                        )
-                    }
-
-                    UiProfile.Mark.Bot -> {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Robot,
-                            contentDescription = stringResource(Res.string.profile_mark_bot),
-                            tint = PlatformTheme.colorScheme.caption,
-                            modifier =
-                                Modifier
-                                    .size(12.dp),
-                        )
-                    }
-
-                    UiProfile.Mark.Locked -> {
-                        FAIcon(
-                            imageVector = FontAwesomeIcons.Solid.Lock,
-                            contentDescription = stringResource(Res.string.profile_mark_locked),
-                            tint = PlatformTheme.colorScheme.caption,
-                            modifier =
-                                Modifier
-                                    .size(12.dp),
-                        )
-                    }
-                }
-            }
-            AnimatedVisibility(user.translationDisplayState != TranslationDisplayState.Hidden) {
-                TranslationDisplayBadge(
-                    state = user.translationDisplayState,
-                )
-            }
+            ProfileMarksAndTranslation(user)
         },
         content = {
-            user.description?.let {
-                SelectionContainer {
-                    RichText(
-                        text = it,
-                    )
-                }
-            }
-            when (val content = user.bottomContent) {
-                is UiProfile.BottomContent.Fields -> {
-                    UserFields(
-                        fields = content.fields,
-                        modifier =
-                            Modifier
-                                .background(PlatformTheme.colorScheme.cardAlt)
-                                .ignoreHorizontalParentPadding(screenHorizontalPadding)
-                                .padding(vertical = 8.dp)
-                                .fillMaxWidth(),
-                    )
-                }
-
-                is UiProfile.BottomContent.Iconify -> {
-                    content.items.forEach { (key, value) ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            val (icon, iconDescriptionResource) =
-                                when (key) {
-                                    UiProfile.BottomContent.Iconify.Icon.Location -> {
-                                        FontAwesomeIcons.Solid.LocationDot to Res.string.profile_field_location
-                                    }
-
-                                    UiProfile.BottomContent.Iconify.Icon.Url -> {
-                                        FontAwesomeIcons.Solid.Globe to Res.string.profile_field_website
-                                    }
-
-                                    UiProfile.BottomContent.Iconify.Icon.Verify -> {
-                                        FontAwesomeIcons.Solid.CircleCheck to Res.string.profile_field_verified_link
+            val showOriginal = LocalTimelineAppearance.current.aiConfig.showOriginalWithTranslation
+            val descriptions = user.visibleDescriptions(showOriginal).filter { !it.isEmpty }
+            val translationBar = user.translationBar?.takeIf { showTranslateButton }
+            if (translationBar != null || descriptions.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    translationBar?.let { bar ->
+                        TranslationBar(state = bar)
+                    }
+                    if (descriptions.isNotEmpty()) {
+                        val isBilingual = descriptions.size > 1
+                        SelectionContainer {
+                            Column(
+                                verticalArrangement =
+                                    Arrangement.spacedBy(
+                                        if (isBilingual) BilingualTextDefaults.Spacing else 8.dp,
+                                    ),
+                            ) {
+                                descriptions.forEachIndexed { index, text ->
+                                    val isOriginalInBilingual = isBilingual && index == 0
+                                    RichText(
+                                        text = text,
+                                        color =
+                                            if (isOriginalInBilingual) {
+                                                StatusComponentDefaults.secondaryColor
+                                            } else {
+                                                PlatformContentColor.current
+                                            },
+                                        textStyle =
+                                            if (isOriginalInBilingual) {
+                                                PlatformTextStyle.current.asBilingualOriginal()
+                                            } else {
+                                                PlatformTextStyle.current
+                                            },
+                                    )
+                                    if (isOriginalInBilingual) {
+                                        BilingualDivider()
                                     }
                                 }
-                            FAIcon(icon, contentDescription = stringResource(iconDescriptionResource))
-                            RichText(text = value)
+                            }
                         }
                     }
                 }
-
-                null -> {}
             }
+            ProfileBottomContent(user.bottomContent)
             MatricesDisplay(
                 data = user.matrices,
                 expanded = expandMatrices,
@@ -414,6 +394,102 @@ private fun ProfileHeaderSuccess(
 }
 
 @Composable
+internal fun RowScope.ProfileMarksAndTranslation(user: UiProfile) {
+    user.mark.fastForEach {
+        when (it) {
+            UiProfile.Mark.Verified -> {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.CircleCheck,
+                    contentDescription = composeString(ComposeUiString.profile_mark_verified),
+                    modifier =
+                        Modifier
+                            .size(12.dp),
+                    tint = Color.Blue,
+                )
+            }
+
+            UiProfile.Mark.Cat -> {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.Cat,
+                    contentDescription = composeString(ComposeUiString.profile_mark_cat),
+                    tint = PlatformTheme.colorScheme.caption,
+                    modifier =
+                        Modifier
+                            .size(12.dp),
+                )
+            }
+
+            UiProfile.Mark.Bot -> {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.Robot,
+                    contentDescription = composeString(ComposeUiString.profile_mark_bot),
+                    tint = PlatformTheme.colorScheme.caption,
+                    modifier =
+                        Modifier
+                            .size(12.dp),
+                )
+            }
+
+            UiProfile.Mark.Locked -> {
+                FAIcon(
+                    imageVector = FontAwesomeIcons.Solid.Lock,
+                    contentDescription = composeString(ComposeUiString.profile_mark_locked),
+                    tint = PlatformTheme.colorScheme.caption,
+                    modifier =
+                        Modifier
+                            .size(12.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun ProfileBottomContent(bottomContent: UiProfile.BottomContent?) {
+    when (bottomContent) {
+        is UiProfile.BottomContent.Fields -> {
+            UserFields(
+                fields = bottomContent.fields,
+                modifier =
+                    Modifier
+                        .background(PlatformTheme.colorScheme.cardAlt)
+                        .ignoreHorizontalParentPadding(screenHorizontalPadding)
+                        .padding(vertical = 8.dp)
+                        .fillMaxWidth(),
+            )
+        }
+
+        is UiProfile.BottomContent.Iconify -> {
+            bottomContent.items.forEach { (key, value) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val (icon, iconDescriptionResource) =
+                        when (key) {
+                            UiProfile.BottomContent.Iconify.Icon.Location -> {
+                                FontAwesomeIcons.Solid.LocationDot to ComposeUiString.profile_field_location
+                            }
+
+                            UiProfile.BottomContent.Iconify.Icon.Url -> {
+                                FontAwesomeIcons.Solid.Globe to ComposeUiString.profile_field_website
+                            }
+
+                            UiProfile.BottomContent.Iconify.Icon.Verify -> {
+                                FontAwesomeIcons.Solid.CircleCheck to ComposeUiString.profile_field_verified_link
+                            }
+                        }
+                    FAIcon(icon, contentDescription = composeString(iconDescriptionResource))
+                    RichText(text = value)
+                }
+            }
+        }
+
+        null -> {}
+    }
+}
+
+@Composable
 private fun ProfileHeaderError() {
 }
 
@@ -421,6 +497,8 @@ private fun ProfileHeaderError() {
 public fun ProfileHeaderLoading(
     withStatusBarHeight: Boolean,
     modifier: Modifier = Modifier,
+    menu: @Composable RowScope.() -> Unit = {},
+    cardBelowBanner: Boolean = false,
 ) {
     val statusBarHeight =
         with(LocalDensity.current) {
@@ -437,7 +515,7 @@ public fun ProfileHeaderLoading(
         modifier =
             modifier
 //                .background(MaterialTheme.colorScheme.surfaceColorAtElevation(3.dp))
-                .padding(bottom = 8.dp),
+                .padding(bottom = if (cardBelowBanner) 0.dp else 8.dp),
     ) {
         Box(
             modifier =
@@ -446,18 +524,22 @@ public fun ProfileHeaderLoading(
                     .height(actualBannerHeight)
                     .placeholder(true),
         )
+        if (cardBelowBanner) {
+            ProfileHeaderBodyCard(bannerHeight = actualBannerHeight)
+        }
         // avatar
         Column(
             modifier =
                 Modifier
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .profileHeaderBodyInset(cardBelowBanner),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = screenHorizontalPadding),
+                        .padding(start = screenHorizontalPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Box(
@@ -483,7 +565,7 @@ public fun ProfileHeaderLoading(
                 ) {
                     PlatformText(
                         text = "Loading user",
-                        style = PlatformTheme.typography.title,
+                        style = PlatformTheme.typography.profileName,
                         modifier = Modifier.placeholder(true),
                     )
                     PlatformText(
@@ -492,6 +574,7 @@ public fun ProfileHeaderLoading(
                         modifier = Modifier.placeholder(true),
                     )
                 }
+                Row(modifier = Modifier.padding(top = actualBannerHeight), content = menu)
             }
             PlatformText(
                 text = "Lorem Ipsum is simply dummy text",

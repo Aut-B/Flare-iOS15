@@ -8,7 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import dev.dimension.flare.common.combineLatestFlowLists
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsAvailability
 import dev.dimension.flare.data.datasource.microblog.accountProfileFlow
+import dev.dimension.flare.data.datasource.microblog.capabilities
 import dev.dimension.flare.data.repository.AccountRepository
 import dev.dimension.flare.data.repository.accountServiceFlow
 import dev.dimension.flare.di.koinInject
@@ -27,11 +29,16 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("accounts")
 public class AccountsPresenter : PresenterBase<AccountsState>() {
     private val accountRepository: AccountRepository by koinInject()
@@ -56,20 +63,24 @@ public class AccountsPresenter : PresenterBase<AccountsState>() {
                         AccountType.Specific(account.accountKey),
                         accountRepository,
                     ).flatMapLatest { service ->
-                        val profileFlow = service.accountProfileFlow()
-                        if (profileFlow != null) {
-                            profileFlow.map { user ->
-                                AccountsState.AccountItem(
-                                    account = account,
-                                    profile = user,
+                        val availabilityFlow =
+                            service.capabilities.accountSettings
+                                ?.availability
+                                ?.catch { emit(AccountSettingsAvailability()) }
+                                ?.distinctUntilChanged()
+                                ?: flowOf(AccountSettingsAvailability())
+                        val profileFlow =
+                            service
+                                .accountProfileFlow()
+                                ?.catch { emit(UiState.Error(it)) }
+                                ?: flowOf(
+                                    UiState.Error(IllegalStateException("Account service is not authenticated user data source")),
                                 )
-                            }
-                        } else {
-                            flowOf(
-                                AccountsState.AccountItem(
-                                    account = account,
-                                    profile = UiState.Error(IllegalStateException("Account service is not authenticated user data source")),
-                                ),
+                        combine(profileFlow, availabilityFlow) { user, availability ->
+                            AccountsState.AccountItem(
+                                account = account,
+                                profile = user,
+                                accountSettingsAvailability = availability,
                             )
                         }
                     }
@@ -135,5 +146,7 @@ public interface AccountsState {
     public data class AccountItem(
         val account: UiAccount,
         val profile: UiState<UiProfile>,
+        @WebIgnore
+        val accountSettingsAvailability: AccountSettingsAvailability = AccountSettingsAvailability(),
     )
 }

@@ -4,7 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentTweet(
+internal class InboxConversationTimelineMessageDataAttachmentTweet(
     @SerialName(value = "id")
     val id: String? = null,
     @SerialName(value = "url")

@@ -2,6 +2,7 @@ package dev.dimension.flare.ui.screen.login
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,28 +57,6 @@ import compose.icons.fontawesomeicons.solid.Xmark
 import dev.dimension.flare.common.onEmpty
 import dev.dimension.flare.common.onLoading
 import dev.dimension.flare.common.onSuccess
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.eula_privacy_policy
-import dev.dimension.flare.compose.ui.login_agreement
-import dev.dimension.flare.compose.ui.login_expired
-import dev.dimension.flare.compose.ui.login_expired_message
-import dev.dimension.flare.compose.ui.mastodon_login_verify_message
-import dev.dimension.flare.compose.ui.nostr_login_qr_button
-import dev.dimension.flare.compose.ui.nostr_login_qr_hint
-import dev.dimension.flare.compose.ui.nostr_login_qr_link_label
-import dev.dimension.flare.compose.ui.nostr_login_qr_waiting
-import dev.dimension.flare.compose.ui.service_select_clear
-import dev.dimension.flare.compose.ui.service_select_compatibility_warning
-import dev.dimension.flare.compose.ui.service_select_detected_platform
-import dev.dimension.flare.compose.ui.service_select_detecting_platform
-import dev.dimension.flare.compose.ui.service_select_empty_message
-import dev.dimension.flare.compose.ui.service_select_instance_input_placeholder
-import dev.dimension.flare.compose.ui.service_select_search
-import dev.dimension.flare.compose.ui.service_select_unknown_platform
-import dev.dimension.flare.compose.ui.service_select_welcome_hint
-import dev.dimension.flare.compose.ui.service_select_welcome_list_hint
-import dev.dimension.flare.compose.ui.service_select_welcome_message
-import dev.dimension.flare.compose.ui.service_select_welcome_title
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.NetworkImage
@@ -109,15 +89,17 @@ import dev.dimension.flare.ui.presenter.login.LoginField
 import dev.dimension.flare.ui.presenter.login.LoginFieldType
 import dev.dimension.flare.ui.presenter.login.LoginFlowPresenter
 import dev.dimension.flare.ui.presenter.login.LoginMethodSpec
+import dev.dimension.flare.ui.presenter.login.LoginQrCode
 import dev.dimension.flare.ui.presenter.login.ReloginPresenter
 import dev.dimension.flare.ui.presenter.login.ReloginTarget
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.distinctUntilChanged
 import moe.tlaster.precompose.molecule.producePresenter
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun ServiceSelectionScreenContent(
@@ -140,6 +122,7 @@ public fun ServiceSelectionScreenContent(
         columns = StaggeredGridCells.Adaptive(300.dp),
         contentPadding = contentPadding,
         forceCardMode = true,
+        cardGridPadding = screenHorizontalPadding,
     ) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(
@@ -150,11 +133,11 @@ public fun ServiceSelectionScreenContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 PlatformText(
-                    text = stringResource(Res.string.service_select_welcome_title),
+                    text = composeString(ComposeUiString.service_select_welcome_title),
                     style = PlatformTheme.typography.headline,
                 )
                 PlatformText(
-                    text = stringResource(Res.string.service_select_welcome_message),
+                    text = composeString(ComposeUiString.service_select_welcome_message),
                     textAlign = TextAlign.Center,
                 )
                 PlatformTextField(
@@ -166,7 +149,7 @@ public fun ServiceSelectionScreenContent(
                             keyboardType = KeyboardType.Uri,
                         ),
                     placeholder = {
-                        PlatformText(text = stringResource(Res.string.service_select_instance_input_placeholder))
+                        PlatformText(text = composeString(ComposeUiString.service_select_instance_input_placeholder))
                     },
                     trailingIcon = {
                         PlatformIconButton(onClick = {
@@ -177,12 +160,12 @@ public fun ServiceSelectionScreenContent(
                             if (state.instanceInputState.text.any()) {
                                 FAIcon(
                                     imageVector = FontAwesomeIcons.Solid.Xmark,
-                                    contentDescription = stringResource(Res.string.service_select_clear),
+                                    contentDescription = composeString(ComposeUiString.service_select_clear),
                                 )
                             } else {
                                 FAIcon(
                                     imageVector = FontAwesomeIcons.Solid.MagnifyingGlass,
-                                    contentDescription = stringResource(Res.string.service_select_search),
+                                    contentDescription = composeString(ComposeUiString.service_select_search),
                                 )
                             }
                         }
@@ -194,16 +177,16 @@ public fun ServiceSelectionScreenContent(
                                 TabIcon(
                                     icon = it.platformIcon,
                                     size = 24.dp,
-                                    contentDescription = stringResource(Res.string.service_select_detected_platform, it.platformId),
+                                    contentDescription = composeString(ComposeUiString.service_select_detected_platform, it.platformId),
                                 )
                             }.onError {
                                 FAIcon(
                                     imageVector = FontAwesomeIcons.Solid.CircleQuestion,
-                                    contentDescription = stringResource(Res.string.service_select_unknown_platform),
+                                    contentDescription = composeString(ComposeUiString.service_select_unknown_platform),
                                 )
                             }.onLoading {
                                 val detectingPlatformDescription =
-                                    stringResource(Res.string.service_select_detecting_platform)
+                                    composeString(ComposeUiString.service_select_detecting_platform)
                                 PlatformCircularProgressIndicator(
                                     modifier =
                                         Modifier.size(24.dp).semantics {
@@ -216,7 +199,7 @@ public fun ServiceSelectionScreenContent(
                     lineLimits = TextFieldLineLimits.SingleLine,
                 )
                 PlatformText(
-                    stringResource(Res.string.service_select_welcome_hint),
+                    composeString(ComposeUiString.service_select_welcome_hint),
                     textAlign = TextAlign.Center,
                     style = PlatformTheme.typography.caption,
                 )
@@ -229,8 +212,8 @@ public fun ServiceSelectionScreenContent(
                         state.detectedPlatformId.takeSuccess()?.let {
                             if (it.compatibleMode) {
                                 PlatformText(
-                                    stringResource(
-                                        Res.string.service_select_compatibility_warning,
+                                    composeString(
+                                        ComposeUiString.service_select_compatibility_warning,
                                         it.software,
                                     ),
                                     textAlign = TextAlign.Center,
@@ -266,7 +249,7 @@ public fun ServiceSelectionScreenContent(
 
             item(span = StaggeredGridItemSpan.FullLine) {
                 PlatformText(
-                    text = stringResource(Res.string.service_select_welcome_list_hint),
+                    text = composeString(ComposeUiString.service_select_welcome_list_hint),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -298,7 +281,7 @@ public fun ServiceSelectionScreenContent(
                 }.onEmpty {
                     items(1) {
                         PlatformText(
-                            text = stringResource(Res.string.service_select_empty_message),
+                            text = composeString(ComposeUiString.service_select_empty_message),
                             style = PlatformTheme.typography.title,
                             textAlign = TextAlign.Center,
                             modifier =
@@ -373,6 +356,7 @@ public fun ReloginScreenContent(
         columns = StaggeredGridCells.Adaptive(300.dp),
         contentPadding = contentPadding,
         forceCardMode = true,
+        cardGridPadding = screenHorizontalPadding,
     ) {
         item(span = StaggeredGridItemSpan.FullLine) {
             Column(
@@ -387,7 +371,7 @@ public fun ReloginScreenContent(
                     size = 36.dp,
                 )
                 PlatformText(
-                    text = stringResource(Res.string.login_expired),
+                    text = composeString(ComposeUiString.login_expired),
                     style = PlatformTheme.typography.headline,
                     textAlign = TextAlign.Center,
                 )
@@ -397,7 +381,7 @@ public fun ReloginScreenContent(
                     style = PlatformTheme.typography.title,
                 )
                 PlatformText(
-                    text = stringResource(Res.string.login_expired_message),
+                    text = composeString(ComposeUiString.login_expired_message),
                     textAlign = TextAlign.Center,
                     style = PlatformTheme.typography.caption,
                 )
@@ -547,14 +531,20 @@ internal fun LoginFlowContent(
                 )
             }
         }
-        qrContent?.takeIf { !flowState.loading && flowState.error == null }?.let {
+        val qrCode = flowState.qrCode
+        val visibleQr = if (qrCode != null) qrCode.content else qrContent
+        visibleQr?.takeIf { !flowState.loading && flowState.error == null }?.let {
             QrLoginContent(
                 content = it,
+                qrCode = qrCode,
                 onDismiss = {
                     state.clear()
                     onQrDismiss()
                 },
             )
+        }
+        if (qrCode != null && qrCode.content == null) {
+            PlatformText(text = composeString(ComposeUiString.plugin_login_qr_expired), textAlign = TextAlign.Center)
         }
         flowState.actions.fastForEach { action ->
             PlatformFilledTonalButton(
@@ -578,7 +568,7 @@ internal fun LoginFlowContent(
         }
         if (flowState.loading) {
             PlatformText(
-                text = stringResource(Res.string.mastodon_login_verify_message),
+                text = composeString(ComposeUiString.mastodon_login_verify_message),
                 textAlign = TextAlign.Center,
             )
             PlatformLinearProgressIndicator()
@@ -687,6 +677,7 @@ private fun LoginFieldInput(
 @Composable
 private fun QrLoginContent(
     content: String,
+    qrCode: LoginQrCode?,
     onDismiss: () -> Unit,
 ) {
     Column(
@@ -695,40 +686,65 @@ private fun QrLoginContent(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         PlatformText(
-            text = stringResource(Res.string.nostr_login_qr_hint),
+            text =
+                if (qrCode == null) {
+                    composeString(ComposeUiString.nostr_login_qr_hint)
+                } else {
+                    qrCode.hint?.resolveText() ?: composeString(ComposeUiString.plugin_login_qr_hint)
+                },
             textAlign = TextAlign.Center,
             style = PlatformTheme.typography.caption,
         )
         Image(
             painter = rememberQrCodePainter(content),
-            contentDescription = stringResource(Res.string.nostr_login_qr_button),
-            modifier = Modifier.size(220.dp),
+            contentDescription =
+                composeString(
+                    if (qrCode == null) {
+                        ComposeUiString.nostr_login_qr_button
+                    } else {
+                        ComposeUiString.plugin_login_qr_label
+                    },
+                ),
+            modifier =
+                Modifier
+                    .size(220.dp)
+                    .background(Color.White, RoundedCornerShape(8.dp))
+                    .padding(20.dp),
         )
         PlatformText(
-            text = stringResource(Res.string.nostr_login_qr_waiting),
+            text =
+                composeString(
+                    when {
+                        qrCode == null -> ComposeUiString.nostr_login_qr_waiting
+                        qrCode.scanned -> ComposeUiString.plugin_login_qr_scanned
+                        else -> ComposeUiString.plugin_login_qr_waiting
+                    },
+                ),
             textAlign = TextAlign.Center,
         )
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            PlatformText(
-                text = stringResource(Res.string.nostr_login_qr_link_label),
-                style = PlatformTheme.typography.caption,
-            )
-            SelectionContainer {
+        if (qrCode == null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
                 PlatformText(
-                    text = content,
-                    textAlign = TextAlign.Center,
+                    text = composeString(ComposeUiString.nostr_login_qr_link_label),
                     style = PlatformTheme.typography.caption,
                 )
+                SelectionContainer {
+                    PlatformText(
+                        text = content,
+                        textAlign = TextAlign.Center,
+                        style = PlatformTheme.typography.caption,
+                    )
+                }
             }
-        }
-        PlatformFilledTonalButton(
-            onClick = onDismiss,
-            modifier = Modifier.width(300.dp),
-        ) {
-            PlatformText(text = stringResource(UiStrings.Cancel.res))
+            PlatformFilledTonalButton(
+                onClick = onDismiss,
+                modifier = Modifier.width(300.dp),
+            ) {
+                PlatformText(text = composeString(UiStrings.Cancel.res))
+            }
         }
     }
 }
@@ -813,8 +829,8 @@ private fun LoginAgreement(
     modifier: Modifier = Modifier,
 ) {
     val url = agreementUrl(platformId, host) ?: return
-    val linkText = stringResource(Res.string.eula_privacy_policy)
-    val fullText = stringResource(Res.string.login_agreement, linkText)
+    val linkText = composeString(ComposeUiString.eula_privacy_policy)
+    val fullText = composeString(ComposeUiString.login_agreement, linkText)
     val color = PlatformTheme.colorScheme.primary
     val annotatedString =
         remember(platformId, host, url, linkText, fullText, color) {

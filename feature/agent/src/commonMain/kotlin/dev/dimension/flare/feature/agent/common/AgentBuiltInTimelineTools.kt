@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiProfile
@@ -11,8 +9,8 @@ import kotlinx.serialization.Serializable
 
 internal class ListBuiltInTimelinesTool(
     private val session: AgentToolSession,
-) : SimpleTool<ListBuiltInTimelinesTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<ListBuiltInTimelinesTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "List built-in timeline tabs exposed by the user's signed-in social accounts.",
     ) {
@@ -57,8 +55,8 @@ internal class ListBuiltInTimelinesTool(
 
 internal class LoadBuiltInTimelineTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadBuiltInTimelineTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadBuiltInTimelineTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description = "Load timeline items from a built-in timeline exposed by a signed-in account.",
     ) {

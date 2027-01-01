@@ -1,8 +1,6 @@
 package dev.dimension.flare.feature.agent.common
 
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.annotations.LLMDescription
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datasource.microblog.NotificationFilter
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.model.MicroBlogKey
@@ -15,8 +13,8 @@ import kotlinx.serialization.Serializable
 
 internal class LoadNotificationsTool(
     private val session: AgentToolSession,
-) : SimpleTool<LoadNotificationsTool.Args>(
-        argsType = typeToken<Args>(),
+) : FlareSimpleTool<LoadNotificationsTool.Args>(
+        argsSerializer = Args.serializer(),
         name = NAME,
         description =
             "Load notification timeline items from the user's notification-capable signed-in social accounts. " +

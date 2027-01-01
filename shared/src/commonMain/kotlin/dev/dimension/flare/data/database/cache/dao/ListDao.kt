@@ -7,7 +7,7 @@ import androidx.room3.Insert
 import androidx.room3.OnConflictStrategy
 import androidx.room3.Query
 import androidx.room3.Transaction
-import androidx.room3.paging.PagingSourceDaoReturnTypeConverter
+import dev.dimension.flare.data.database.ReaderFirstPagingSourceDaoReturnTypeConverter
 import dev.dimension.flare.data.database.cache.model.DbList
 import dev.dimension.flare.data.database.cache.model.DbListMember
 import dev.dimension.flare.data.database.cache.model.DbListMemberWithContent
@@ -19,7 +19,7 @@ import dev.dimension.flare.model.MicroBlogKey
 import kotlinx.coroutines.flow.Flow
 
 @Dao
-@DaoReturnTypeConverters(PagingSourceDaoReturnTypeConverter::class)
+@DaoReturnTypeConverters(ReaderFirstPagingSourceDaoReturnTypeConverter::class)
 internal interface ListDao {
     @Transaction
     @Query(
@@ -31,11 +31,21 @@ internal interface ListDao {
     @Query("SELECT * FROM DbListPaging WHERE pagingKey = :pagingKey")
     fun getListKeysFlow(pagingKey: String): Flow<List<DbListWithContent>>
 
+    @Transaction
+    @Query("SELECT * FROM DbListPaging WHERE pagingKey = :pagingKey")
+    suspend fun getListKeysSync(pagingKey: String): List<DbListWithContent>
+
     @Query("SELECT * FROM DbList WHERE listKey = :listKey AND accountType = :accountType")
     fun getList(
         listKey: MicroBlogKey,
         accountType: DbAccountType,
     ): Flow<DbList?>
+
+    @Query("SELECT * FROM DbList WHERE listKey = :listKey AND accountType = :accountType")
+    suspend fun getListSync(
+        listKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbList?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllPaging(timelines: List<DbListPaging>)
@@ -102,8 +112,19 @@ internal interface ListDao {
     )
     fun getListMembersFlow(listKey: MicroBlogKey): Flow<List<DbListMemberWithContent>>
 
+    @Transaction
+    @Query(
+        "SELECT DbListMember.* FROM DbListMember " +
+            "INNER JOIN DbUser ON DbUser.userKey = DbListMember.memberKey " +
+            "WHERE DbListMember.listKey = :listKey",
+    )
+    suspend fun getListMembersSync(listKey: MicroBlogKey): List<DbListMemberWithContent>
+
     @Query("SELECT memberKey FROM DbListMember WHERE listKey = :listKey")
     fun getListMemberKeysFlow(listKey: MicroBlogKey): Flow<List<MicroBlogKey>>
+
+    @Query("SELECT memberKey FROM DbListMember WHERE listKey = :listKey")
+    suspend fun getListMemberKeysSync(listKey: MicroBlogKey): List<MicroBlogKey>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAllMember(members: List<DbListMember>)
@@ -123,5 +144,9 @@ internal interface ListDao {
 
     @Transaction
     @Query("SELECT * FROM DbUser WHERE userKey = :userKey")
-    fun getUserByKeyFlow(userKey: MicroBlogKey): Flow<DbUserWithListMembership>
+    fun getUserByKeyFlow(userKey: MicroBlogKey): Flow<DbUserWithListMembership?>
+
+    @Transaction
+    @Query("SELECT * FROM DbUser WHERE userKey = :userKey")
+    suspend fun getUserByKeySync(userKey: MicroBlogKey): DbUserWithListMembership?
 }

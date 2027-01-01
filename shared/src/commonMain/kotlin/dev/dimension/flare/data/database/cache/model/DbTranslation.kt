@@ -15,9 +15,8 @@ import kotlinx.serialization.Serializable
 
 @Entity(
     indices = [
-        Index(value = ["entityType", "entityKey", "targetLanguage"], unique = true),
-        Index(value = ["entityType", "entityKey"]),
-        Index(value = ["status"]),
+        Index(value = ["entityKey", "entityType", "targetLanguage"], unique = true),
+        Index(value = ["status", "updatedAt"]),
         Index(value = ["targetLanguage"]),
     ],
 )
@@ -28,13 +27,13 @@ internal data class DbTranslation(
     val sourceHash: String,
     val status: TranslationStatus,
     val displayMode: TranslationDisplayMode = TranslationDisplayMode.Auto,
-    @ColumnInfo(typeAffinity = ColumnInfo.TEXT)
-    val payload: TranslationPayload? = null,
     val statusReason: String? = null,
     val attemptCount: Int = 0,
     val updatedAt: Long,
     @PrimaryKey
     val id: String = "${entityType.name}:$entityKey:$targetLanguage",
+    @ColumnInfo(typeAffinity = ColumnInfo.TEXT)
+    val payload: TranslationPayload? = null,
 )
 
 @Serializable
@@ -65,6 +64,7 @@ internal data class TranslationPayload(
     val contentWarning: UiRichText? = null,
     val title: UiRichText? = null,
     val description: UiRichText? = null,
+    val detectedSourceLanguage: String? = null,
 )
 
 internal class TranslationConverters {

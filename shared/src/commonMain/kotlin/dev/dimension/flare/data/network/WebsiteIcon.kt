@@ -4,7 +4,9 @@ import com.fleeksoft.ksoup.Ksoup
 import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import kotlinx.serialization.Serializable
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @Serializable
 public data class WebsiteIcon(
     val url: String,
@@ -15,6 +17,7 @@ public data class WebsiteIcon(
 )
 
 /** Resolves relative links against the page URL and its first HTML base element. */
+@HiddenFromObjC
 public fun websiteIcons(
     pageUrl: String,
     html: String,

@@ -3,7 +3,7 @@ package dev.dimension.flare.ui.humanizer
 import android.content.Context
 import android.icu.text.CompactDecimalFormat
 import android.text.format.DateUtils
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.daysUntil
 import kotlinx.datetime.toLocalDateTime
 import org.koin.core.annotation.Provided
@@ -51,7 +51,7 @@ internal class AndroidFormatter(
 
     override fun formatRelativeInstant(instant: Instant): String {
         val compareTo = Clock.System.now()
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val time = instant.toLocalDateTime(timeZone)
         val diff = compareTo - instant
         return when {
@@ -126,7 +126,7 @@ internal class AndroidFormatter(
 
     override fun formatAbsoluteInstant(instant: Instant): String {
         val now = Clock.System.now()
-        val timeZone = TimeZone.currentSystemDefault()
+        val timeZone = TimeZoneContext.System.currentTimeZone()
         val nowDate = now.toLocalDateTime(timeZone).date
         val instantDate = instant.toLocalDateTime(timeZone).date
         val daysDiff = instantDate.daysUntil(nowDate)

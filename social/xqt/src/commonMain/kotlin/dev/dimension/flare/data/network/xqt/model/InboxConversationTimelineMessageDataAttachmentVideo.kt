@@ -41,7 +41,7 @@ import kotlinx.serialization.Serializable
  * @param audioOnly
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataAttachmentVideo(
+internal class InboxConversationTimelineMessageDataAttachmentVideo(
     @SerialName(value = "id")
     val id: kotlin.String? = null,
     @SerialName(value = "id_str")

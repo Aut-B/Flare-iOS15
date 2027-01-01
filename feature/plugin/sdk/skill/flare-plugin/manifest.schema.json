@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Flare plugin manifest — API v1",
+  "title": "Flare plugin manifest \u2014 API v1/v2",
   "description": "Editor assistance for manifest structure and static rules. Flare remains authoritative for registration, unique IDs, origin approval, locale catalogs, cross-field values and runtime behavior. The Host never fetches the $schema URL.",
   "type": "object",
   "additionalProperties": false,
@@ -20,7 +20,10 @@
     },
     "apiVersion": {
       "type": "integer",
-      "const": 1,
+      "enum": [
+        1,
+        2
+      ],
       "description": "Plugin Host API version."
     },
     "id": {
@@ -30,7 +33,7 @@
     },
     "version": {
       "type": "string",
-      "description": "Plugin SemVer, independent of the npm SDK version. GitHub installation requires a matching stable tag.",
+      "description": "Plugin SemVer, independent of the npm SDK version and GitHub repository snapshot tag.",
       "pattern": "^(?:(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)\\.(?:0|[1-9][0-9]*)(?:-(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\\.(?:0|[1-9][0-9]*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?)(?![\\s\\S])"
     },
     "defaultLocale": {
@@ -57,15 +60,105 @@
       "$ref": "#/definitions/permissions"
     },
     "platform": {
-      "$ref": "#/definitions/platform"
+      "anyOf": [
+        {
+          "$ref": "#/definitions/platform"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "translation": {
+      "anyOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "apiVersion": {
+              "type": "integer",
+              "const": 1,
+              "default": 1
+            },
+            "cache": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "storageNamespaces": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "maxItems": 64,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[^\\u0000-\\u001f]+$"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "settings": {
+      "anyOf": [
+        {
+          "type": "object",
+          "required": [
+            "entry"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "entry": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?!.*(?:^|/)\\.{1,2}(?:/|$))settings/(?:[A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.html$"
+            },
+            "bridgeVersion": {
+              "type": "integer",
+              "const": 1,
+              "default": 1
+            }
+          }
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "platformExtension": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/platformExtension"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "timelineProcessor": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/timelineProcessor"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "required": [
     "apiVersion",
     "id",
     "version",
-    "name",
-    "platform"
+    "name"
   ],
   "definitions": {
     "identifier": {
@@ -199,6 +292,15 @@
           },
           "default": []
         },
+        "searchTabs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/searchTab"
+          },
+          "default": [],
+          "maxItems": 16,
+          "description": "API v2 static search tab definitions (max 16). Must be paired with flare.datasource.search/v1 searchPage."
+        },
         "deepLinks": {
           "type": "array",
           "items": {
@@ -210,7 +312,18 @@
         "composeDefaults": {
           "anyOf": [
             {
-              "$ref": "#/definitions/compose"
+              "$ref": "#/definitions/composeV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "composeDefaultsV3": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/composeV3"
             },
             {
               "type": "null"
@@ -242,6 +355,48 @@
           "maximum": 1000000,
           "default": 1,
           "description": "Bump for incompatible timeline identity/parameter changes."
+        },
+        "recommendedOrigins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/recommendedOrigin"
+          },
+          "default": [],
+          "maxItems": 8,
+          "description": "Optional static recommended HTTPS origins (API v2 only, max 8) shown in the service selector and matched statically with priority 0 without starting JS."
+        },
+        "allowCustomOrigin": {
+          "type": "boolean",
+          "default": true,
+          "description": "Whether users may connect custom origins beyond recommendedOrigins (API v2 only when false; requires nonempty recommendedOrigins)."
+        },
+        "mediaLayout": {
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "grid",
+                "carousel"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default post media layout for this platform (API v2 only). Individual posts may override it via PostV1.preferredMediaLayout."
+        },
+        "showGalleryContent": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Default gallery content visibility for this platform (API v2 only). Individual posts and feeds may override it via PostV1.showGalleryContent or FeedV1.showGalleryContent."
         }
       },
       "required": [
@@ -330,6 +485,42 @@
               "capabilities": {
                 "type": "object",
                 "properties": {
+                  "flare.datasource.account-edit/v1": true
+                },
+                "required": [
+                  "flare.datasource.account-edit/v1"
+                ]
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.profile/v1"
+                ],
+                "properties": {
+                  "flare.datasource.profile/v1": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "properties": {
                   "flare.datasource.tab-catalog/v1": true
                 },
                 "required": [
@@ -401,6 +592,98 @@
         },
         {
           "if": {
+            "required": [
+              "searchTabs"
+            ],
+            "properties": {
+              "searchTabs": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.search/v1"
+                ],
+                "properties": {
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "required": [
+                      "operations"
+                    ],
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "properties": {
+                          "searchPage": true
+                        },
+                        "required": [
+                          "searchPage"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.search/v1"
+                ],
+                "properties": {
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "required": [
+                      "operations"
+                    ],
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "required": [
+                          "searchPage"
+                        ],
+                        "properties": {
+                          "searchPage": true
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "searchTabs"
+            ],
+            "properties": {
+              "searchTabs": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
             "type": "object",
             "required": [
               "capabilities"
@@ -409,10 +692,10 @@
               "capabilities": {
                 "type": "object",
                 "properties": {
-                  "flare.datasource.compose/v1": true
+                  "flare.datasource.compose/v2": true
                 },
                 "required": [
-                  "flare.datasource.compose/v1"
+                  "flare.datasource.compose/v2"
                 ]
               }
             }
@@ -423,7 +706,7 @@
             ],
             "properties": {
               "composeDefaults": {
-                "$ref": "#/definitions/compose"
+                "$ref": "#/definitions/composeV2"
               }
             }
           }
@@ -447,6 +730,115 @@
             "properties": {
               "capabilities": {
                 "type": "object",
+                "properties": {
+                  "flare.datasource.compose/v2": true,
+                  "flare.datasource.compose/v1": true
+                },
+                "anyOf": [
+                  {
+                    "required": [
+                      "flare.datasource.compose/v1"
+                    ],
+                    "properties": {
+                      "flare.datasource.compose/v1": true
+                    }
+                  },
+                  {
+                    "required": [
+                      "flare.datasource.compose/v2"
+                    ],
+                    "properties": {
+                      "flare.datasource.compose/v2": true
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "properties": {
+                  "flare.datasource.compose/v3": true
+                },
+                "required": [
+                  "flare.datasource.compose/v3"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "composeDefaultsV3"
+            ],
+            "properties": {
+              "composeDefaultsV3": {
+                "$ref": "#/definitions/composeV3"
+              },
+              "composeDefaults": {
+                "if": {
+                  "type": "object"
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "visibility": {
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "visibility"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "composeDefaultsV3"
+            ],
+            "properties": {
+              "composeDefaultsV3": {
+                "type": "object"
+              }
+            }
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.compose/v3"
+                ],
+                "properties": {
+                  "flare.datasource.compose/v3": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
                 "required": [
                   "flare.datasource.compose/v1"
                 ],
@@ -455,8 +847,78 @@
                 }
               }
             }
+          },
+          "then": {
+            "required": [
+              "composeDefaults"
+            ],
+            "properties": {
+              "composeDefaults": {
+                "$ref": "#/definitions/composeV1"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "type": "object",
+            "required": [
+              "allowCustomOrigin"
+            ],
+            "properties": {
+              "allowCustomOrigin": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "recommendedOrigins"
+            ],
+            "properties": {
+              "recommendedOrigins": {
+                "type": "array",
+                "minItems": 1
+              }
+            }
           }
         }
+      ]
+    },
+    "recommendedOrigin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "origin": {
+          "type": "string",
+          "description": "Exact canonical HTTPS origin; no path, credentials, wildcard, or trailing slash. Flare checks DNS/port normalization.",
+          "pattern": "^(?:https://[a-z0-9.-]+(?::[0-9]{1,5})?)(?![\\s\\S])"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/text"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "origin"
       ]
     },
     "detector": {
@@ -478,6 +940,32 @@
         "enabled": {
           "type": "boolean",
           "default": true
+        },
+        "origin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "description": "Optional standalone guest HTTPS origin (API v2 only). Exact canonical HTTPS origin; no path, credentials, wildcard, or trailing slash. Flare checks DNS/port normalization.",
+          "pattern": "^(?:https://[a-z0-9.-]+(?::[0-9]{1,5})?)(?![\\s\\S])"
+        }
+      },
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": false
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      },
+      "then": {
+        "properties": {
+          "origin": {
+            "type": "null"
+          }
         }
       }
     },
@@ -488,7 +976,8 @@
         "Password",
         "CredentialImport",
         "WebCookie",
-        "Form"
+        "Form",
+        "QrCode"
       ]
     },
     "loginFieldType": {
@@ -591,7 +1080,8 @@
               "interaction": {
                 "enum": [
                   "OAuth",
-                  "WebCookie"
+                  "WebCookie",
+                  "QrCode"
                 ]
               }
             }
@@ -791,6 +1281,32 @@
           },
           "default": [],
           "uniqueItems": true
+        },
+        "authOrigins": {
+          "type": "array",
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "Exact canonical HTTPS origin; no path, credentials, wildcard, or trailing slash. Flare checks DNS/port normalization.",
+                "pattern": "^(?:https://[a-z0-9.-]+(?::[0-9]{1,5})?)(?![\\s\\S])"
+              },
+              {
+                "const": "$accountOrigin"
+              }
+            ]
+          },
+          "default": []
+        },
+        "challengeProbes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/cookieProbe"
+          },
+          "default": [],
+          "maxItems": 16
         }
       },
       "required": [
@@ -826,6 +1342,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -859,21 +1383,30 @@
                 },
                 "discoverHashtags": {
                   "$ref": "#/definitions/operation"
+                },
+                "searchPage": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 paginated search results for declared platform.searchTabs."
+                },
+                "suggest": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 lightweight user and hashtag search suggestions (max 5 each)."
                 }
-              },
-              "required": [
-                "posts",
-                "profiles",
-                "discoverPosts",
-                "discoverProfiles",
-                "discoverHashtags"
-              ]
+              }
             },
             "notificationFilters": {
               "type": "array",
               "maxItems": 0
             },
             "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
               "type": "array",
               "maxItems": 0
             }
@@ -923,6 +1456,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -948,6 +1489,14 @@
                 "context": {
                   "$ref": "#/definitions/operation"
                 },
+                "contextTabs": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 post detail tab metadata. Declare and register contextPage alongside this operation."
+                },
+                "contextPage": {
+                  "$ref": "#/definitions/operation",
+                  "description": "API v2 paging for post detail tabs. Declare and register contextTabs alongside this operation."
+                },
                 "delete": {
                   "$ref": "#/definitions/operation"
                 },
@@ -955,15 +1504,26 @@
                   "$ref": "#/definitions/operation"
                 }
               },
-              "required": [
-                "detail"
-              ]
+              "dependencies": {
+                "context": ["detail"],
+                "delete": ["detail"],
+                "contextTabs": ["detail", "contextPage"],
+                "contextPage": ["detail", "contextTabs"]
+              }
             },
             "notificationFilters": {
               "type": "array",
               "maxItems": 0
             },
             "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
               "type": "array",
               "maxItems": 0
             }
@@ -1004,6 +1564,14 @@
             "relationActions": {
               "type": "array",
               "minItems": 1
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           },
           "required": [
@@ -1041,6 +1609,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -1069,6 +1645,14 @@
               }
             },
             "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
               "type": "array",
               "maxItems": 0
             }
@@ -1169,6 +1753,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -1235,6 +1827,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -1271,6 +1871,14 @@
               "maxItems": 0
             },
             "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
               "type": "array",
               "maxItems": 0
             }
@@ -1318,6 +1926,111 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        }
+      ]
+    },
+    "capability-manga": {
+      "type": "object",
+      "description": "API v2 manga capability. Implement every declared operation in plugin.js.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "detail": {
+                  "type": "object",
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/operation"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "directions": {
+                          "type": "array",
+                          "maxItems": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                "pages": {
+                  "type": "object",
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/operation"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "directions": {
+                          "type": "array",
+                          "maxItems": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                "pageImage": {
+                  "type": "object",
+                  "allOf": [
+                    {
+                      "$ref": "#/definitions/operation"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "directions": {
+                          "type": "array",
+                          "maxItems": 0
+                        }
+                      }
+                    }
+                  ]
+                },
+                "comments": {
+                  "$ref": "#/definitions/operation"
+                },
+                "recommendations": {
+                  "$ref": "#/definitions/operation"
+                }
+              },
+              "required": [
+                "detail",
+                "pages"
+              ]
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -1352,6 +2065,14 @@
             "relationActions": {
               "type": "array",
               "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }
@@ -1383,7 +2104,7 @@
       "type": "object",
       "maxProperties": 32,
       "default": {},
-      "description": "Declare supported API v1 operations; the Host checks their JavaScript registration.",
+      "description": "Declare supported capability operations; compose/v2 uses typed references and requires explicit supportedTypes.",
       "propertyNames": {
         "pattern": "^(?:[a-z0-9.-]+/[a-z0-9.-]+)(?![\\s\\S])"
       },
@@ -1403,7 +2124,10 @@
         "flare.datasource.relation/v1": {
           "$ref": "#/definitions/capability-relation"
         },
-        "flare.datasource.compose/v1": {
+        "flare.datasource.compose/v2": {
+          "$ref": "#/definitions/capability-compose"
+        },
+        "flare.datasource.compose/v3": {
           "$ref": "#/definitions/capability-compose"
         },
         "flare.datasource.notification/v1": {
@@ -1421,8 +2145,29 @@
         "flare.datasource.gallery/v1": {
           "$ref": "#/definitions/capability-gallery"
         },
+        "flare.datasource.manga/v1": {
+          "$ref": "#/definitions/capability-manga"
+        },
         "flare.datasource.tab-catalog/v1": {
           "$ref": "#/definitions/capability-tab-catalog"
+        },
+        "flare.datasource.timeline-page/v1": {
+          "$ref": "#/definitions/capability-timeline-page"
+        },
+        "flare.datasource.account-http/v1": {
+          "$ref": "#/definitions/capability-account-http"
+        },
+        "flare.datasource.compose/v1": {
+          "$ref": "#/definitions/capability-compose"
+        },
+        "flare.datasource.account-capabilities/v1": {
+          "$ref": "#/definitions/capability-account-capabilities"
+        },
+        "flare.datasource.account-edit/v1": {
+          "$ref": "#/definitions/capability-account-edit"
+        },
+        "flare.datasource.session-challenge/v1": {
+          "$ref": "#/definitions/capability-session-challenge"
         }
       },
       "additionalProperties": {
@@ -1451,7 +2196,8 @@
         "Follow",
         "Block",
         "Mute",
-        "Info"
+        "Info",
+        "Settings"
       ]
     },
     "timelineDisplay": {
@@ -1484,11 +2230,19 @@
           "$ref": "#/definitions/text"
         },
         "icon": {
-          "allOf": [{ "$ref": "#/definitions/hostIcon" }],
+          "allOf": [
+            {
+              "$ref": "#/definitions/hostIcon"
+            }
+          ],
           "default": "Home"
         },
         "display": {
-          "allOf": [{ "$ref": "#/definitions/timelineDisplay" }],
+          "allOf": [
+            {
+              "$ref": "#/definitions/timelineDisplay"
+            }
+          ],
           "default": "List"
         },
         "parameters": {
@@ -1515,12 +2269,103 @@
           "$ref": "#/definitions/text"
         },
         "icon": {
-          "allOf": [{ "$ref": "#/definitions/hostIcon" }],
+          "allOf": [
+            {
+              "$ref": "#/definitions/hostIcon"
+            }
+          ],
           "default": "Profile"
         },
         "display": {
-          "allOf": [{ "$ref": "#/definitions/timelineDisplay" }],
+          "allOf": [
+            {
+              "$ref": "#/definitions/timelineDisplay"
+            }
+          ],
           "default": "List"
+        },
+        "parameters": {
+          "$ref": "#/definitions/parameters"
+        },
+        "selfOnly": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "searchTabKind": {
+      "type": "string",
+      "enum": [
+        "timeline",
+        "gallery",
+        "users",
+        "hashtags"
+      ]
+    },
+    "searchTabFilterOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/identifier"
+        },
+        "title": {
+          "$ref": "#/definitions/text"
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ]
+    },
+    "searchTabFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "options": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/searchTabFilterOption"
+          },
+          "minItems": 1,
+          "maxItems": 32
+        },
+        "defaultOptionId": {
+          "$ref": "#/definitions/identifier"
+        }
+      },
+      "required": [
+        "options",
+        "defaultOptionId"
+      ]
+    },
+    "searchTab": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/identifier"
+        },
+        "title": {
+          "$ref": "#/definitions/text"
+        },
+        "kind": {
+          "$ref": "#/definitions/searchTabKind"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/searchTabFilter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "parameters": {
           "$ref": "#/definitions/parameters"
@@ -1528,7 +2373,8 @@
       },
       "required": [
         "id",
-        "title"
+        "title",
+        "kind"
       ]
     },
     "deepLinkSegment": {
@@ -1690,6 +2536,18 @@
         "channel"
       ]
     },
+    "composeVisibilityValue": {
+      "type": "string",
+      "enum": [
+        "public",
+        "unlisted",
+        "followers",
+        "direct",
+        "channel",
+        "friends",
+        "selfOnly"
+      ]
+    },
     "composeText": {
       "type": "object",
       "additionalProperties": false,
@@ -1759,7 +2617,7 @@
         "allowed": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/visibility"
+            "$ref": "#/definitions/composeVisibilityValue"
           },
           "default": [],
           "minItems": 1,
@@ -1767,7 +2625,11 @@
           "description": "The default visibility must be a member; checked by Flare."
         },
         "default": {
-          "allOf": [{ "$ref": "#/definitions/visibility" }],
+          "allOf": [
+            {
+              "$ref": "#/definitions/composeVisibilityValue"
+            }
+          ],
           "default": "public"
         }
       },
@@ -1807,6 +2669,15 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "supportedTypes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/composeType"
+          }
+        },
         "text": {
           "anyOf": [
             {
@@ -1867,6 +2738,809 @@
           "default": null
         }
       }
+    },
+    "composeV2": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/compose"
+        },
+        {
+          "properties": {
+            "visibility": {
+              "if": {
+                "type": "object"
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "allowed": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/definitions/visibility"
+                    }
+                  },
+                  "default": {
+                    "$ref": "#/definitions/visibility"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "required": [
+        "supportedTypes"
+      ],
+      "properties": {
+        "supportedTypes": {
+          "$ref": "#/definitions/compose/properties/supportedTypes"
+        }
+      }
+    },
+    "composeV3": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/compose"
+        },
+        {
+          "properties": {
+            "visibility": {
+              "$ref": "#/definitions/composeVisibility"
+            }
+          },
+          "required": [
+            "visibility"
+          ]
+        }
+      ],
+      "required": [
+        "supportedTypes"
+      ],
+      "properties": {
+        "supportedTypes": {
+          "$ref": "#/definitions/compose/properties/supportedTypes"
+        }
+      }
+    },
+    "composeType": {
+      "type": "string",
+      "enum": [
+        "new",
+        "reply",
+        "quote"
+      ]
+    },
+    "platformExtension": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targets",
+        "actions"
+      ],
+      "properties": {
+        "apiVersion": {
+          "type": "integer",
+          "const": 1,
+          "default": 1
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "platformId",
+              "authOrigins"
+            ],
+            "properties": {
+              "platformId": {
+                "type": "string",
+                "description": "Case-sensitive identifier beginning with a letter.",
+                "pattern": "^(?:[A-Za-z][A-Za-z0-9_.-]{0,127})(?![\\s\\S])"
+              },
+              "authOrigins": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 16,
+                "uniqueItems": true,
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "description": "Exact canonical HTTPS origin; no path, credentials, wildcard, or trailing slash. Flare checks DNS/port normalization.",
+                      "pattern": "^(?:https://[a-z0-9.-]+(?::[0-9]{1,5})?)(?![\\s\\S])"
+                    },
+                    {
+                      "const": "$accountOrigin"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "actions": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "title"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+                "not": {
+                  "enum": [
+                    "constructor",
+                    "prototype",
+                    "__proto__"
+                  ]
+                }
+              },
+              "title": {
+                "$ref": "#/definitions/text"
+              },
+              "description": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/text"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "dailyTimeZone": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "minLength": 1,
+                "maxLength": 128,
+                "description": "IANA timezone for once-per-date foreground execution. Host validates availability."
+              },
+              "platformIds": {
+                "type": "array",
+                "maxItems": 8,
+                "uniqueItems": true,
+                "default": [],
+                "description": "Applicable declared target platform IDs. Omitted or empty means all targets; Host validates target membership.",
+                "items": {
+                  "type": "string",
+                  "description": "Case-sensitive identifier beginning with a letter.",
+                  "pattern": "^(?:[A-Za-z][A-Za-z0-9_.-]{0,127})(?![\\s\\S])"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "capability-timeline-page": {
+      "type": "object",
+      "description": "API v2 temporary timeline pages, independent of home timelines and tabCatalog.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "load": {
+                  "$ref": "#/definitions/operation"
+                }
+              },
+              "required": [
+                "load"
+              ]
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        }
+      ]
+    },
+    "capability-account-http": {
+      "type": "object",
+      "description": "API v2 account authentication provider. Returned authentication headers stay inside the Host.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "authenticate"
+              ],
+              "properties": {
+                "authenticate": {
+                  "$ref": "#/definitions/operation"
+                }
+              }
+            },
+            "authOrigins": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "description": "Exact canonical HTTPS origin; no path, credentials, wildcard, or trailing slash. Flare checks DNS/port normalization.",
+                    "pattern": "^(?:https://[a-z0-9.-]+(?::[0-9]{1,5})?)(?![\\s\\S])"
+                  },
+                  {
+                    "const": "$accountOrigin"
+                  }
+                ]
+              }
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
+            }
+          },
+          "required": [
+            "authOrigins"
+          ]
+        }
+      ]
+    },
+    "composeV1": {
+      "type": "object",
+      "allOf": [
+        {
+          "$ref": "#/definitions/compose"
+        },
+        {
+          "properties": {
+            "visibility": {
+              "if": {
+                "type": "object"
+              },
+              "then": {
+                "type": "object",
+                "properties": {
+                  "allowed": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/definitions/visibility"
+                    }
+                  },
+                  "default": {
+                    "$ref": "#/definitions/visibility"
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "capability-account-capabilities": {
+      "type": "object",
+      "description": "Optional account-only, read-only capability negotiation after a package upgrade; supported on runtime APIs 1 and 2.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "negotiate"
+              ],
+              "properties": {
+                "negotiate": {
+                  "$ref": "#/definitions/operation"
+                }
+              }
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        }
+      ]
+    },
+    "capability-account-edit": {
+      "type": "object",
+      "description": "API v2 account-only profile editing. Requires flare.datasource.profile/v1; pair with flare.datasource.account-capabilities/v1 so existing accounts adopt it after upgrade without re-login.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "load",
+                "update"
+              ],
+              "properties": {
+                "load": {
+                  "$ref": "#/definitions/operation"
+                },
+                "update": {
+                  "$ref": "#/definitions/operation"
+                }
+              }
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "challengeProbes": {
+              "type": "array",
+              "maxItems": 0
+            }
+          }
+        }
+      ]
+    },
+    "capability-session-challenge": {
+      "type": "object",
+      "description": "API v2 account-only interactive WebView challenge recovery. Pair with flare.datasource.account-capabilities/v1 so existing accounts adopt it after upgrade without re-login.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/capability"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operations": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "complete"
+              ],
+              "properties": {
+                "complete": {
+                  "$ref": "#/definitions/operation"
+                }
+              }
+            },
+            "challengeProbes": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "description": "1..16 Cookie probes on $accountOrigin or permissions.authOrigins; audited as Cookie permissions on install and upgrade.",
+              "items": {
+                "$ref": "#/definitions/cookieProbe"
+              }
+            },
+            "notificationFilters": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "relationActions": {
+              "type": "array",
+              "maxItems": 0
+            },
+            "authOrigins": {
+              "type": "array",
+              "maxItems": 0
+            }
+          },
+          "required": [
+            "challengeProbes"
+          ]
+        }
+      ]
+    },
+    "timelineFilter": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Optional native pre-filter evaluated by the Host before invoking timelineProcessor.processBatch. Non-empty fields combine with logical AND.",
+      "properties": {
+        "containsAny": {
+          "type": "array",
+          "default": [],
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "pattern": "\\S",
+            "maxLength": 256,
+            "description": "Case-insensitive substring needle (non-blank, at most 256 UTF-8 bytes)."
+          }
+        },
+        "regex": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "\\S",
+          "maxLength": 512,
+          "description": "Regular expression matched against post text and content warning. Use portable literals, character classes, anchors, alternation and repetition. The Host validates the pattern and bounds matching work."
+        },
+        "linkHosts": {
+          "type": "array",
+          "default": [],
+          "maxItems": 32,
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^(?:[a-z0-9]{1}(?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9]{1}(?:[a-z0-9-]{0,61}[a-z0-9])?)*)(?![\\s\\S])",
+            "description": "Canonical lowercase hostname without scheme, port, or leading/trailing dot."
+          }
+        },
+        "requireLinks": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "timelineProcessor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "API v2 asynchronous timeline post processor rendering declarative widget cards.",
+      "properties": {
+        "apiVersion": {
+          "type": "integer",
+          "const": 1,
+          "default": 1
+        },
+        "maxBatchSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/timelineFilter"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "cache": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "storageNamespaces": {
+              "type": [
+                "array",
+                "null"
+              ],
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[^\\u0000-\\u001f]+$"
+              }
+            }
+          }
+        }
+      }
     }
-  }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "platform"
+      ],
+      "properties": {
+        "platform": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "required": [
+        "translation"
+      ],
+      "properties": {
+        "translation": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "required": [
+        "settings"
+      ],
+      "properties": {
+        "settings": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "required": [
+        "platformExtension"
+      ],
+      "properties": {
+        "platformExtension": {
+          "type": "object"
+        }
+      }
+    },
+    {
+      "required": [
+        "timelineProcessor"
+      ],
+      "properties": {
+        "timelineProcessor": {
+          "type": "object"
+        }
+      }
+    }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "anyOf": [
+          {
+            "required": [
+              "translation"
+            ],
+            "properties": {
+              "translation": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "required": [
+              "settings"
+            ],
+            "properties": {
+              "settings": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "required": [
+              "platformExtension"
+            ],
+            "properties": {
+              "platformExtension": {
+                "type": "object"
+              }
+            }
+          },
+          {
+            "required": [
+              "timelineProcessor"
+            ],
+            "properties": {
+              "timelineProcessor": {
+                "type": "object"
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "apiVersion": {
+            "const": 2
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "apiVersion": {
+            "const": 1
+          }
+        },
+        "required": [
+          "apiVersion"
+        ]
+      },
+      "then": {
+        "properties": {
+          "platform": {
+            "properties": {
+              "guest": {
+                "if": {
+                  "type": "object"
+                },
+                "then": {
+                  "type": "object",
+                  "properties": {
+                    "origin": {
+                      "type": "null"
+                    }
+                  }
+                }
+              },
+              "recommendedOrigins": {
+                "type": "array",
+                "maxItems": 0
+              },
+              "searchTabs": {
+                "type": "array",
+                "maxItems": 0
+              },
+              "allowCustomOrigin": {
+                "const": true
+              },
+              "mediaLayout": {
+                "type": "null"
+              },
+              "showGalleryContent": {
+                "type": "null"
+              },
+              "loginMethods": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "interaction": {
+                      "not": {
+                        "const": "QrCode"
+                      }
+                    }
+                  }
+                }
+              },
+              "capabilities": {
+                "properties": {
+                  "flare.datasource.timeline-page/v1": false,
+                  "flare.datasource.account-http/v1": false,
+                  "flare.datasource.account-edit/v1": false,
+                  "flare.datasource.session-challenge/v1": false,
+                  "flare.datasource.manga/v1": false,
+                  "flare.datasource.search/v1": {
+                    "type": "object",
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "properties": {
+                          "searchPage": false,
+                          "suggest": false
+                        }
+                      }
+                    }
+                  },
+                  "flare.datasource.post/v1": {
+                    "type": "object",
+                    "properties": {
+                      "operations": {
+                        "type": "object",
+                        "required": [
+                          "detail"
+                        ],
+                        "properties": {
+                          "detail": true,
+                          "contextTabs": false,
+                          "contextPage": false
+                        }
+                      }
+                    }
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "type": "object",
+            "required": [
+              "capabilities"
+            ],
+            "properties": {
+              "capabilities": {
+                "type": "object",
+                "required": [
+                  "flare.datasource.manga/v1"
+                ],
+                "properties": {
+                  "flare.datasource.manga/v1": {
+                    "type": "object"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "platform"
+        ]
+      },
+      "then": {
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "object",
+            "required": [
+              "mediaNetwork"
+            ],
+            "properties": {
+              "mediaNetwork": {
+                "const": true
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

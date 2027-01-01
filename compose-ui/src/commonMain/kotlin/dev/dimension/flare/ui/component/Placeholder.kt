@@ -22,7 +22,9 @@ import com.eygraber.compose.placeholder.PlaceholderDefaults
 import com.eygraber.compose.placeholder.PlaceholderHighlight
 import com.eygraber.compose.placeholder.fade
 import com.eygraber.compose.placeholder.placeholder
+import com.eygraber.compose.placeholder.shimmer
 import dev.dimension.flare.ui.theme.PlatformTheme
+import dev.dimension.flare.ui.theme.isLightTheme
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 
 @Composable
@@ -69,6 +71,34 @@ public fun Modifier.placeholder(
         placeholderFadeAnimationSpec = placeholderFadeAnimationSpec,
         contentFadeAnimationSpec = contentFadeAnimationSpec,
     )
+
+@Composable
+public fun Modifier.shimmerPlaceholder(
+    visible: Boolean,
+    color: Color = Color.Unspecified,
+    highlightColor: Color = Color.Unspecified,
+    shape: Shape? = null,
+    placeholderFadeAnimationSpec: AnimationSpec<Float> = spring(),
+    contentFadeAnimationSpec: AnimationSpec<Float> = spring(),
+): Modifier {
+    val resolvedColor = if (color.isSpecified) color else PlaceholderDefaults.color()
+    val resolvedHighlightColor =
+        if (highlightColor.isSpecified) {
+            highlightColor
+        } else if (isLightTheme()) {
+            Color.White.copy(alpha = 0.72f)
+        } else {
+            Color.White.copy(alpha = 0.16f)
+        }
+    return placeholder(
+        visible = visible,
+        color = resolvedColor,
+        shape = shape ?: PlatformTheme.shapes.small,
+        highlight = PlaceholderHighlight.shimmer(highlightColor = resolvedHighlightColor),
+        placeholderFadeAnimationSpec = placeholderFadeAnimationSpec,
+        contentFadeAnimationSpec = contentFadeAnimationSpec,
+    )
+}
 
 @Composable
 @ReadOnlyComposable

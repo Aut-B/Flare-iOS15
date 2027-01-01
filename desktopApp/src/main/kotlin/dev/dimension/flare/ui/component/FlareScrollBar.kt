@@ -11,6 +11,8 @@ import androidx.compose.foundation.rememberScrollbarAdapter
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import dev.dimension.flare.LocalWindowPadding
 import io.github.composefluent.component.Scrollbar
 import io.github.composefluent.component.ScrollbarAdapter
@@ -23,6 +25,7 @@ internal fun FlareScrollBar(
     isVertical: Boolean = true,
     reverseLayout: Boolean = false,
     scrollbarPadding: PaddingValues = PaddingValues(),
+    applyWindowTopPadding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val windowPadding = LocalWindowPadding.current
@@ -30,7 +33,7 @@ internal fun FlareScrollBar(
     val insetModifier =
         if (isVertical) {
             Modifier.padding(
-                top = windowPadding.calculateTopPadding(),
+                top = if (applyWindowTopPadding) windowPadding.calculateTopPadding() else 0.dp,
                 end = windowPadding.calculateRightPadding(layoutDirection),
                 bottom = windowPadding.calculateBottomPadding(),
             )
@@ -57,6 +60,7 @@ internal fun FlareScrollBar(
                     isVertical = isVertical,
                     adapter = adapter,
                     reverseLayout = reverseLayout,
+                    modifier = Modifier.testTag("flare_scrollbar_track"),
                 )
             }
         },
@@ -71,6 +75,7 @@ internal fun FlareScrollBar(
     isVertical: Boolean = true,
     reverseLayout: Boolean = false,
     scrollbarPadding: PaddingValues = PaddingValues(),
+    applyWindowTopPadding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     FlareScrollBar(
@@ -79,6 +84,7 @@ internal fun FlareScrollBar(
         isVertical = isVertical,
         reverseLayout = reverseLayout,
         scrollbarPadding = scrollbarPadding,
+        applyWindowTopPadding = applyWindowTopPadding,
         content = content,
     )
 }
@@ -90,6 +96,7 @@ internal fun FlareScrollBar(
     isVertical: Boolean = true,
     reverseLayout: Boolean = false,
     scrollbarPadding: PaddingValues = PaddingValues(),
+    applyWindowTopPadding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     FlareScrollBar(
@@ -98,6 +105,7 @@ internal fun FlareScrollBar(
         isVertical = isVertical,
         reverseLayout = reverseLayout,
         scrollbarPadding = scrollbarPadding,
+        applyWindowTopPadding = applyWindowTopPadding,
         content = content,
     )
 }
@@ -109,6 +117,7 @@ internal fun FlareScrollBar(
     isVertical: Boolean = true,
     reverseLayout: Boolean = false,
     scrollbarPadding: PaddingValues = PaddingValues(),
+    applyWindowTopPadding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     FlareScrollBar(
@@ -117,6 +126,7 @@ internal fun FlareScrollBar(
         isVertical = isVertical,
         reverseLayout = reverseLayout,
         scrollbarPadding = scrollbarPadding,
+        applyWindowTopPadding = applyWindowTopPadding,
         content = content,
     )
 }
@@ -128,6 +138,7 @@ internal fun FlareScrollBar(
     isVertical: Boolean = true,
     reverseLayout: Boolean = false,
     scrollbarPadding: PaddingValues = PaddingValues(),
+    applyWindowTopPadding: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     FlareScrollBar(
@@ -136,6 +147,7 @@ internal fun FlareScrollBar(
         isVertical = isVertical,
         reverseLayout = reverseLayout,
         scrollbarPadding = scrollbarPadding,
+        applyWindowTopPadding = applyWindowTopPadding,
         content = content,
     )
 }

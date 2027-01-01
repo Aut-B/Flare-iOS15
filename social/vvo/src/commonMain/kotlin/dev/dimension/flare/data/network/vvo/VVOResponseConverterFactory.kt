@@ -10,6 +10,7 @@ import dev.dimension.flare.data.network.vvo.model.VVOResponse
 import io.ktor.client.call.body
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 
 internal class VVOResponseConverterFactory : Converter.Factory {
@@ -50,34 +51,40 @@ private class VVOResponseConverter(
             }
 
             is KtorfitResult.Success -> {
-                result.response.decodeOrEmpty()
-            }
-        }
-
-    private suspend fun HttpResponse.decodeOrEmpty(): Any =
-        try {
-            body(typeData.typeInfo)
-        } catch (cause: Exception) {
-            if (cause is CancellationException) {
-                throw cause
-            }
-
-            val responseText =
-                try {
-                    bodyAsText()
-                } catch (readCause: CancellationException) {
-                    throw readCause
-                } catch (_: Exception) {
-                    throw cause
+                val response = result.response
+                if (response.status == HttpStatusCode.Unauthorized && typeData.typeInfo.type == VVOResponse::class) {
+                    VVOResponse<Any>(ok = -100L, httpCode = response.status.value.toLong())
+                } else {
+                    response.decodeVvoBodyOrEmpty(emptyValueFactory) { response.body(typeData.typeInfo) }
                 }
-
-            if (responseText.isVvoNoDataHtml()) {
-                emptyValueFactory()
-            } else {
-                throw cause
             }
         }
 }
+
+internal suspend fun <T> HttpResponse.decodeVvoBodyOrEmpty(
+    emptyValue: () -> T,
+    decode: suspend () -> T,
+): T =
+    try {
+        decode()
+    } catch (cause: Exception) {
+        if (cause is CancellationException) throw cause
+
+        val responseText =
+            try {
+                bodyAsText()
+            } catch (readCause: CancellationException) {
+                throw readCause
+            } catch (_: Exception) {
+                throw cause
+            }
+
+        if (responseText.isVvoNoDataHtml()) {
+            emptyValue()
+        } else {
+            throw cause
+        }
+    }
 
 internal fun String.isVvoNoDataHtml(): Boolean =
     runCatching {

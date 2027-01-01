@@ -59,7 +59,7 @@ public final class ComposeContentViewModel: ObservableObject {
     }
 
     public func addEmoji(emoji: UiEmoji) {
-        showEmoji = false
+        // Keep the emoji picker open so users can insert multiple emojis in sequence.
     }
 
     public func makeComposeData(
@@ -67,6 +67,8 @@ public final class ComposeContentViewModel: ObservableObject {
         medias: [ComposeData.Media],
         sensitive: Bool,
         composeStatus: ComposeStatus?,
+        replyRestriction: ComposeReplyRestriction?,
+        pollConfig: ComposeConfig.Poll?,
         localOnly: Bool = false
     ) -> ComposeData {
         ComposeData(
@@ -76,9 +78,10 @@ public final class ComposeContentViewModel: ObservableObject {
             medias: medias,
             sensitive: sensitive,
             spoilerText: enableContentWarning ? contentWarning : nil,
-            poll: pollViewModel.makeComposePoll(),
+            poll: pollViewModel.makeComposePoll(allowsMultiple: pollConfig?.allowsMultiple ?? true),
             localOnly: localOnly,
-            referenceStatus: referenceStatus(from: composeStatus)
+            referenceStatus: referenceStatus(from: composeStatus),
+            replyRestriction: replyRestriction
         )
     }
 

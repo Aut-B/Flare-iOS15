@@ -69,6 +69,8 @@ struct GalleryDetailScreen: View {
 
                 GalleryAfterImagesContent(
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     commentLimit: 3,
@@ -165,6 +167,8 @@ private struct GalleryImagesView: View {
 
 private struct GalleryAfterImagesContent: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let commentLimit: Int?
@@ -176,7 +180,11 @@ private struct GalleryAfterImagesContent: View {
         VStack(spacing: 0) {
             GalleryAuthorCard(detail: detail, onProfile: onProfile)
             Divider()
-            GalleryInfoCard(detail: detail)
+            GalleryInfoCard(
+                detail: detail,
+                translationBar: translationBar,
+                onTranslationBarClick: onTranslationBarClick
+            )
         }
 
         Divider()
@@ -252,14 +260,24 @@ private struct GalleryAuthorCard: View {
 
 private struct GalleryInfoCard: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GalleryMetadataRow(detail: detail)
-            if let content = detail.content {
-                RichText(text: content)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+            if translationBar != nil || detail.content != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let translationBar {
+                        TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
+                    }
+                    if let content = detail.content {
+                        RichText(text: content)
+                            .lineSpacing(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
         .padding(.horizontal, 12)
@@ -299,6 +317,8 @@ private struct GalleryMetadataRow: View {
 }
 
 private struct GalleryCommentsPreview: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let comments: PagingState<UiTimelineV2>
     let limit: Int?
     let onViewMore: () -> Void
@@ -320,7 +340,8 @@ private struct GalleryCommentsPreview: View {
                     }
                     TimelinePlaceholderView()
                         .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.top, StatusPostLayoutMetrics.topPadding)
+                        .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
                 }
             }
         case .success(let success):
@@ -331,15 +352,29 @@ private struct GalleryCommentsPreview: View {
                     GallerySectionTitle("Comments")
                     ForEach(0..<visible, id: \.self) { index in
                         if let item = success.peek(index: Int32(index)) {
+                            let post = item.timelineContentPost
+                            let bottomPadding: CGFloat = if let post {
+                                StatusPostLayoutMetrics.bottomPadding(
+                                    showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                                        actions: Array(post.actions),
+                                        postActionStyle: postActionStyle,
+                                        postActionLayout: postActionLayout,
+                                        isDetail: false
+                                    )
+                                )
+                            } else {
+                                8
+                            }
                             if index > 0 {
                                 Divider()
                             }
                             TimelineView(data: item, detailStatusKey: nil)
                                 .padding(.horizontal, 16)
-                                .padding(.vertical, 8)
-                            .onAppear {
-                                success.get(index: Int32(index))
-                            }
+                                .padding(.top, post == nil ? 8 : StatusPostLayoutMetrics.topPadding)
+                                .padding(.bottom, bottomPadding)
+                                .onAppear {
+                                    success.get(index: Int32(index))
+                                }
                         }
                     }
                     if let limit, total > limit || success.hasMorePages {
@@ -379,8 +414,11 @@ private struct GalleryRecommendationsGrid: View {
                     ForEach(0..<columnCount, id: \.self) { column in
                         LazyVStack(spacing: 8) {
                             ForEach(0..<3, id: \.self) { index in
-                                GalleryRecommendationTile(item: nil, onOpenMedia: onOpenMedia)
-                                    .aspectRatio((index + column).isMultiple(of: 2) ? 0.75 : 1.25, contentMode: .fit)
+                                GalleryRecommendationTile(
+                                    item: nil,
+                                    placeholderVariant: index * columnCount + column,
+                                    onOpenMedia: onOpenMedia
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -398,6 +436,7 @@ private struct GalleryRecommendationsGrid: View {
                                 ForEach(indexes(for: column, itemCount: itemCount), id: \.self) { index in
                                     GalleryRecommendationTile(
                                         item: success.peek(index: Int32(index)),
+                                        placeholderVariant: index,
                                         onOpenMedia: onOpenMedia
                                     )
                                     .onAppear {
@@ -442,10 +481,11 @@ private struct GalleryRecommendationsGrid: View {
 
 private struct GalleryRecommendationTile: View {
     let item: UiTimelineV2?
+    var placeholderVariant: Int = 0
     let onOpenMedia: (UiTimelineV2.Post, UiMedia) -> Void
 
     var body: some View {
-        TimelineGalleryItemView(item: item, onOpenMedia: onOpenMedia)
+        TimelineGalleryItemView(item: item, placeholderVariant: placeholderVariant, onOpenMedia: onOpenMedia)
     }
 }
 

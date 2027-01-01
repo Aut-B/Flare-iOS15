@@ -7,12 +7,11 @@ import SwiftUI
 struct FlareTheme<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
+    @Environment(\.dynamicTypeSize) private var systemDynamicTypeSize
     @State private var presenter = KotlinPresenter(presenter: EnvironmentSettingsPresenter())
     @State private var appSettings = AppSettings.companion.default
     @State private var globalAppearance: GlobalAppearance = GlobalAppearance.companion.Default
     @State private var timelineAppearance: TimelineAppearance = TimelineAppearance.companion.Default
-
-    private let sizes: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
 
     var body: some View {
         content()
@@ -25,7 +24,9 @@ struct FlareTheme<Content: View>: View {
             .preferredColorScheme(
                 globalAppearance.theme == .system ? nil : (globalAppearance.theme == .dark ? .dark : .light)
             )
-            .dynamicTypeSize(sizes[min(max(Int(globalAppearance.fontSizeDiff) + 2, 0), sizes.count - 1)])
+            .dynamicTypeSize(
+                FlareDynamicType.adjusted(systemDynamicTypeSize, fontSizeDiff: globalAppearance.fontSizeDiff)
+            )
             .environment(\.openURL, OpenURLAction { url in
                 .systemAction(url)
             })
@@ -65,6 +66,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: timelineDisplayMode,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: TimelineAppearance.AiConfig(
                 translation: true,
                 tldr: appSettings.aiConfig.tldr,

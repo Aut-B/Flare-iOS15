@@ -7,6 +7,7 @@ import dev.dimension.flare.feature.plugin.host.platformSecureRandom
 import dev.dimension.flare.feature.plugin.host.platformUuid
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
 import dev.dimension.flare.feature.plugin.manifest.LoginInteractionV1
+import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.runtime.PluginRuntimeKeyV1
 import dev.dimension.flare.feature.plugin.runtime.PluginRuntimePool
 import dev.dimension.flare.feature.plugin.wire.LoginBeginRequestV1
@@ -18,8 +19,10 @@ import io.ktor.http.parseUrl
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import okio.ByteString.Companion.toByteString
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public sealed interface PluginOAuthStartV1 {
     public data class ExternalBrowser(
         val flowId: String,
@@ -31,23 +34,27 @@ public sealed interface PluginOAuthStartV1 {
     ) : PluginOAuthStartV1
 }
 
+@HiddenFromObjC
 public data class PluginOAuthCallbackV1(
     val flowId: String,
     val parameters: Map<String, String>,
 )
 
+@HiddenFromObjC
 public interface PluginLoginEntropyV1 {
     public fun newFlowId(): String
 
     public fun newState(): String
 }
 
+@HiddenFromObjC
 public object PlatformPluginLoginEntropyV1 : PluginLoginEntropyV1 {
     override fun newFlowId(): String = platformUuid()
 
     override fun newState(): String = platformSecureRandom(OAUTH_STATE_BYTES).toByteString().hex()
 }
 
+@HiddenFromObjC
 public class PluginOAuthLoginCoordinatorV1(
     private val runtimePool: PluginRuntimePool,
     private val pendingStore: PluginOAuthPendingStoreV1,
@@ -104,7 +111,7 @@ public class PluginOAuthLoginCoordinatorV1(
                 val pending =
                     PluginOAuthPendingV1(
                         pluginId = plugin.installed.pluginId,
-                        platformId = plugin.installed.manifest.platform.id,
+                        platformId = plugin.installed.manifest.socialPlatform.id,
                         packageHash = plugin.installed.packageHash,
                         generation = plugin.generation,
                         methodId = methodId,
@@ -126,8 +133,11 @@ public class PluginOAuthLoginCoordinatorV1(
                 )
             }
 
-            LoginTransitionV1.Pending,
+            is LoginTransitionV1.Pending,
             is LoginTransitionV1.WebCookie,
+            is LoginTransitionV1.QrCode,
+            is LoginTransitionV1.QrPending,
+            LoginTransitionV1.QrExpired,
             -> {
                 throw PluginLoginException("login.transition", "OAuth begin returned an unsupported transition")
             }
@@ -162,7 +172,7 @@ public class PluginOAuthLoginCoordinatorV1(
             plugin == null ||
             plugin.installed.packageHash != pending.packageHash ||
             plugin.generation != pending.generation ||
-            plugin.installed.manifest.platform.id != pending.platformId
+            plugin.installed.manifest.socialPlatform.id != pending.platformId
         ) {
             pendingStore.consume(pending)
             throw PluginLoginException("oauth.package", "The plugin changed while OAuth was in progress")
@@ -215,6 +225,7 @@ internal data class PluginOAuthResumeResultV1(
     val success: LoginSuccessV1,
 )
 
+@HiddenFromObjC
 public fun parsePluginOAuthCallback(value: String): PluginOAuthCallbackV1 {
     require(value.length <= MAX_CALLBACK_URL_LENGTH) { "OAuth callback URL is too long" }
     val url = parseUrl(value) ?: throw PluginLoginException("oauth.callback", "Invalid OAuth callback URL")
@@ -245,7 +256,7 @@ internal fun RunningPluginV1.loginContext(
 ): PluginInvocationContextV1 =
     PluginInvocationContextV1.login(
         pluginId = installed.pluginId,
-        platformId = installed.manifest.platform.id,
+        platformId = installed.manifest.socialPlatform.id,
         packageHash = installed.packageHash,
         candidateOrigin = origin,
         authOrigins = installed.manifest.permissions.authOrigins,

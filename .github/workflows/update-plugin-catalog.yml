@@ -1,0 +1,41 @@
+name: Update plugin catalog
+
+on:
+  schedule:
+    - cron: "47 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: update-plugin-catalog
+  cancel-in-progress: false
+
+jobs:
+  update:
+    if: github.repository == 'flaresocialapp/Flare'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: master
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Test plugin catalog scripts
+        run: |
+          python3 -B .github/scripts/test_update_plugin_catalog.py
+          python3 -B .github/scripts/test_sync_plugin_catalog_pr.py
+
+      - name: Refresh plugin catalog metadata
+        run: python3 .github/scripts/update_plugin_catalog.py --overrides .github/plugin-catalog-overrides.json --no-published-fallback --report "${{ runner.temp }}/plugin-catalog-refresh.json" docs/plugins/index.json
+
+      - name: Sync plugin catalog pull request
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 .github/scripts/sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog --overrides .github/plugin-catalog-overrides.json --refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"

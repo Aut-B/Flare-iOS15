@@ -10,11 +10,13 @@ final class MediaViewerInteractionTests: XCTestCase {
         hidePostActions: Bool = false,
         translation: Bool = false,
         translationError: Bool = false,
-        zeroHeightSummary: Bool = false
+        zeroHeightSummary: Bool = false,
+        tallImage: Bool = false
     ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--media-viewer-test", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         if video { app.launchArguments.append("--video") }
+        if tallImage { app.launchArguments.append("--tall-image") }
         if translation { app.launchArguments.append("--image-translation-fixture") }
         if translationError { app.launchArguments.append("--image-translation-error-fixture") }
         if withoutPost { app.launchArguments.append("--without-post") }
@@ -31,6 +33,106 @@ final class MediaViewerInteractionTests: XCTestCase {
             if !hidePostActions { XCTAssertTrue(app.buttons["More"].firstMatch.waitForExistence(timeout: 10)) }
         }
         return app
+    }
+
+    @MainActor
+    func testLandscapeToggleWithPostSheetRotatesOnceWithoutBouncing() {
+        assertLandscapeToggleRotatesOnce(withoutPost: false, cycles: 2)
+    }
+
+    @MainActor
+    func testLandscapeToggleWithoutPostRotatesOnce() {
+        assertLandscapeToggleRotatesOnce(withoutPost: true, cycles: 1)
+    }
+
+    @MainActor
+    private func assertLandscapeToggleRotatesOnce(withoutPost: Bool, cycles: Int) {
+        XCUIDevice.shared.orientation = .portrait
+        let app = openMedia(withoutPost: withoutPost)
+        defer {
+            XCUIDevice.shared.orientation = .portrait
+            app.terminate()
+        }
+
+        let transitions = app.otherElements["media-fixture-orientation-transitions"]
+        XCTAssertTrue(transitions.waitForExistence(timeout: 5))
+        XCTAssertEqual(transitions.value as? String ?? "", "")
+
+        var expected: [String] = []
+        for cycle in 1...cycles {
+            let landscapeButton = app.buttons["Landscape view"]
+            XCTAssertTrue(landscapeButton.waitForExistence(timeout: 5))
+            landscapeButton.tap()
+
+            expected.append("landscape")
+            let expectedAfterEnter = expected.joined(separator: ",")
+            let settledInLandscape = NSPredicate { _, _ in
+                let recorded = (transitions.value as? String ?? "").split(separator: ",").count
+                return app.buttons["Exit landscape view"].exists
+                    && app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height
+                    && recorded >= expected.count
+            }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settledInLandscape, object: nil)], timeout: 5),
+                .completed,
+                "Viewer must rotate into landscape on cycle \(cycle) (withoutPost=\(withoutPost))"
+            )
+            XCTAssertEqual(
+                transitions.value as? String,
+                expectedAfterEnter,
+                "Entering landscape on cycle \(cycle) must trigger a single rotation without bouncing (withoutPost=\(withoutPost))"
+            )
+            let extraEnterTransition = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    (transitions.value as? String ?? "") != expectedAfterEnter
+                },
+                object: nil
+            )
+            extraEnterTransition.isInverted = true
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [extraEnterTransition], timeout: 1.5),
+                .completed,
+                "Entering landscape on cycle \(cycle) must not bounce after settling (actual: \(transitions.value as? String ?? "<nil>"), withoutPost=\(withoutPost))"
+            )
+            XCTAssertFalse(app.buttons["Sheet Grabber"].exists, "Post sheet must remain hidden in landscape view")
+
+            let exitButton = app.buttons["Exit landscape view"]
+            XCTAssertTrue(exitButton.waitForExistence(timeout: 5))
+            exitButton.tap()
+
+            expected.append("portrait")
+            let expectedAfterExit = expected.joined(separator: ",")
+            let settledInPortrait = NSPredicate { _, _ in
+                let sheetReady = withoutPost || app.buttons["Sheet Grabber"].exists
+                let recorded = (transitions.value as? String ?? "").split(separator: ",").count
+                return app.buttons["Landscape view"].exists
+                    && sheetReady
+                    && app.windows.firstMatch.frame.height > app.windows.firstMatch.frame.width
+                    && recorded >= expected.count
+            }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: settledInPortrait, object: nil)], timeout: 5),
+                .completed,
+                "Exiting landscape on cycle \(cycle) must rotate back to portrait (withoutPost=\(withoutPost))"
+            )
+            XCTAssertEqual(
+                transitions.value as? String,
+                expectedAfterExit,
+                "Exiting landscape on cycle \(cycle) must trigger a single rotation back to portrait (withoutPost=\(withoutPost))"
+            )
+            let extraExitTransition = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in
+                    (transitions.value as? String ?? "") != expectedAfterExit
+                },
+                object: nil
+            )
+            extraExitTransition.isInverted = true
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [extraExitTransition], timeout: 1.0),
+                .completed,
+                "Exiting landscape on cycle \(cycle) must not bounce after settling (actual: \(transitions.value as? String ?? "<nil>"), withoutPost=\(withoutPost))"
+            )
+        }
     }
 
     @MainActor
@@ -262,6 +364,98 @@ final class MediaViewerInteractionTests: XCTestCase {
     }
 
     @MainActor
+    func testVideoSpeedPersistsAcrossViewerAndApplicationRelaunch() {
+        let app = openMedia(video: true, withoutPost: true)
+        defer { app.terminate() }
+        let speed = app.buttons["video-playback-speed"]
+        XCTAssertTrue(speed.waitForExistence(timeout: 10))
+        app.buttons["Pause"].tap()
+        XCTAssertEqual(speed.frame.height, app.buttons["Play"].frame.height, accuracy: 1)
+        for label in ["4×", "8×", "16×"] {
+            speed.tap()
+            app.buttons[label].tap()
+            let selected = NSPredicate(format: "value == %@", label)
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: speed)], timeout: 5), .completed)
+        }
+        let control = XCTAttachment(screenshot: app.screenshot())
+        control.name = "ios-video-speed-control"
+        control.lifetime = .keepAlways
+        add(control)
+        speed.tap()
+        XCTAssertTrue(app.buttons["0.75×"].waitForExistence(timeout: 5))
+        let menu = XCTAttachment(screenshot: app.screenshot())
+        menu.name = "ios-video-speed-menu"
+        menu.lifetime = .keepAlways
+        add(menu)
+        app.buttons["16×"].tap()
+        app.buttons["Close"].tap()
+        app.buttons["media-fixture-open"].tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 10))
+        XCTAssertEqual(speed.value as? String, "16×")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["media-fixture-open"].waitForExistence(timeout: 15))
+        app.buttons["media-fixture-open"].tap()
+        XCTAssertTrue(speed.waitForExistence(timeout: 10))
+        XCTAssertEqual(speed.value as? String, "16×")
+        app.buttons["Pause"].tap()
+        speed.tap()
+        app.buttons["0.75×"].tap()
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        let center = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        center.press(forDuration: 0.8)
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 5))
+        XCTAssertEqual(speed.value as? String, "0.75×")
+        speed.tap()
+        app.buttons["1×"].tap()
+    }
+
+    @MainActor
+    func testVideoSpeedRemainsSelectableWhilePlaying() {
+        for withoutPost in [true, false] {
+            let app = openMedia(video: true, withoutPost: withoutPost)
+            defer { app.terminate() }
+            let speed = app.buttons["video-playback-speed"]
+            XCTAssertTrue(speed.waitForExistence(timeout: 10))
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 5))
+
+            for label in ["4×", "0.75×", "1×"] {
+                let started = Date()
+                speed.tap()
+                let option = app.buttons[label]
+                XCTAssertTrue(option.waitForExistence(timeout: 5), "Option \(label) did not appear while playing (withoutPost=\(withoutPost))")
+                option.tap()
+                let selected = NSPredicate(format: "value == %@", label)
+                XCTAssertEqual(
+                    XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: selected, object: speed)], timeout: 5),
+                    .completed,
+                    "Failed to select \(label) while playing (withoutPost=\(withoutPost))"
+                )
+                XCTAssertLessThan(
+                    Date().timeIntervalSince(started),
+                    15,
+                    "Selecting \(label) while playing stalled waiting for menu animations (withoutPost=\(withoutPost))"
+                )
+                XCTAssertTrue(app.buttons["Pause"].exists, "Video must remain playing after selecting speed \(label)")
+            }
+        }
+    }
+
+    @MainActor
+    func testAnimatedVideosDoNotOfferPlaybackSpeed() {
+        for kind in ["--live-photo", "--gif-video"] {
+            let app = XCUIApplication()
+            app.launchArguments = ["--media-viewer-test", "--video", "--without-post", kind, "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+            app.launch()
+            XCTAssertTrue(app.buttons["media-fixture-open"].waitForExistence(timeout: 15))
+            app.buttons["media-fixture-open"].tap()
+            XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 10))
+            XCTAssertFalse(app.buttons["video-playback-speed"].exists)
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testVideoDoesNotOfferImageTranslation() {
         let app = openMedia(video: true, withoutPost: true)
         defer { app.terminate() }
@@ -381,6 +575,107 @@ final class MediaViewerInteractionTests: XCTestCase {
     @MainActor func testImageSwipeUpWithoutPost() { assertDismisses(upward: true, withoutPost: true) }
     @MainActor func testVideoSwipeDownWithSummary() { assertDismisses(upward: false, video: true) }
     @MainActor func testVideoSwipeUpWithSummary() { assertDismisses(upward: true, video: true) }
+
+    @MainActor
+    func testTallImageDragContinuedPastTopEdgeDismisses() {
+        let app = openMedia(withoutPost: true, tallImage: true)
+        defer { app.terminate() }
+        // Scroll into the image without momentum.
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45))
+        lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertFalse(app.staticTexts["Media dismissed"].exists, "Scrolling into a tall image must not dismiss")
+
+        // One drag scrolls back to the top and keeps pulling about 17% of the screen past it:
+        // short of a regular 25% dismiss, enough for the 12% overscroll threshold.
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.72))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(
+            app.staticTexts["Media dismissed"].waitForExistence(timeout: 4),
+            "Pulling a tall image past its top edge in the same drag must dismiss the viewer"
+        )
+    }
+
+    @MainActor
+    func testTallImageDragContinuedPastBottomEdgeDismisses() {
+        let app = openMedia(withoutPost: true, tallImage: true)
+        defer { app.terminate() }
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85))
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15))
+        var drags = 0
+        // Momentum-free drags scroll through the image; the one that runs past the bottom closes it.
+        while drags < 8, !app.staticTexts["Media dismissed"].exists {
+            lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.1)
+            drags += 1
+            _ = app.staticTexts["Media dismissed"].waitForExistence(timeout: 1.5)
+        }
+        XCTAssertTrue(app.staticTexts["Media dismissed"].exists, "Pushing past a tall image's bottom edge must dismiss")
+        XCTAssertGreaterThanOrEqual(drags, 3, "The image must scroll before the bottom edge dismisses it")
+    }
+
+    @MainActor
+    func testTallImageDragWithinContentDoesNotDismiss() {
+        let app = openMedia(withoutPost: true, tallImage: true)
+        defer { app.terminate() }
+        let lower = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        let upper = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        lower.press(forDuration: 0.05, thenDragTo: upper, withVelocity: .slow, thenHoldForDuration: 0.3)
+        // Scrolling back less than was scrolled down stays inside the image.
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        let lowerMiddle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        middle.press(forDuration: 0.05, thenDragTo: lowerMiddle, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertFalse(app.staticTexts["Media dismissed"].waitForExistence(timeout: 1.5))
+        XCTAssertTrue(app.buttons["Close"].exists)
+    }
+
+    @MainActor
+    func testImagePagingAndCloseWithSummary() {
+        assertImagePagingAndClose(withoutPost: false)
+    }
+
+    @MainActor
+    func testImagePagingAndCloseWithoutPost() {
+        assertImagePagingAndClose(withoutPost: true)
+    }
+
+    @MainActor
+    private func assertImagePagingAndClose(withoutPost: Bool) {
+        let app = openMedia(withoutPost: withoutPost, indicator: true)
+        defer { app.terminate() }
+        let left = app.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.45))
+        let right = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.45))
+        for (start, end, orange) in [(right, left, true), (left, right, false)] {
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+            let displayed = NSPredicate { _, _ in
+                self.fixtureImageMatches(in: app.screenshot(), orange: orange)
+            }
+            XCTAssertEqual(
+                XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: displayed, object: nil)], timeout: 3),
+                .completed,
+                "Horizontal swipes must change the rendered image in both directions"
+            )
+        }
+        // Tap inside the 44pt button but outside the small custom symbol.
+        app.buttons["Close"].coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        XCTAssertTrue(app.staticTexts["Media dismissed"].waitForExistence(timeout: 4))
+    }
+
+    @MainActor
+    private func fixtureImageMatches(in screenshot: XCUIScreenshot, orange: Bool) -> Bool {
+        guard let image = screenshot.image.cgImage else { return false }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        return pixel.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: 1, height: 1,
+                bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ) else { return false }
+            context.draw(image, in: CGRect(x: -image.width / 2, y: -image.height / 2, width: image.width, height: image.height))
+            return orange ? Int(buffer[0]) > Int(buffer[2]) + 80 : Int(buffer[2]) > Int(buffer[0]) + 80
+        }
+    }
 
     @MainActor
     func testCancelledImageDragsWithSummary() throws {
@@ -523,10 +818,11 @@ final class MediaViewerInteractionTests: XCTestCase {
         defer { app.terminate() }
 
         let grabber = app.buttons["Sheet Grabber"]
-        let slider = app.sliders["Playback position"]
-        XCTAssertTrue(slider.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(slider.frame.minY, grabber.frame.maxY, "The playback slider should be below the sheet grabber")
-        XCTAssertTrue(slider.isHittable)
+        let scrubber = app.otherElements["video-progress-scrubber"]
+        XCTAssertTrue(scrubber.waitForExistence(timeout: 5))
+        XCTAssertEqual(scrubber.label, "Playback position")
+        XCTAssertGreaterThanOrEqual(scrubber.frame.minY, grabber.frame.maxY, "The playback scrubber should be below the sheet grabber")
+        XCTAssertTrue(scrubber.isHittable)
     }
 
     @MainActor

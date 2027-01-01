@@ -8,6 +8,8 @@ import dev.dimension.flare.data.network.misskey.api.model.DriveFile
 import dev.dimension.flare.data.network.misskey.api.model.DriveFileProperties
 import dev.dimension.flare.data.network.misskey.api.model.Note
 import dev.dimension.flare.data.network.misskey.api.model.Notification
+import dev.dimension.flare.data.network.misskey.api.model.Poll
+import dev.dimension.flare.data.network.misskey.api.model.User
 import dev.dimension.flare.data.network.misskey.api.model.UserLite
 import dev.dimension.flare.data.network.misskey.api.model.Visibility
 import dev.dimension.flare.model.MicroBlogKey
@@ -25,9 +27,13 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 
 class MisskeyRenderTest {
     private val accountKey = MicroBlogKey(id = "me", host = "misskey.io")
@@ -331,6 +337,120 @@ class MisskeyRenderTest {
         assertEquals(emptyList(), withoutParent.presentation.inlineParents)
     }
 
+    @Test
+    fun userAndUserLiteRenderPopulateCanonicalProfileUrl() {
+        val baseUser =
+            User(
+                id = "1",
+                username = "alice",
+                host = "fed.example",
+                url = "https://fed.example/users/alice",
+                createdAt = "2024-01-01T00:00:00Z",
+                isLocked = false,
+                isSilenced = false,
+                isSuspended = false,
+                fields = emptyList(),
+                followersCount = 0.0,
+                followingCount = 0.0,
+                notesCount = 0.0,
+                pinnedNoteIds = emptyList(),
+                pinnedNotes = emptyList(),
+                publicReactions = false,
+            )
+        val userWithExplicitUrl = baseUser.render(accountKey)
+        val userWithNullUrl = baseUser.copy(id = "2", username = "bob", host = "misskey.io", url = null).render(accountKey)
+        val remoteUserWithoutUrl = baseUser.copy(id = "2b", username = "bob", host = "fed.example", url = null).render(accountKey)
+        val userWithBlankUrlAndUsername = baseUser.copy(id = "3", username = "  ", host = null, url = "  ").render(accountKey)
+        val userLiteLocal = UserLite(id = "4", username = "carol", host = null).render(accountKey)
+        val userLiteSameHost = UserLite(id = "4b", username = "dave", host = "misskey.io").render(accountKey)
+        val userLiteRemote = UserLite(id = "1", username = "alice", host = "fed.example").render(accountKey)
+        val userLiteBlank = UserLite(id = "5", username = "  ", host = null).render(accountKey)
+
+        assertEquals("https://fed.example/users/alice", userWithExplicitUrl.url)
+        assertEquals("https://misskey.io/@bob", userWithNullUrl.url)
+        assertNull(remoteUserWithoutUrl.url)
+        assertNull(userWithBlankUrlAndUsername.url)
+        assertEquals("https://${accountKey.host}/@carol", userLiteLocal.url)
+        assertEquals("https://${accountKey.host}/@dave", userLiteSameHost.url)
+        assertNull(userLiteRemote.url)
+        assertNull(userLiteBlank.url)
+    }
+
+    @Test
+    fun indefiniteMisskeyPollWithoutExpiresAtRemainsVotable() {
+        val note =
+            createNote(
+                id = "note-indefinite-poll",
+                user = createUser("user-poll"),
+                text = "pick one",
+                poll =
+                    Poll(
+                        choices =
+                            listOf(
+                                Poll.Choice(text = "Yes", votes = 2, isVoted = false),
+                                Poll.Choice(text = "No", votes = 3, isVoted = false),
+                            ),
+                        expiresAt = null,
+                        multiple = false,
+                    ),
+            )
+
+        val poll = assertNotNull(rootPostOf(note.render(accountKey)).poll)
+        assertFalse(poll.expired)
+        assertNull(poll.expiredAt)
+        assertTrue(poll.canVote)
+        assertEquals(0.4f, poll.options[0].percentage)
+        assertEquals(0.6f, poll.options[1].percentage)
+    }
+
+    @Test
+    fun misskeyPollWithFutureAndPastExpiresAtMapsExpirationAndOwnVotes() {
+        val futureNote =
+            createNote(
+                id = "note-future-poll",
+                user = createUser("user-poll"),
+                text = "active poll",
+                poll =
+                    Poll(
+                        choices =
+                            listOf(
+                                Poll.Choice(text = "A", votes = 0, isVoted = false),
+                                Poll.Choice(text = "B", votes = 0, isVoted = false),
+                            ),
+                        expiresAt = Clock.System.now() + 1.hours,
+                        multiple = false,
+                    ),
+            )
+        val expiredNote =
+            createNote(
+                id = "note-expired-poll",
+                user = createUser("user-poll"),
+                text = "ended poll",
+                poll =
+                    Poll(
+                        choices =
+                            listOf(
+                                Poll.Choice(text = "A", votes = 3, isVoted = true),
+                                Poll.Choice(text = "B", votes = 1, isVoted = false),
+                            ),
+                        expiresAt = Clock.System.now() - 1.hours,
+                        multiple = false,
+                    ),
+            )
+
+        val futurePoll = assertNotNull(rootPostOf(futureNote.render(accountKey)).poll)
+        assertFalse(futurePoll.expired)
+        assertNotNull(futurePoll.expiredAt)
+        assertTrue(futurePoll.canVote)
+
+        val expiredPoll = assertNotNull(rootPostOf(expiredNote.render(accountKey)).poll)
+        assertTrue(expiredPoll.expired)
+        assertFalse(expiredPoll.canVote)
+        assertEquals(listOf(0), expiredPoll.ownVotes)
+        assertEquals(0.75f, expiredPoll.options[0].percentage)
+        assertEquals(0.25f, expiredPoll.options[1].percentage)
+    }
+
     private fun createFile(
         id: String,
         type: String,
@@ -363,6 +483,7 @@ class MisskeyRenderTest {
         renote: Note? = null,
         files: List<DriveFile>? = null,
         reactions: Map<String, Long> = emptyMap(),
+        poll: Poll? = null,
     ): Note =
         Note(
             id = id,
@@ -379,6 +500,7 @@ class MisskeyRenderTest {
             reply = reply,
             renote = renote,
             files = files,
+            poll = poll,
         )
 
     private fun rootPostOf(item: UiTimelineV2): UiTimelineV2.Post =

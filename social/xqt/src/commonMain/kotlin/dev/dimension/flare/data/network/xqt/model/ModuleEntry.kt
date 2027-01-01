@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param itemContent
  */
 @Serializable
-internal data class ModuleEntry(
+internal class ModuleEntry(
 //    @SerialName(value = "clientEventInfo")
 //    val clientEventInfo: ClientEventInfo,
     @Serializable(with = SafeItemContentSerializer::class)

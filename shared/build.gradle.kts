@@ -16,8 +16,8 @@ plugins {
     alias(libs.plugins.room)
 }
 
-val generateGraphemeProperties by tasks.registering(GenerateGraphemePropertiesTask::class) {
-    outputDirectory.set(layout.buildDirectory.dir("generated/sources/graphemeProperties/commonMain/kotlin"))
+tasks.register<GenerateGraphemePropertiesTask>("generateGraphemeProperties") {
+    outputFile.set(layout.projectDirectory.file("src/commonMain/kotlin/dev/dimension/flare/common/GraphemePropertyData.kt"))
 }
 
 kotlin {
@@ -57,10 +57,10 @@ kotlin {
             }
         }
         val commonMain by getting {
-            kotlin.srcDir(generateGraphemeProperties.flatMap { it.outputDirectory })
             dependencies {
                 implementation(dependencies.platform(libs.compose.bom))
                 implementation(libs.compose.runtime)
+                implementation(libs.androidx.collection)
                 implementation(libs.bundles.kotlinx)
                 implementation(dependencies.platform(libs.koin.bom))
                 implementation(libs.koin.core)
@@ -97,11 +97,6 @@ kotlin {
                 implementation(libs.kotlinx.coroutines.test)
                 implementation(libs.paging.testing)
                 implementation(libs.ktor.client.mock)
-            }
-        }
-        val jvmTest by getting {
-            dependencies {
-                implementation(projects.social.pixiv)
             }
         }
         val androidJvmMain by getting {
@@ -175,6 +170,7 @@ tasks.withType<org.gradle.api.tasks.testing.AbstractTestTask>().configureEach {
         testLogging.showStandardStreams = true
     } else {
         filter.excludeTestsMatching("*TimelineDatabaseBenchmarkTest*")
+        filter.excludeTestsMatching("*LargeCacheDatabaseBenchmarkTest*")
     }
 }
 

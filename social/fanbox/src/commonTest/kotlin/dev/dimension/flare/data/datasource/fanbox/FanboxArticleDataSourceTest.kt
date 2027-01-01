@@ -22,11 +22,11 @@ class FanboxArticleDataSourceTest {
                             userId = "user",
                         ),
                     ),
-                updateCredential = {},
             )
 
         val loader = assertIs<FanboxCommentsLoader>(dataSource.articleComments(articleKey))
 
         assertEquals("fanbox_comments_${articleKey}_$accountKey", loader.pagingKey)
+        dataSource.close()
     }
 }

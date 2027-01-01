@@ -15,7 +15,6 @@
 
 package dev.dimension.flare.data.network.xqt.model
 
-import dev.dimension.flare.data.network.xqt.model.InboxConversationTimelineConversation
 import dev.dimension.flare.data.network.xqt.model.InboxUser
 import kotlinx.serialization.Contextual
 import kotlinx.serialization.SerialName
@@ -32,7 +31,7 @@ import kotlinx.serialization.Serializable
  * @param conversations
  */
 @Serializable
-internal data class InboxConversationTimelineData(
+internal class InboxConversationTimelineData(
     @SerialName(value = "status")
     val status: kotlin.String? = null,
     @SerialName(value = "min_entry_id")

@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
  */
 @Serializable
 @SerialName("TimelineTerminateTimeline")
-internal data class TimelineTerminateTimeline(
+internal class TimelineTerminateTimeline(
     @SerialName(value = "direction")
     val direction: TimelineTerminateTimeline.Direction? = null,
 //    @Contextual @SerialName(value = "type")

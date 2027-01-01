@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import dev.dimension.flare.Res
 import dev.dimension.flare.cancel
 import dev.dimension.flare.data.model.AvatarShape
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
@@ -60,6 +61,11 @@ import dev.dimension.flare.settings_appearance_expand_media
 import dev.dimension.flare.settings_appearance_expand_media_description
 import dev.dimension.flare.settings_appearance_full_width_post
 import dev.dimension.flare.settings_appearance_full_width_post_description
+import dev.dimension.flare.settings_appearance_gallery_content_display
+import dev.dimension.flare.settings_appearance_gallery_content_display_auto
+import dev.dimension.flare.settings_appearance_gallery_content_display_description
+import dev.dimension.flare.settings_appearance_gallery_content_display_hide
+import dev.dimension.flare.settings_appearance_gallery_content_display_show
 import dev.dimension.flare.settings_appearance_layout_group_subtitle
 import dev.dimension.flare.settings_appearance_layout_group_title
 import dev.dimension.flare.settings_appearance_limit_media_grid_to_nine
@@ -69,6 +75,7 @@ import dev.dimension.flare.settings_appearance_limit_single_media_height_descrip
 import dev.dimension.flare.settings_appearance_media_group_subtitle
 import dev.dimension.flare.settings_appearance_media_group_title
 import dev.dimension.flare.settings_appearance_media_layout
+import dev.dimension.flare.settings_appearance_media_layout_auto
 import dev.dimension.flare.settings_appearance_media_layout_carousel
 import dev.dimension.flare.settings_appearance_media_layout_description
 import dev.dimension.flare.settings_appearance_media_layout_grid
@@ -114,15 +121,15 @@ import dev.dimension.flare.tab_settings_filter_repost
 import dev.dimension.flare.tab_settings_filter_text_only
 import dev.dimension.flare.tab_settings_filter_title
 import dev.dimension.flare.tab_settings_filter_video
+import dev.dimension.flare.ui.component.CardExpanderItem
+import dev.dimension.flare.ui.component.Expander
+import dev.dimension.flare.ui.component.ExpanderItem
 import dev.dimension.flare.ui.component.TabIcon
 import dev.dimension.flare.ui.model.UiText
-import io.github.composefluent.component.CardExpanderItem
 import io.github.composefluent.component.CheckBox
 import io.github.composefluent.component.ContentDialog
 import io.github.composefluent.component.ContentDialogButton
 import io.github.composefluent.component.DropDownButton
-import io.github.composefluent.component.Expander
-import io.github.composefluent.component.ExpanderItem
 import io.github.composefluent.component.ExpanderItemSeparator
 import io.github.composefluent.component.Flyout
 import io.github.composefluent.component.FlyoutPlacement
@@ -163,6 +170,7 @@ internal fun TimelinePresentationEditor(
 ) {
     val layoutOverridesEnabled =
         appearancePatch.contains(AppearanceKeys.TimelineDisplayMode) ||
+            appearancePatch.contains(AppearanceKeys.GalleryContentDisplay) ||
             appearancePatch.contains(AppearanceKeys.FullWidthPost) ||
             appearancePatch.contains(AppearanceKeys.PostActionStyle) ||
             appearancePatch.contains(AppearanceKeys.PostActionFixedWidth) ||
@@ -241,6 +249,9 @@ internal fun TimelinePresentationEditor(
                                         AppearanceKeys.TimelineDisplayMode,
                                         timelineAppearance.timelineDisplayMode,
                                     ).set(
+                                        AppearanceKeys.GalleryContentDisplay,
+                                        timelineAppearance.galleryContentDisplay,
+                                    ).set(
                                         AppearanceKeys.FullWidthPost,
                                         timelineAppearance.fullWidthPost,
                                     ).set(
@@ -254,6 +265,7 @@ internal fun TimelinePresentationEditor(
                             } else {
                                 appearancePatch.clearAll(
                                     AppearanceKeys.TimelineDisplayMode,
+                                    AppearanceKeys.GalleryContentDisplay,
                                     AppearanceKeys.FullWidthPost,
                                     AppearanceKeys.PostActionStyle,
                                     AppearanceKeys.PostActionFixedWidth,
@@ -282,6 +294,30 @@ internal fun TimelinePresentationEditor(
                             )
                         },
                     )
+                    AnimatedVisibility(timelineAppearance.timelineDisplayMode == TimelineDisplayMode.Gallery) {
+                        Column {
+                            ExpanderItemSeparator()
+                            ChoiceItem(
+                                title = stringResource(Res.string.settings_appearance_gallery_content_display),
+                                caption = stringResource(Res.string.settings_appearance_gallery_content_display_description),
+                                items =
+                                    persistentMapOf(
+                                        GalleryContentDisplay.Auto to Res.string.settings_appearance_gallery_content_display_auto,
+                                        GalleryContentDisplay.Show to Res.string.settings_appearance_gallery_content_display_show,
+                                        GalleryContentDisplay.Hide to Res.string.settings_appearance_gallery_content_display_hide,
+                                    ),
+                                selected = timelineAppearance.galleryContentDisplay,
+                                onSelected = {
+                                    onAppearancePatchChange(
+                                        appearancePatch.set(
+                                            AppearanceKeys.GalleryContentDisplay,
+                                            it,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
                     ExpanderItemSeparator()
                     SwitchItem(
                         title = stringResource(Res.string.settings_appearance_full_width_post),
@@ -557,6 +593,7 @@ internal fun TimelinePresentationEditor(
                                 caption = stringResource(Res.string.settings_appearance_media_layout_description),
                                 items =
                                     persistentMapOf(
+                                        TimelineMediaLayout.Auto to Res.string.settings_appearance_media_layout_auto,
                                         TimelineMediaLayout.Grid to Res.string.settings_appearance_media_layout_grid,
                                         TimelineMediaLayout.Carousel to Res.string.settings_appearance_media_layout_carousel,
                                     ),
@@ -570,7 +607,7 @@ internal fun TimelinePresentationEditor(
                                     )
                                 },
                             )
-                            AnimatedVisibility(timelineAppearance.mediaLayout == TimelineMediaLayout.Grid) {
+                            AnimatedVisibility(timelineAppearance.mediaLayout.allowsGrid) {
                                 Column {
                                     ExpanderItemSeparator()
                                     SwitchItem(

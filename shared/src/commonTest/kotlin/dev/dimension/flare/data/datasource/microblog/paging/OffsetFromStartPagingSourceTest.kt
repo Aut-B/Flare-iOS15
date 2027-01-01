@@ -59,6 +59,59 @@ class OffsetFromStartPagingSourceTest {
         }
 
     @Test
+    fun loadCanBypassReadyWaitAndNotifyUnprotectedLoadCompletionOnlyBeforeReady() =
+        runTest {
+            val invalidationJob = Job()
+            val ready = CompletableDeferred<Unit>()
+            var unprotectedCompletions = 0
+            val pagingSource =
+                OffsetFromStartPagingSource(
+                    object : OffsetFromStartPageLoader<Int> {
+                        override suspend fun load(
+                            offset: Int,
+                            limit: Int,
+                        ): List<Int> = listOf(offset + 1)
+
+                        override fun observeInvalidations(invalidate: () -> Unit): PageInvalidationSubscription =
+                            PageInvalidationSubscription(
+                                job = invalidationJob,
+                                ready = ready,
+                                awaitReadyBeforeLoad = false,
+                                onUnprotectedLoadCompleted = { unprotectedCompletions++ },
+                            )
+                    },
+                )
+
+            val firstResult =
+                withTimeout(1_000) {
+                    pagingSource.doLoad(
+                        PagingSource.LoadParams.Refresh(
+                            key = null,
+                            loadSize = 1,
+                            placeholdersEnabled = false,
+                        ),
+                    )
+                }
+            assertEquals(listOf(1), assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, Int>>(firstResult).data)
+            assertEquals(1, unprotectedCompletions)
+
+            ready.complete(Unit)
+            val secondResult =
+                withTimeout(1_000) {
+                    pagingSource.doLoad(
+                        PagingSource.LoadParams.Append(
+                            key = OffsetFromStartPagingKey.Append(1),
+                            loadSize = 1,
+                            placeholdersEnabled = false,
+                        ),
+                    )
+                }
+            assertEquals(listOf(2), assertIs<PagingSource.LoadResult.Page<OffsetFromStartPagingKey, Int>>(secondResult).data)
+            assertEquals(1, unprotectedCompletions)
+            invalidationJob.cancel()
+        }
+
+    @Test
     fun refreshKeyReloadsFromStartThroughAnchorWindow() {
         val pagingSource =
             OffsetFromStartPagingSource(

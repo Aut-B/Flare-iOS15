@@ -12,6 +12,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
@@ -21,6 +25,7 @@ import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertWidthIsEqualTo
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -32,20 +37,20 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.hide_sensitive_media
-import dev.dimension.flare.compose.ui.media_play_video
-import dev.dimension.flare.compose.ui.media_view_alt_text
-import dev.dimension.flare.compose.ui.show_sensitive_media
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
+import dev.dimension.flare.ui.component.status.LocalEffectiveTimelineDisplayMode
 import dev.dimension.flare.ui.component.status.StatusMediaComponent
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.createSampleStatus
 import dev.dimension.flare.ui.model.createSampleUser
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import io.github.composefluent.FluentTheme
+import io.github.composefluent.darkColors
 import kotlinx.collections.immutable.persistentListOf
-import org.jetbrains.compose.resources.stringResource
+import kotlinx.collections.immutable.toImmutableList
 import org.junit.Rule
 import org.junit.Test
 import java.awt.image.BufferedImage
@@ -57,6 +62,50 @@ import kotlin.test.assertTrue
 class StatusSingleMediaHeightTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun mediaOverflowUsesTheQuoteBorderColorAndKeepsTheGalleryBorder() {
+        val file = Files.createTempFile("grid-media", ".png").toFile().apply { deleteOnExit() }
+        ImageIO.write(BufferedImage(20, 20, BufferedImage.TYPE_INT_RGB), "png", file)
+        val uri = file.toPath().toUri().toString()
+        val images = List(10) { UiMedia.Image(uri, uri, "Grid item $it", 20f, 20f, false) }.toImmutableList()
+        val post = createSampleStatus(createSampleUser()).copy(images = images)
+        var mediaBorderColor = Color.Unspecified
+        var displayMode by mutableStateOf(TimelineDisplayMode.Plain)
+        compose.setContent {
+            FluentTheme(colors = darkColors()) {
+                mediaBorderColor = FlareDividerDefaults.color
+                CompositionLocalProvider(
+                    LocalTimelineAppearance provides TimelineAppearance(limitMediaGridToNine = true),
+                    LocalEffectiveTimelineDisplayMode provides displayMode,
+                    LocalNetworkImageAllowHardware provides false,
+                    LocalDensity provides Density(1f),
+                ) {
+                    Box(Modifier.width(248.dp)) {
+                        StatusMediaComponent(
+                            post = post,
+                            data = images,
+                            onMediaClick = {},
+                            sensitive = false,
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("+1", useUnmergedTree = true).assertIsDisplayed()
+        val tile = compose.onNodeWithContentDescription("Grid item 8", useUnmergedTree = true)
+        compose.waitUntil(timeoutMillis = 5_000) {
+            val pixels = tile.captureToImage().toPixelMap()
+            pixels[pixels.width / 2, pixels.height / 4].toArgb() == Color.Black.toArgb()
+        }
+        val pixels = tile.captureToImage().toPixelMap()
+        assertEquals(mediaBorderColor.compositeOver(Color.Black).toArgb(), pixels[pixels.width / 2, 0].toArgb(), "Overflow tile border")
+        assertEquals(Color.Black.toArgb(), pixels[pixels.width / 2, 1].toArgb(), "First pixel inside the overflow tile border")
+        compose.runOnIdle { displayMode = TimelineDisplayMode.Gallery }
+        val galleryPixels = tile.captureToImage().toPixelMap()
+        assertEquals(Color(0xFFB3B3B3).toArgb(), galleryPixels[galleryPixels.width / 2, 0].toArgb(), "Gallery fallback border")
+    }
 
     @Test
     fun narrowSensitiveVideoCanBeRevealedHiddenAndRevealedAgain() {
@@ -73,8 +122,8 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", null, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media), sensitive = true)
             FluentTheme {
-                showLabel = stringResource(Res.string.show_sensitive_media)
-                hideLabel = stringResource(Res.string.hide_sensitive_media)
+                showLabel = composeString(ComposeUiString.show_sensitive_media)
+                hideLabel = composeString(ComposeUiString.hide_sensitive_media)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides
                         TimelineAppearance(
@@ -142,7 +191,7 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", description, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media))
             FluentTheme {
-                altDescription = stringResource(Res.string.media_view_alt_text)
+                altDescription = composeString(ComposeUiString.media_view_alt_text)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides TimelineAppearance(limitSingleMediaHeight = true, videoAutoplay = VideoAutoplay.NEVER),
                     LocalWindowInfo provides window,
@@ -214,7 +263,7 @@ class StatusSingleMediaHeightTest {
             val media = UiMedia.Video("", "", null, height = 1_000f, width = mediaWidth)
             val post = samplePost.copy(images = persistentListOf(media))
             FluentTheme {
-                playDescription = stringResource(Res.string.media_play_video)
+                playDescription = composeString(ComposeUiString.media_play_video)
                 CompositionLocalProvider(
                     LocalTimelineAppearance provides TimelineAppearance(limitSingleMediaHeight = true, videoAutoplay = VideoAutoplay.NEVER),
                     LocalWindowInfo provides window,

@@ -6,6 +6,7 @@ import de.cketti.codepoints.deluxe.codePointSequence
 import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.decodeJson
 import dev.dimension.flare.common.encodeJson
+import dev.dimension.flare.common.isWebPlatform
 import dev.dimension.flare.data.database.cache.mapper.XQTTimeline
 import dev.dimension.flare.data.database.cache.mapper.tweets
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
@@ -49,9 +50,11 @@ import dev.dimension.flare.data.network.xqt.model.UserResults
 import dev.dimension.flare.data.network.xqt.model.UserUnavailable
 import dev.dimension.flare.data.network.xqt.xTwitterClientLanguage
 import dev.dimension.flare.data.platform.XQT_PLATFORM_ID
+import dev.dimension.flare.data.platform.XqtPlatformSpec
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.model.ReferenceType
+import dev.dimension.flare.model.xqtHost
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.UiArticle
 import dev.dimension.flare.ui.model.UiArticleAuthor
@@ -108,7 +111,7 @@ private val twitterParser by lazy {
     TwitterParser(enableNonAsciiInUrl = false)
 }
 
-private fun TweetUnion.toTweetOrNull(): Tweet? =
+internal fun TweetUnion.toTweetOrNull(): Tweet? =
     when (this) {
         is Tweet -> this
 
@@ -670,6 +673,7 @@ internal fun Tweet.renderStatus(
                                 height = media.originalInfo.height.toFloat(),
                                 width = media.originalInfo.width.toFloat(),
                                 description = media.ext_alt_text,
+                                kind = if (media.type == Media.Type.animatedGif) UiMedia.Video.Kind.Gif else UiMedia.Video.Kind.Video,
                             )
                         }
                     }
@@ -735,6 +739,7 @@ internal fun Tweet.renderStatus(
 
     return UiTimelineV2.Post(
         platformId = XQT_PLATFORM_ID,
+        preferredMediaLayout = XqtPlatformSpec.defaultMediaLayout,
         images = medias,
         sensitive = legacy?.possiblySensitive == true,
         contentWarning = null,
@@ -913,6 +918,7 @@ internal fun Tweet.renderStatus(
         poll = poll,
         statusKey = statusKey,
         card = uiCard,
+        communityNote = renderCommunityNote(),
         createdAt = createAt.toUi(),
         emojiReactions = persistentListOf(),
         sourceChannel = null,
@@ -943,6 +949,7 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
             UiHandle(
                 raw = screenName,
                 host = accountKey.host,
+                displayOverride = if (isWebPlatform) null else "@$screenName",
             ),
         banner = legacy.profileBannerUrl.toUiImage(),
         description =
@@ -1035,6 +1042,7 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
             },
         platformId = XQT_PLATFORM_ID,
         platformIcon = UiIcon.X.asType(),
+        url = xqtProfileUrl(legacy.screenName ?: core?.screenName),
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile
@@ -1363,9 +1371,11 @@ private fun Admin.render(accountKey: MicroBlogKey): UiProfile {
             UiHandle(
                 raw = twitterScreenName.orEmpty(),
                 host = accountKey.host,
+                displayOverride = if (isWebPlatform) null else "@${twitterScreenName.orEmpty()}",
             ),
         platformId = XQT_PLATFORM_ID,
         platformIcon = UiIcon.X.asType(),
+        url = xqtProfileUrl(twitterScreenName),
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile
@@ -1383,6 +1393,9 @@ private fun Admin.render(accountKey: MicroBlogKey): UiProfile {
         bottomContent = null,
     ).withProxy(ProxyRef.forAccount(accountKey))
 }
+
+private fun xqtProfileUrl(screenName: String?): String? =
+    screenName?.trim()?.takeIf { it.isNotEmpty() }?.let { "https://$xqtHost/$it" }
 
 internal val User.name: String
     get() = legacy.name ?: core?.name ?: "Unknown"
@@ -1456,6 +1469,7 @@ internal fun Tweet.renderArticle(accountKey: MicroBlogKey): UiArticle? {
         key = statusKey.toString(),
         title = title,
         content = article.renderArticleContent(accountKey),
+        sourceLanguages = listOfNotNull(legacy?.lang).toPersistentList(),
         cover = article.coverMedia.toUiCardImage(),
         publishDate = legacy?.createdAt?.let { parseXQTCustomDateTime(it)?.toUi() },
         author = UiArticleAuthor.Profile(profile),

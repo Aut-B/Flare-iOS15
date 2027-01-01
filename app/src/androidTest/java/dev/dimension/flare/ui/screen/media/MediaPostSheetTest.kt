@@ -428,6 +428,35 @@ class MediaPostSheetTest {
         composeRule.onNodeWithContentDescription("Like post").assertIsDisplayed()
     }
 
+    @Test
+    fun compactDragHandlePreservesSemanticsAndReducesTopHeight() {
+        val post = testPost()
+        composeRule.setContent {
+            MaterialExpressiveTheme {
+                CompositionLocalProvider(LocalTimelineAppearance provides TimelineAppearance(showTranslateButton = false)) {
+                    MediaPostSheet(
+                        post = post,
+                        quotes = persistentListOf(),
+                        visible = true,
+                        uriHandler =
+                            object : UriHandler {
+                                override fun openUri(uri: String) = Unit
+                            },
+                    ) { Text("Media stays mounted") }
+                }
+            }
+        }
+        val handleNode = composeRule.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).fetchSemanticsNode()
+        assertTrue(handleNode.config.contains(SemanticsProperties.ContentDescription))
+        val heightDp =
+            with(composeRule.density) {
+                handleNode.boundsInRoot.height
+                    .toDp()
+                    .value
+            }
+        assertTrue("Expected compact drag handle height <= 24.dp, got $heightDp dp", heightDp <= 24f)
+    }
+
     // Shared elements draw in an overlay: semantic bounds describe their placeholders, so
     // inspect the rendered avatar and action icon to verify the actual in-between geometry.
     private fun renderedMarkers(name: String? = null): Pair<Rect, Rect> {

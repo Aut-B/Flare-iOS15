@@ -13,8 +13,8 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-val generateXEmojiRegex by tasks.registering(GenerateXEmojiRegexTask::class) {
-    outputDirectory.set(layout.buildDirectory.dir("generated/sources/xEmojiRegex/commonMain/kotlin"))
+tasks.register<GenerateXEmojiRegexTask>("generateXEmojiRegex") {
+    outputFile.set(layout.projectDirectory.file("src/commonMain/kotlin/dev/dimension/flare/data/datasource/xqt/XEmojiRegexData.kt"))
 }
 
 kotlin {
@@ -37,7 +37,6 @@ kotlin {
             }
         }
         val commonMain by getting {
-            kotlin.srcDir(generateXEmojiRegex.flatMap { it.outputDirectory })
             dependencies {
                 api(projects.shared)
                 api(projects.feature.loginApi)

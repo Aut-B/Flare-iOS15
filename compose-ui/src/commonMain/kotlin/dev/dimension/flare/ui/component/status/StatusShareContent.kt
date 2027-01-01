@@ -20,12 +20,8 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.share_replies_children
-import dev.dimension.flare.compose.ui.share_replies_empty
-import dev.dimension.flare.compose.ui.share_replies_failed
-import dev.dimension.flare.compose.ui.share_replies_more
-import dev.dimension.flare.compose.ui.share_replies_retry
+import dev.dimension.flare.data.model.TimelineMediaLayout
+import dev.dimension.flare.data.model.VideoAutoplay
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.component.HorizontalDivider
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
@@ -36,8 +32,10 @@ import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.presenter.status.StatusSharePresenter
+import dev.dimension.flare.ui.presenter.status.shareReplyAccessibilityLabel
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 
 @Composable
 public fun StatusShareContent(
@@ -45,7 +43,19 @@ public fun StatusShareContent(
     statusKey: MicroBlogKey,
     replies: List<UiTimelineV2>,
 ) {
-    CompositionLocalProvider(PlatformTextStyle provides PlatformTheme.typography.body) {
+    val appearance = LocalTimelineAppearance.current
+    val shareAppearance =
+        appearance.copy(
+            expandContentWarning = true,
+            showTranslateButton = false,
+            videoAutoplay = VideoAutoplay.NEVER,
+            mediaLayout = TimelineMediaLayout.Grid,
+            aiConfig = appearance.aiConfig.copy(agent = false),
+        )
+    CompositionLocalProvider(
+        PlatformTextStyle provides PlatformTheme.typography.body,
+        LocalTimelineAppearance provides shareAppearance,
+    ) {
         Column {
             StatusItem(item = status, detailStatusKey = statusKey)
             if (replies.isNotEmpty()) {
@@ -53,7 +63,7 @@ public fun StatusShareContent(
                 replies.forEachIndexed { index, reply ->
                     if (index > 0) HorizontalDivider()
                     CompositionLocalProvider(
-                        LocalTimelineAppearance provides LocalTimelineAppearance.current.copy(lineLimit = Int.MAX_VALUE),
+                        LocalTimelineAppearance provides shareAppearance.copy(lineLimit = Int.MAX_VALUE),
                     ) {
                         StatusItem(item = reply)
                     }
@@ -68,7 +78,15 @@ public fun StatusShareReplyList(
     state: StatusSharePresenter.State,
     modifier: Modifier = Modifier,
 ) {
-    CompositionLocalProvider(PlatformTextStyle provides PlatformTheme.typography.body) {
+    val appearance = LocalTimelineAppearance.current
+    CompositionLocalProvider(
+        PlatformTextStyle provides PlatformTheme.typography.body,
+        LocalTimelineAppearance provides
+            appearance.copy(
+                mediaLayout = TimelineMediaLayout.Grid,
+                aiConfig = appearance.aiConfig.copy(agent = false),
+            ),
+    ) {
         LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(vertical = 8.dp)) {
             itemsIndexed(state.replies, key = { _, reply -> reply.statusKey.toString() }) { index, reply ->
                 if (index > 0) HorizontalDivider()
@@ -88,12 +106,19 @@ public fun StatusShareReplyList(
                                 value = state.isSelected(reply.statusKey),
                                 role = Role.Checkbox,
                             ) { state.toggleReply(reply.statusKey) }
-                            .semantics { contentDescription = reply.searchText.orEmpty() },
+                            .semantics {
+                                contentDescription =
+                                    shareReplyAccessibilityLabel(
+                                        reply = reply,
+                                        showOriginalWithTranslation = appearance.aiConfig.showOriginalWithTranslation,
+                                        expandContentWarning = appearance.expandContentWarning,
+                                    )
+                            },
                     )
                 }
                 if (reply.statusKey in state.expandableReplies) {
                     PlatformTextButton(onClick = { state.loadReplyChildren(reply.statusKey) }, enabled = !state.loading) {
-                        PlatformText(stringResource(Res.string.share_replies_children))
+                        PlatformText(composeString(ComposeUiString.share_replies_children))
                     }
                 }
             }
@@ -105,19 +130,19 @@ public fun StatusShareReplyList(
 
                     state.error != null -> {
                         Column {
-                            PlatformText(stringResource(Res.string.share_replies_failed))
-                            PlatformButton(onClick = state::loadMore) { PlatformText(stringResource(Res.string.share_replies_retry)) }
+                            PlatformText(composeString(ComposeUiString.share_replies_failed))
+                            PlatformButton(onClick = state::loadMore) { PlatformText(composeString(ComposeUiString.share_replies_retry)) }
                         }
                     }
 
                     state.hasMore -> {
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            PlatformButton(onClick = state::loadMore) { PlatformText(stringResource(Res.string.share_replies_more)) }
+                            PlatformButton(onClick = state::loadMore) { PlatformText(composeString(ComposeUiString.share_replies_more)) }
                         }
                     }
 
                     state.replies.isEmpty() -> {
-                        PlatformText(stringResource(Res.string.share_replies_empty))
+                        PlatformText(composeString(ComposeUiString.share_replies_empty))
                     }
                 }
             }

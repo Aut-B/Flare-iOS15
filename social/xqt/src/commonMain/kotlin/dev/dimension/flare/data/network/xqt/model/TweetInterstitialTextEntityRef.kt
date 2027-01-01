@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TweetInterstitialTextEntityRef (
+internal class TweetInterstitialTextEntityRef (
 
     @SerialName(value = "type")
     val type: TweetInterstitialTextEntityRef.Type,

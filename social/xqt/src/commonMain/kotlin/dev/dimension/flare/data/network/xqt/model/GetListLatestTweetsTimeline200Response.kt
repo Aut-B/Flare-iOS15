@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class GetListLatestTweetsTimeline200Response(
+internal class GetListLatestTweetsTimeline200Response(
     @SerialName(value = "data")
     val `data`: ListTweetsTimelineData,
     @SerialName(value = "errors")

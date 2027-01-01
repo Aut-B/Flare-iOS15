@@ -1,6 +1,5 @@
 package dev.dimension.flare.ui.component.status
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -18,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -44,15 +46,22 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.util.fastForEachIndexed
 import compose.icons.FontAwesomeIcons
@@ -62,116 +71,76 @@ import compose.icons.fontawesomeicons.solid.Ellipsis
 import compose.icons.fontawesomeicons.solid.Globe
 import compose.icons.fontawesomeicons.solid.Heart
 import compose.icons.fontawesomeicons.solid.Image
-import compose.icons.fontawesomeicons.solid.Language
 import compose.icons.fontawesomeicons.solid.Lock
 import compose.icons.fontawesomeicons.solid.LockOpen
 import compose.icons.fontawesomeicons.solid.Reply
 import compose.icons.fontawesomeicons.solid.Robot
-import compose.icons.fontawesomeicons.solid.TriangleExclamation
 import compose.icons.fontawesomeicons.solid.Tv
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.bookmark_add
-import dev.dimension.flare.compose.ui.bookmark_remove
-import dev.dimension.flare.compose.ui.channel_title
-import dev.dimension.flare.compose.ui.comment
-import dev.dimension.flare.compose.ui.delete
-import dev.dimension.flare.compose.ui.favourite
-import dev.dimension.flare.compose.ui.fx_share
-import dev.dimension.flare.compose.ui.hide_media
-import dev.dimension.flare.compose.ui.like
-import dev.dimension.flare.compose.ui.mastodon_item_show_less
-import dev.dimension.flare.compose.ui.mastodon_item_show_more
-import dev.dimension.flare.compose.ui.mastodon_visibility_direct
-import dev.dimension.flare.compose.ui.mastodon_visibility_private
-import dev.dimension.flare.compose.ui.mastodon_visibility_public
-import dev.dimension.flare.compose.ui.mastodon_visibility_unlisted
-import dev.dimension.flare.compose.ui.more
-import dev.dimension.flare.compose.ui.poll_expired
-import dev.dimension.flare.compose.ui.poll_expired_at
-import dev.dimension.flare.compose.ui.post_show_full_text
-import dev.dimension.flare.compose.ui.profile_open_user
-import dev.dimension.flare.compose.ui.quote
-import dev.dimension.flare.compose.ui.reaction_add
-import dev.dimension.flare.compose.ui.reaction_remove
-import dev.dimension.flare.compose.ui.reply
-import dev.dimension.flare.compose.ui.reply_to
-import dev.dimension.flare.compose.ui.report
-import dev.dimension.flare.compose.ui.retweet
-import dev.dimension.flare.compose.ui.retweet_remove
-import dev.dimension.flare.compose.ui.share
-import dev.dimension.flare.compose.ui.show_media
-import dev.dimension.flare.compose.ui.status_detail_tldr
-import dev.dimension.flare.compose.ui.status_detail_translate
-import dev.dimension.flare.compose.ui.status_open_post
-import dev.dimension.flare.compose.ui.status_platform
-import dev.dimension.flare.compose.ui.status_view_insight
-import dev.dimension.flare.compose.ui.translation_badge_failed
-import dev.dimension.flare.compose.ui.translation_badge_translated
-import dev.dimension.flare.compose.ui.translation_badge_translating
-import dev.dimension.flare.compose.ui.translation_retry
-import dev.dimension.flare.compose.ui.translation_show_original
-import dev.dimension.flare.compose.ui.unfavourite
-import dev.dimension.flare.compose.ui.unlike
-import dev.dimension.flare.compose.ui.user_block
-import dev.dimension.flare.compose.ui.user_block_with_parameter
-import dev.dimension.flare.compose.ui.user_follow_edit_list
-import dev.dimension.flare.compose.ui.user_mute
-import dev.dimension.flare.compose.ui.user_mute_with_parameter
-import dev.dimension.flare.compose.ui.user_send_message
-import dev.dimension.flare.compose.ui.user_unblock
-import dev.dimension.flare.compose.ui.user_unmute
-import dev.dimension.flare.compose.ui.visibility_friends
-import dev.dimension.flare.compose.ui.visibility_self
-import dev.dimension.flare.compose.ui.vote
+import dev.dimension.flare.common.SystemUtils
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.applyPostActionLayout
 import dev.dimension.flare.data.model.PostActionStyle
-import dev.dimension.flare.data.model.TimelineMediaLayout
+import dev.dimension.flare.data.model.PostMediaLayout
+import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.ui.component.AdaptiveGrid
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
+import dev.dimension.flare.ui.component.BilingualDivider
+import dev.dimension.flare.ui.component.BilingualTextDefaults
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.EmojiImage
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareDividerDefaults
 import dev.dimension.flare.ui.component.HorizontalDivider
+import dev.dimension.flare.ui.component.LocalPostLineSpacing
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.TranslationBar
+import dev.dimension.flare.ui.component.allowLinkAnnotation
+import dev.dimension.flare.ui.component.asBilingualOriginal
+import dev.dimension.flare.ui.component.opticalMetrics
 import dev.dimension.flare.ui.component.placeholder
 import dev.dimension.flare.ui.component.platform.PlatformCard
 import dev.dimension.flare.ui.component.platform.PlatformCheckbox
-import dev.dimension.flare.ui.component.platform.PlatformCircularProgressIndicator
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenu
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuDivider
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuItem
 import dev.dimension.flare.ui.component.platform.PlatformDropdownMenuScope
 import dev.dimension.flare.ui.component.platform.PlatformFilledTonalButton
-import dev.dimension.flare.ui.component.platform.PlatformIconButton
 import dev.dimension.flare.ui.component.platform.PlatformRadioButton
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextButton
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
+import dev.dimension.flare.ui.component.platform.rippleIndication
+import dev.dimension.flare.ui.component.postLineHeight
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.component.toImageVector
 import dev.dimension.flare.ui.model.ClickContext
 import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiCard
+import dev.dimension.flare.ui.model.UiCommunityNote
 import dev.dimension.flare.ui.model.UiPoll
 import dev.dimension.flare.ui.model.UiTimelineV2
-import dev.dimension.flare.ui.model.UiTranslatableText
 import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
+import dev.dimension.flare.ui.model.pluginPostEntityKey
+import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.UiRichText
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import moe.tlaster.precompose.molecule.producePresenter
-import org.jetbrains.compose.resources.stringResource
+import kotlin.math.ceil
+import kotlin.time.Clock
 
 @Composable
 public fun CommonStatusComponent(
@@ -191,354 +160,551 @@ public fun CommonStatusComponent(
     avatarModifier: Modifier = Modifier,
     actionsModifier: Modifier = Modifier,
     forceHideActions: Boolean = false,
-) {
-    val uriHandler = LocalUriHandler.current
-    val openPostLabel = stringResource(Res.string.status_open_post)
-    val appearanceSettings = LocalTimelineAppearance.current
-    val showAsFullWidth = !appearanceSettings.fullWidthPost && !isQuote && !isDetail
-    val carouselEdgePadding = if (isQuote) 8.dp else carouselOuterHorizontalPadding
-    val carouselLeadingPadding =
-        carouselEdgePadding +
-            if (showAsFullWidth && item.user != null) {
-                AvatarComponentDefaults.size + 8.dp
-            } else {
-                0.dp
-            }
-    val usesSideAvatarCarousel =
-        showAsFullWidth &&
-            item.user != null &&
-            showMedia &&
-            allowMediaCarousel &&
-            appearanceSettings.mediaLayout == TimelineMediaLayout.Carousel &&
-            item.images.size > 1
-    Row(
-        modifier =
-            Modifier
-                .let {
-                    if (isDetail || !isClickable) {
-                        it
-                    } else {
-                        it.clickable(onClickLabel = openPostLabel) {
-                            item.onClicked.invoke(
-                                ClickContext(
-                                    launcher = { url ->
-                                        uriHandler.openUri(url)
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                }.then(modifier),
+    showReplyTo: Boolean = true,
+    replyPreview: UiTimelineV2.ReplyPreview? = null,
+): Unit =
+    CompositionLocalProvider(
+        PlatformTextStyle provides PlatformTheme.typography.postBody,
+        PlatformContentColor provides StatusComponentDefaults.contentColor,
     ) {
-        if (showAsFullWidth) {
-            item.user?.let {
-                AvatarComponent(
-                    it.avatar,
-                    contentDescription =
-                        stringResource(
-                            Res.string.profile_open_user,
-                            it.handle.display,
-                        ),
-                    modifier =
-                        Modifier.clickable {
-                            it.onClicked.invoke(
-                                ClickContext(
-                                    launcher = {
-                                        uriHandler.openUri(it)
-                                    },
-                                ),
-                            )
-                        },
-                )
-                Spacer(modifier = Modifier.width(8.dp))
+        val uriHandler = LocalUriHandler.current
+        val openPostLabel = composeString(ComposeUiString.status_open_post)
+        val appearanceSettings = LocalTimelineAppearance.current
+        val isGalleryFallback = LocalEffectiveTimelineDisplayMode.current == TimelineDisplayMode.Gallery
+        val usesSideAvatar = !appearanceSettings.fullWidthPost && !isQuote && !isDetail
+        val hasFullWidthHeader = !usesSideAvatar && !isQuote && item.user != null
+        val avatarSize = scaledAvatarSize(AvatarScaleRole.Post)
+        val sideAvatarTopInset = with(LocalDensity.current) { (PlatformTheme.typography.postBody.fontSize * 0.25f).toDp() }
+        val sideAvatarBottom =
+            with(LocalDensity.current) {
+                (avatarSize.roundToPx() + sideAvatarTopInset.roundToPx()).toDp()
             }
+        val replyToHandle = item.replyToHandle?.takeIf { showReplyTo }
+        val translationDisplayed = item.translationDisplayState == TranslationDisplayState.Translated
+        val showOriginal = appearanceSettings.aiConfig.showOriginalWithTranslation
+        val visibleContent =
+            remember(item.content, translationDisplayed, showOriginal) {
+                item.content.visiblePostText(translationDisplayed, showOriginal)
+            }
+        val visibleContentWarning =
+            remember(item.contentWarning, translationDisplayed, showOriginal) {
+                item.contentWarning?.visiblePostText(translationDisplayed, showOriginal).orEmpty()
+            }
+        var expanded by key(item.accountType, item.statusKey, item.content.original, item.contentWarning?.original) {
+            rememberSaveable { mutableStateOf(false) }
         }
-        Column {
-            Column(
-                modifier =
-                    if (usesSideAvatarCarousel) {
-                        Modifier.heightIn(min = AvatarComponentDefaults.size)
-                    } else {
-                        Modifier
-                    },
-            ) {
-                item.user?.let { user ->
-                    val dateContent = @Composable {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            item.visibility?.let {
-                                StatusVisibilityComponent(
-                                    visibility = it,
-                                    modifier =
-                                        Modifier
-                                            .size(PlatformTheme.typography.caption.fontSize.value.dp),
-                                    tint = PlatformTheme.colorScheme.caption,
+        val showsBody = expanded || appearanceSettings.expandContentWarning || visibleContentWarning.all { it.isEmpty }
+        val translationBar = item.translationBar?.takeIf { appearanceSettings.showTranslateButton && !isGalleryFallback }
+        val showsDetailTldr = isDetail && appearanceSettings.aiConfig.tldr && item.content.original.isLongText
+        val hasTextContent = visibleContent.any { !it.isEmpty } || visibleContentWarning.any { !it.isEmpty }
+        val hasBodyContent = hasTextContent || item.poll != null
+        val headerSpacing =
+            when {
+                hasFullWidthHeader -> 8.dp
+                !isGalleryFallback -> 4.dp
+                else -> 2.dp
+            }
+        val hasBodyAfterReply = hasBodyContent || translationBar != null || showsDetailTldr
+        val hasPreMediaBody = replyToHandle != null || hasBodyAfterReply
+        val showsImages = item.images.isNotEmpty() && showMedia
+        val showsCard = item.card != null && appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()
+        val showsQuotes = quotes.isNotEmpty() && !isQuote
+        val visibleReplyPreview = replyPreview?.takeIf { showsBody && !isQuote && !isGalleryFallback }
+        val quoteAttachmentShape = if (isQuote) LocalStatusQuoteAttachmentShape.current else null
+        val defaultAttachmentShape = PlatformTheme.shapes.medium
+        val attachmentShape = quoteAttachmentShape ?: if (isQuote) PlatformTheme.shapes.small else defaultAttachmentShape
+        val communityNote = item.communityNote
+        val showsPluginWidgets = showsBody && !isQuote && !isGalleryFallback && item.pluginWidgets.isNotEmpty()
+        val showsAttachments =
+            showsImages || showsCard || showsQuotes || visibleReplyPreview != null || communityNote != null || showsPluginWidgets
+        val hasVisibleEmojiReactions = appearanceSettings.showEmojiReactions && item.emojiReactions.isNotEmpty()
+        val showsReactions = !isQuote && (hasVisibleEmojiReactions || item.sourceChannel != null)
+        val showsActions =
+            item.hasVisiblePostActions(
+                appearance = appearanceSettings,
+                isDetail = isDetail,
+                forceHideActions = forceHideActions,
+            )
+        val replyBeforeAttachments = replyToHandle != null && !isGalleryFallback && !hasBodyAfterReply
+        val replyBeforeFooter = replyBeforeAttachments && !showsAttachments
+        val replyBeforeTimestampOrActions = replyBeforeFooter && !showsReactions
+        val firstAttachmentSpacing =
+            when {
+                replyBeforeAttachments -> 0.dp
+                hasFullWidthHeader && !hasPreMediaBody -> 8.dp
+                else -> StatusComponentDefaults.attachmentSpacing
+            }
+        val carouselEdgePadding = if (isQuote) StatusComponentDefaults.quotePadding else carouselOuterHorizontalPadding
+        val carouselLeadingPadding =
+            carouselEdgePadding +
+                if (usesSideAvatar && item.user != null) {
+                    avatarSize + 8.dp
+                } else {
+                    0.dp
+                }
+        val usesSideAvatarCarousel =
+            usesSideAvatar &&
+                item.user != null &&
+                showMedia &&
+                allowMediaCarousel &&
+                appearanceSettings.mediaLayout.resolve(item.preferredMediaLayout) == PostMediaLayout.Carousel &&
+                item.images.size > 1
+        Row(
+            modifier =
+                Modifier
+                    .let {
+                        if (isDetail || !isClickable) {
+                            it
+                        } else {
+                            it.clickable(onClickLabel = openPostLabel) {
+                                item.onClicked.invoke(
+                                    ClickContext(
+                                        launcher = { url ->
+                                            uriHandler.openUri(url)
+                                        },
+                                    ),
                                 )
                             }
-                            AnimatedVisibility(
-                                visible = item.translationDisplayState != TranslationDisplayState.Hidden,
-                            ) {
-                                TranslationDisplayBadge(
-                                    state = item.translationDisplayState,
-                                )
-                            }
-                            if (appearanceSettings.showPlatformLogo) {
-                                TabIcon(
-                                    icon = item.platformIcon,
-                                    contentDescription =
-                                        stringResource(
-                                            Res.string.status_platform,
-                                            item.platformId,
+                        }
+                    }.then(modifier),
+        ) {
+            if (usesSideAvatar) {
+                item.user?.let {
+                    Box(Modifier.padding(top = sideAvatarTopInset)) {
+                        AvatarComponent(
+                            it.avatar,
+                            size = avatarSize,
+                            contentDescription =
+                                composeString(
+                                    ComposeUiString.profile_open_user,
+                                    it.handle.display,
+                                ),
+                            modifier =
+                                Modifier.clickable {
+                                    it.onClicked.invoke(
+                                        ClickContext(
+                                            launcher = {
+                                                uriHandler.openUri(it)
+                                            },
                                         ),
-                                    size = PlatformTheme.typography.caption.fontSize.value.dp,
-                                    color = PlatformTheme.colorScheme.caption,
-                                )
-                            }
-                            if (!isDetail) {
-                                DateTimeText(
-                                    item.createdAt,
-                                    style = PlatformTheme.typography.caption,
-                                    color = PlatformTheme.colorScheme.caption,
-                                )
-                            }
-                            if (appearanceSettings.aiConfig.agent) {
-                                PlatformIconButton(
-                                    onClick = {
-                                        uriHandler.openUri(
-                                            DeeplinkRoute
-                                                .Status
-                                                .Insight(
-                                                    accountType = item.accountType,
-                                                    statusKey = item.statusKey,
-                                                ).toUri(),
-                                        )
-                                    },
-                                    modifier =
-                                        Modifier
-                                            .size(24.dp),
-                                ) {
-                                    FAIcon(
-                                        imageVector = FontAwesomeIcons.Solid.Robot,
-                                        contentDescription = stringResource(Res.string.status_view_insight),
-                                        modifier =
-                                            Modifier
-                                                .size(PlatformTheme.typography.caption.fontSize.value.dp),
-                                        tint = PlatformTheme.colorScheme.caption,
                                     )
+                                },
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+            }
+            Column {
+                Column(
+                    modifier =
+                        if (usesSideAvatarCarousel) {
+                            Modifier.heightIn(
+                                min = (sideAvatarBottom - firstAttachmentSpacing).coerceAtLeast(0.dp),
+                            )
+                        } else {
+                            Modifier
+                        },
+                ) {
+                    item.user?.let { user ->
+                        val dateContent = @Composable {
+                            val density = LocalDensity.current
+                            val postBody = PlatformTheme.typography.postBody
+                            val topEndStyle = postBody.copy(fontSize = (postBody.fontSize.value - 2).sp)
+                            val iconHeight =
+                                with(density) {
+                                    (topEndStyle.fontSize * StatusComponentDefaults.topEndIconCapHeightRatio).toDp()
+                                }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                item.visibility?.let {
+                                    StatusVisibilityComponent(
+                                        visibility = it,
+                                        iconHeight = iconHeight,
+                                        tint = StatusComponentDefaults.secondaryColor,
+                                    )
+                                }
+                                if (appearanceSettings.showPlatformLogo) {
+                                    TabIcon(
+                                        icon = item.platformIcon,
+                                        contentDescription =
+                                            composeString(
+                                                ComposeUiString.status_platform,
+                                                item.platformId,
+                                            ),
+                                        size = iconHeight,
+                                        fitHeight = true,
+                                        color = StatusComponentDefaults.secondaryColor,
+                                    )
+                                }
+                                if (!isDetail) {
+                                    DateTimeText(
+                                        item.createdAt,
+                                        style = topEndStyle,
+                                        color = StatusComponentDefaults.secondaryColor,
+                                    )
+                                }
+                                if (appearanceSettings.aiConfig.agent) {
+                                    val robotIcon = FontAwesomeIcons.Solid.Robot
+                                    val robotWidth = iconHeight * robotIcon.opticalMetrics().aspectRatio
+                                    val insightHitWidth = maxOf(24.dp, robotWidth + 4.dp)
+                                    val insightHitHeight = maxOf(24.dp, iconHeight + 4.dp)
+                                    Box(
+                                        modifier = Modifier.size(width = robotWidth, height = iconHeight),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .requiredSize(width = insightHitWidth, height = insightHitHeight)
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable(
+                                                        interactionSource = remember { MutableInteractionSource() },
+                                                        indication =
+                                                            rippleIndication(
+                                                                bounded = false,
+                                                                radius = maxOf(insightHitWidth, insightHitHeight) / 2,
+                                                                color = Color.Unspecified,
+                                                            ),
+                                                        role = Role.Button,
+                                                    ) {
+                                                        uriHandler.openUri(
+                                                            DeeplinkRoute
+                                                                .Status
+                                                                .Insight(
+                                                                    accountType = item.accountType,
+                                                                    statusKey = item.statusKey,
+                                                                ).toUri(),
+                                                        )
+                                                    },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            FAIcon(
+                                                imageVector = robotIcon,
+                                                contentDescription = composeString(ComposeUiString.status_view_insight),
+                                                height = iconHeight,
+                                                tint = StatusComponentDefaults.secondaryColor,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
+                        if (usesSideAvatar) {
+                            UserCompat(
+                                user = user,
+                                isPost = true,
+                                subtitle = item.authorSubtitle,
+                                onUserClick = {
+                                    user.onClicked.invoke(
+                                        ClickContext(
+                                            launcher = {
+                                                uriHandler.openUri(it)
+                                            },
+                                        ),
+                                    )
+                                },
+                                leading = null,
+                            ) {
+                                dateContent.invoke()
+                            }
+                        } else if (isQuote) {
+                            UserCompat(
+                                user,
+                                isPost = true,
+                                subtitle = item.authorSubtitle,
+                                onUserClick = {
+                                    user.onClicked.invoke(
+                                        ClickContext(
+                                            launcher = {
+                                                uriHandler.openUri(it)
+                                            },
+                                        ),
+                                    )
+                                },
+                            ) {
+                                dateContent.invoke()
+                            }
+                        } else {
+                            CommonStatusHeaderComponent(
+                                data = user,
+                                isPost = true,
+                                subtitle = item.authorSubtitle,
+                                nameModifier = nameModifier,
+                                handleModifier = handleModifier,
+                                avatarModifier = avatarModifier,
+                                onUserClick = {
+                                    user.onClicked.invoke(
+                                        ClickContext(
+                                            launcher = {
+                                                uriHandler.openUri(it)
+                                            },
+                                        ),
+                                    )
+                                },
+                            ) {
+                                dateContent.invoke()
+                            }
+                        }
                     }
-                    if (showAsFullWidth) {
-                        UserCompat(
-                            user = user,
-                            subtitle = item.authorSubtitle,
-                            onUserClick = {
-                                user.onClicked.invoke(
-                                    ClickContext(
-                                        launcher = {
-                                            uriHandler.openUri(it)
-                                        },
-                                    ),
-                                )
-                            },
-                            leading = null,
-                        ) {
-                            dateContent.invoke()
-                        }
-                    } else if (isQuote) {
-                        UserCompat(
-                            user,
-                            subtitle = item.authorSubtitle,
-                            onUserClick = {
-                                user.onClicked.invoke(
-                                    ClickContext(
-                                        launcher = {
-                                            uriHandler.openUri(it)
-                                        },
-                                    ),
-                                )
-                            },
-                        ) {
-                            dateContent.invoke()
-                        }
-                    } else {
-                        CommonStatusHeaderComponent(
-                            data = user,
-                            subtitle = item.authorSubtitle,
-                            nameModifier = nameModifier,
-                            handleModifier = handleModifier,
-                            avatarModifier = avatarModifier,
-                            onUserClick = {
-                                user.onClicked.invoke(
-                                    ClickContext(
-                                        launcher = {
-                                            uriHandler.openUri(it)
-                                        },
-                                    ),
-                                )
-                            },
-                        ) {
-                            dateContent.invoke()
-                        }
-                        Spacer(modifier = Modifier.height(4.dp))
+                    replyToHandle?.let { replyHandle ->
+                        val topSpacing =
+                            when {
+                                !isGalleryFallback -> 4.dp
+                                !hasBodyAfterReply && showsAttachments -> firstAttachmentSpacing
+                                else -> 8.dp
+                            }
+                        val bottomSpacing =
+                            when {
+                                !isGalleryFallback && translationBar != null -> 0.dp
+                                !isGalleryFallback -> 4.dp
+                                hasBodyContent -> 8.dp
+                                else -> 0.dp
+                            }
+                        StatusReplyComponent(
+                            replyHandle = replyHandle,
+                            modifier = Modifier.padding(top = topSpacing, bottom = bottomSpacing),
+                        )
                     }
-                }
-                item.replyToHandle?.let { replyHandle ->
-                    Spacer(modifier = Modifier.height(if (showAsFullWidth || isQuote) 2.dp else 4.dp))
-                    StatusReplyComponent(
-                        replyHandle = replyHandle,
-                    )
-                }
-                if (isDetail) {
-                    SelectionContainer {
+                    translationBar?.let { bar ->
+                        val topPadding =
+                            when {
+                                replyToHandle != null -> 4.dp
+                                hasFullWidthHeader -> headerSpacing
+                                item.user != null -> headerSpacing + 2.dp
+                                else -> 0.dp
+                            }
+                        TranslationBar(
+                            state = bar,
+                            modifier = Modifier.padding(top = topPadding, bottom = 2.dp),
+                        )
+                    }
+                    val body = @Composable {
                         StatusContentComponent(
-                            content = item.content,
-                            contentWarning = item.contentWarning,
+                            visibleContent = visibleContent,
+                            visibleContentWarning = visibleContentWarning,
+                            showsBody = showsBody,
+                            expanded = expanded,
+                            onExpandedChange = { expanded = it },
                             poll = item.poll,
-                            maxLines = Int.MAX_VALUE,
+                            maxLines = if (isDetail) Int.MAX_VALUE else maxLines,
                             showExpandButton = showExpandButton,
-                            translationDisplayed = item.translationDisplayState == TranslationDisplayState.Translated,
+                            topSpacing = if (replyToHandle == null && translationBar == null && item.user != null) headerSpacing else 0.dp,
                         )
                     }
-                } else {
-                    StatusContentComponent(
-                        content = item.content,
-                        contentWarning = item.contentWarning,
-                        poll = item.poll,
-                        maxLines = maxLines,
-                        showExpandButton = showExpandButton,
-                        translationDisplayed = item.translationDisplayState == TranslationDisplayState.Translated,
-                        topSpacing = if ((showAsFullWidth || isQuote) && (item.user != null || item.replyToHandle != null)) 2.dp else 0.dp,
-                    )
-                }
+                    if (isDetail) {
+                        SelectionContainer(content = body)
+                    } else {
+                        body()
+                    }
 
-                if (isDetail && !item.content.original.isEmpty && appearanceSettings.showTranslateButton) {
-                    TranslationComponent(
-                        item = item,
-                        statusKey = item.stableItemKey,
-                        contentWarning = item.contentWarning?.original,
-                        rawContent = item.content.original.innerText,
-                        content = item.content.original,
-                    )
-                }
-            }
-
-            if (item.images.isNotEmpty() && showMedia) {
-                Spacer(modifier = Modifier.height(8.dp))
-                StatusMediasComponent(
-                    item,
-                    isQuote = isQuote,
-                    allowMediaCarousel = allowMediaCarousel,
-                    carouselLeadingPadding = carouselLeadingPadding,
-                    carouselTrailingPadding = carouselEdgePadding,
-                    onMediaClick = { index ->
-                        item.openMedia(
-                            index = index,
-                            launcher = uriHandler::openUri,
+                    if (showsDetailTldr) {
+                        Spacer(
+                            modifier =
+                                Modifier.height(
+                                    if (replyToHandle != null && !isGalleryFallback &&
+                                        !hasBodyContent && translationBar == null
+                                    ) {
+                                        0.dp
+                                    } else {
+                                        8.dp
+                                    },
+                                ),
                         )
-                    },
-                )
-            }
-            item.card?.let { card ->
-                if (appearanceSettings.showLinkPreview && item.images.isEmpty() && quotes.isEmpty()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    StatusCardComponent(
-                        card = card,
+                        StatusTldrComponent(
+                            statusKey = item.stableItemKey,
+                            contentWarning = item.contentWarning?.original,
+                            rawContent = item.content.original.innerText,
+                            content = item.content.original,
+                        )
+                    }
+                }
+
+                if (showsImages) {
+                    Spacer(modifier = Modifier.height(firstAttachmentSpacing))
+                    StatusMediasComponent(
+                        item,
+                        shape = attachmentShape,
+                        allowMediaCarousel = allowMediaCarousel,
+                        carouselLeadingPadding = carouselLeadingPadding,
+                        carouselTrailingPadding = carouselEdgePadding,
+                        onMediaClick = { index ->
+                            item.openMedia(
+                                index = index,
+                                launcher = uriHandler::openUri,
+                            )
+                        },
+                    )
+                }
+                item.card?.let { card ->
+                    if (showsCard) {
+                        Spacer(modifier = Modifier.height(firstAttachmentSpacing))
+                        StatusCardComponent(
+                            card = card,
+                            modifier =
+                                Modifier
+                                    .border(
+                                        FlareDividerDefaults.thickness,
+                                        color = FlareDividerDefaults.color,
+                                        shape = attachmentShape,
+                                    ).clip(attachmentShape)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                                    .clickable {
+                                        uriHandler.openUri(card.url)
+                                    }.fillMaxWidth(),
+                        )
+                    }
+                }
+                if (showsQuotes) {
+                    Spacer(
+                        modifier = Modifier.height(if (showsImages) 8.dp else firstAttachmentSpacing),
+                    )
+                    StatusQuoteComponent(
+                        quotes = quotes,
+                        allowMediaCarousel = allowMediaCarousel,
+                    )
+                }
+
+                visibleReplyPreview?.let { preview ->
+                    val hasPrecedingAttachment = showsImages || showsCard || showsQuotes
+                    Spacer(modifier = Modifier.height(if (hasPrecedingAttachment) 8.dp else firstAttachmentSpacing))
+                    key(item.accountType, item.statusKey) {
+                        ReplyPreviewComponent(preview, showMedia = showMedia)
+                    }
+                }
+
+                communityNote?.let { note ->
+                    Spacer(modifier = Modifier.height(firstAttachmentSpacing))
+                    StatusCommunityNoteComponent(note, quoteAttachmentShape ?: defaultAttachmentShape)
+                }
+
+                if (showsPluginWidgets) {
+                    val hasPrecedingAttachment =
+                        showsImages || showsCard || showsQuotes || visibleReplyPreview != null || communityNote != null
+                    Spacer(
+                        modifier = Modifier.height(if (hasPrecedingAttachment) 8.dp else firstAttachmentSpacing),
+                    )
+                    key(item.accountType, item.statusKey) {
+                        PluginWidgetStackComponent(
+                            cards = item.pluginWidgets,
+                            postIdentity = item.pluginPostEntityKey(),
+                        )
+                    }
+                }
+
+                if (showsReactions) {
+                    Spacer(modifier = Modifier.height(if (replyBeforeFooter) 0.dp else 8.dp))
+                    StatusReactionComponent(
+                        data = item,
+                        isDetail = isDetail,
+                        showEmojiReactions = hasVisibleEmojiReactions,
+                    )
+                }
+
+                if (isDetail) {
+                    Spacer(modifier = Modifier.height(if (replyBeforeTimestampOrActions) 0.dp else 8.dp))
+                    DateTimeText(
+                        item.createdAt,
+                        style = PlatformTheme.typography.postBody,
+                        color = StatusComponentDefaults.secondaryColor,
+                        fullTime = true,
+                    )
+                }
+                if (showsActions) {
+                    val actionsTopSpacing =
+                        if (replyBeforeTimestampOrActions && !isDetail) {
+                            (StatusComponentDefaults.actionsSpacing - 4.dp).coerceAtLeast(0.dp)
+                        } else {
+                            StatusComponentDefaults.actionsSpacing
+                        }
+                    StatusActions(
+                        item.actions,
                         modifier =
                             Modifier
-                                .border(
-                                    FlareDividerDefaults.thickness,
-                                    color = FlareDividerDefaults.color,
-                                    shape =
-                                        if (isQuote) {
-                                            PlatformTheme.shapes.small
-                                        } else {
-                                            PlatformTheme.shapes.medium
-                                        },
-                                ).clip(
-                                    shape =
-                                        if (isQuote) {
-                                            PlatformTheme.shapes.small
-                                        } else {
-                                            PlatformTheme.shapes.medium
-                                        },
-                                ).pointerHoverIcon(PointerIcon.Hand)
-                                .clickable {
-                                    uriHandler.openUri(card.url)
-                                }.fillMaxWidth(),
+                                .fillMaxWidth()
+                                .padding(top = actionsTopSpacing)
+                                .expandHorizontally(leading = 4.dp, trailing = 4.dp)
+                                .then(actionsModifier),
                     )
-                }
-            }
-            if (quotes.isNotEmpty() && !isQuote) {
-                Spacer(modifier = Modifier.height(4.dp))
-                StatusQuoteComponent(
-                    quotes = quotes,
-                    allowMediaCarousel = allowMediaCarousel,
-                )
-            }
-
-            val hasVisibleEmojiReactions =
-                appearanceSettings.showEmojiReactions && item.emojiReactions.isNotEmpty()
-            if (!isQuote && (hasVisibleEmojiReactions || item.sourceChannel != null)) {
-                Spacer(modifier = Modifier.height(4.dp))
-                StatusReactionComponent(
-                    data = item,
-                    isDetail = isDetail,
-                    showEmojiReactions = hasVisibleEmojiReactions,
-                )
-            }
-
-            if (isDetail) {
-                Spacer(modifier = Modifier.height(8.dp))
-                DateTimeText(
-                    item.createdAt,
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
-                    fullTime = true,
-                )
-            }
-            if ((appearanceSettings.postActionStyle != PostActionStyle.Hidden || isDetail) && !forceHideActions) {
-                if (isDetail) {
-                    CompositionLocalProvider(
-                        PlatformContentColor provides PlatformTheme.colorScheme.text,
-                        PlatformTextStyle provides PlatformTheme.typography.body,
-                    ) {
-                        StatusActions(
-                            item.actions,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                                    .then(actionsModifier),
-                        )
-                    }
-                } else {
-                    CompositionLocalProvider(
-                        PlatformContentColor provides PlatformTheme.colorScheme.caption,
-                        PlatformTextStyle provides PlatformTheme.typography.caption,
-                    ) {
-                        StatusActions(
-                            item.actions,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                                    .then(actionsModifier),
-                        )
-                    }
                 }
             }
         }
+    }
+
+@Composable
+private fun StatusCommunityNoteComponent(
+    note: UiCommunityNote,
+    shape: Shape,
+) {
+    val uriHandler = LocalUriHandler.current
+    val textColor = if (SystemUtils.isAndroid) PlatformTheme.colorScheme.onCard else PlatformContentColor.current
+    val outline =
+        if (SystemUtils.isAndroid) {
+            val background = LocalStatusBackgroundColor.current ?: PlatformTheme.colorScheme.background
+            textColor
+                .copy(alpha = 0.10f)
+                .compositeOver(background)
+        } else {
+            FlareDividerDefaults.color
+        }
+    val titleLink =
+        note.url?.let { url ->
+            Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { uriHandler.openUri(url) }
+        } ?: Modifier
+    val sourceLinkSemantics =
+        if (allowLinkAnnotation) {
+            Modifier
+        } else {
+            val actions =
+                remember(note.body, uriHandler) {
+                    note.body.renderRuns
+                        .filterIsInstance<RenderContent.Text>()
+                        .flatMap { it.runs.filterIsInstance<RenderRun.Text>() }
+                        .mapNotNull { run ->
+                            val link = run.style.link ?: return@mapNotNull null
+                            CustomAccessibilityAction(run.text) {
+                                uriHandler.openUri(link)
+                                true
+                            }
+                        }
+                }
+            Modifier.semantics(mergeDescendants = true) { customActions = actions }
+        }
+
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .border(FlareDividerDefaults.thickness, outline, shape),
+    ) {
+        PlatformText(
+            text = note.title,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            style = PlatformTheme.typography.postBody,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .background(outline)
+                    .then(titleLink)
+                    .semantics { heading() }
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+        RichText(
+            text = note.body,
+            modifier = Modifier.then(sourceLinkSemantics).padding(12.dp),
+            color = textColor,
+            textStyle = PlatformTheme.typography.postBody,
+        )
     }
 }
 
 @Composable
 internal fun StatusMediasComponent(
     item: UiTimelineV2.Post,
-    isQuote: Boolean,
+    shape: Shape,
     allowMediaCarousel: Boolean,
     carouselLeadingPadding: Dp,
     carouselTrailingPadding: Dp,
@@ -559,17 +725,17 @@ internal fun StatusMediasComponent(
             ) {
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Image,
-                    contentDescription = stringResource(resource = Res.string.hide_media),
+                    contentDescription = composeString(ComposeUiString.hide_media),
                     modifier =
                         Modifier
                             .size(12.dp),
-                    tint = PlatformTheme.colorScheme.caption,
+                    tint = StatusComponentDefaults.secondaryColor,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 PlatformText(
-                    text = stringResource(resource = Res.string.hide_media),
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
+                    text = composeString(ComposeUiString.hide_media),
+                    style = PlatformTheme.typography.postBody,
+                    color = StatusComponentDefaults.secondaryColor,
                 )
             }
         }
@@ -578,12 +744,7 @@ internal fun StatusMediasComponent(
             data = item.images,
             onMediaClick = onMediaClick,
             sensitive = item.sensitive,
-            shape =
-                if (isQuote) {
-                    PlatformTheme.shapes.small
-                } else {
-                    PlatformTheme.shapes.medium
-                },
+            shape = shape,
             allowCarousel = allowMediaCarousel,
             carouselLeadingPadding = carouselLeadingPadding,
             carouselTrailingPadding = carouselTrailingPadding,
@@ -600,17 +761,17 @@ internal fun StatusMediasComponent(
         ) {
             FAIcon(
                 imageVector = FontAwesomeIcons.Solid.Image,
-                contentDescription = stringResource(resource = Res.string.show_media),
+                contentDescription = composeString(ComposeUiString.show_media),
                 modifier =
                     Modifier
                         .size(12.dp),
-                tint = PlatformTheme.colorScheme.caption,
+                tint = StatusComponentDefaults.secondaryColor,
             )
             Spacer(modifier = Modifier.width(4.dp))
             PlatformText(
-                text = stringResource(resource = Res.string.show_media),
-                style = PlatformTheme.typography.caption,
-                color = PlatformTheme.colorScheme.caption,
+                text = composeString(ComposeUiString.show_media),
+                style = PlatformTheme.typography.postBody,
+                color = StatusComponentDefaults.secondaryColor,
             )
         }
     }
@@ -628,13 +789,12 @@ private fun StatusQuoteComponent(
                 .border(
                     FlareDividerDefaults.thickness,
                     color = FlareDividerDefaults.color,
-                    shape = PlatformTheme.shapes.medium,
-                ).clip(
-                    shape = PlatformTheme.shapes.medium,
-                ),
+                    shape = StatusComponentDefaults.quoteShape,
+                ).clip(StatusComponentDefaults.quoteShape),
     ) {
         Column {
             CompositionLocalProvider(
+                LocalStatusQuoteAttachmentShape provides StatusComponentDefaults.quoteAttachmentShape,
                 LocalTimelineAppearance provides
                     LocalTimelineAppearance.current.copy(
                         postActionStyle = PostActionStyle.Hidden,
@@ -647,7 +807,7 @@ private fun StatusQuoteComponent(
                         allowMediaCarousel = allowMediaCarousel,
                         modifier =
                             Modifier
-                                .padding(8.dp),
+                                .padding(StatusComponentDefaults.quotePadding),
                     )
                     if (index != quotes.lastIndex && quotes.size > 1) {
                         HorizontalDivider()
@@ -668,7 +828,7 @@ private fun StatusReactionComponent(
     val uriHandler = LocalUriHandler.current
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         data.sourceChannel?.let { channel ->
             Row(
@@ -678,15 +838,15 @@ private fun StatusReactionComponent(
                 FAIcon(
                     imageVector = FontAwesomeIcons.Solid.Tv,
                     contentDescription = channel.name,
-                    tint = PlatformTheme.colorScheme.caption,
+                    tint = StatusComponentDefaults.secondaryColor,
                     modifier =
                         Modifier
                             .size(12.dp),
                 )
                 PlatformText(
                     text = channel.name,
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
+                    style = PlatformTheme.typography.postBody,
+                    color = StatusComponentDefaults.secondaryColor,
                     maxLines = 1,
                 )
             }
@@ -750,169 +910,42 @@ private fun StatusReactionComponent(
 }
 
 @Composable
-internal fun TranslationDisplayBadge(
-    state: TranslationDisplayState,
-    modifier: Modifier = Modifier,
-) {
-    val description =
-        when (state) {
-            TranslationDisplayState.Translating -> {
-                stringResource(Res.string.translation_badge_translating)
-            }
-
-            TranslationDisplayState.Translated -> {
-                stringResource(Res.string.translation_badge_translated)
-            }
-
-            TranslationDisplayState.Failed -> {
-                stringResource(Res.string.translation_badge_failed)
-            }
-
-            TranslationDisplayState.Hidden -> {
-                null
-            }
-        }
-    Row(
-        modifier =
-            modifier.semantics {
-                description?.let { contentDescription = it }
-            },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        FAIcon(
-            FontAwesomeIcons.Solid.Language,
-            contentDescription = null,
-            tint = PlatformTheme.colorScheme.caption,
-        )
-        AnimatedContent(state) { state ->
-            when (state) {
-                TranslationDisplayState.Translating -> {
-                    PlatformCircularProgressIndicator(
-                        modifier = Modifier.size(12.dp),
-                        color = PlatformTheme.colorScheme.caption,
-                    )
-                }
-
-                TranslationDisplayState.Translated -> {}
-
-                TranslationDisplayState.Failed -> {
-                    FAIcon(
-                        FontAwesomeIcons.Solid.TriangleExclamation,
-                        contentDescription = null,
-                        tint = PlatformTheme.colorScheme.caption,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
-
-                TranslationDisplayState.Hidden -> {}
-            }
-        }
-    }
-}
-
-@Composable
-private fun TranslationComponent(
-    item: UiTimelineV2.Post,
+private fun StatusTldrComponent(
     statusKey: String,
     contentWarning: UiRichText?,
     rawContent: String,
     content: UiRichText,
 ) {
-    val timelineAppearance = LocalTimelineAppearance.current
-    var enabledTranslate by rememberSaveable("translate-$statusKey") {
-        mutableStateOf(false)
-    }
     var enabledTldr by rememberSaveable("tldr-$statusKey") {
         mutableStateOf(false)
     }
-    Row {
-        PlatformTextButton(
-            onClick = {
-                if (!enabledTranslate) {
-                    enabledTranslate = true
-                }
-            },
-        ) {
-            PlatformText(
-                text =
-                    stringResource(
-                        resource = Res.string.status_detail_translate,
-                    ),
-            )
-        }
-        if (timelineAppearance.aiConfig.tldr && content.isLongText) {
-            PlatformTextButton(
-                onClick = {
-                    if (!enabledTldr) {
-                        enabledTldr = true
-                    }
-                },
-            ) {
-                PlatformText(
-                    text =
-                        stringResource(
-                            resource = Res.string.status_detail_tldr,
-                        ),
-                )
+    PlatformTextButton(
+        onClick = {
+            if (!enabledTldr) {
+                enabledTldr = true
             }
-        }
+        },
+    ) {
+        PlatformText(
+            style = PlatformTheme.typography.postBody,
+            text = composeString(ComposeUiString.status_detail_tldr),
+        )
     }
     if (enabledTldr) {
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+        val targetLanguage = LocalLocale.current.language
         val state by producePresenter(
-            "tldr_${contentWarning}_${rawContent}_${Locale.current.language}",
+            "tldr_${contentWarning}_${rawContent}_$targetLanguage",
         ) {
             statusTldrPresenter(
                 contentWarning = contentWarning,
                 content = content,
-                targetLanguage = Locale.current.language,
+                targetLanguage = targetLanguage,
             )
         }
         state
             .onSuccess {
                 PlatformText(text = it)
-            }.onLoading {
-                PlatformText(
-                    text = "Lores ipsum dolor sit amet",
-                    modifier = Modifier.placeholder(true),
-                )
-            }.onError {
-                PlatformText(text = it.message ?: "Error")
-            }
-    }
-    if (enabledTranslate) {
-        Spacer(modifier = Modifier.height(4.dp))
-        val state by producePresenter(
-            "translate_${contentWarning}_${rawContent}_${Locale.current.language}_${timelineAppearance.aiConfig.translation}",
-        ) {
-            statusTranslatePresenter(
-                item = item,
-                contentWarning = contentWarning,
-                content = content,
-                targetLanguage = Locale.current.language,
-            )
-        }
-        state.contentWarning
-            ?.onSuccess {
-                RichText(
-                    text = it,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }?.onLoading {
-                PlatformText(
-                    text = "Lores ipsum dolor sit amet",
-                    modifier = Modifier.placeholder(true),
-                )
-            }?.onError {
-                PlatformText(text = it.message ?: "Error")
-            }
-        state.text
-            .onSuccess {
-                RichText(
-                    text = it,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }.onLoading {
                 PlatformText(
                     text = "Lores ipsum dolor sit amet",
@@ -929,70 +962,53 @@ public fun StatusVisibilityComponent(
     visibility: UiTimelineV2.Post.Visibility,
     tint: Color = PlatformContentColor.current,
     modifier: Modifier = Modifier,
+    iconHeight: Dp? = null,
 ) {
-    when (visibility) {
-        UiTimelineV2.Post.Visibility.Public -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Globe,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_public),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+    val (imageVector, contentDescription) =
+        when (visibility) {
+            UiTimelineV2.Post.Visibility.Public -> {
+                FontAwesomeIcons.Solid.Globe to composeString(ComposeUiString.mastodon_visibility_public)
+            }
 
-        UiTimelineV2.Post.Visibility.Home -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.LockOpen,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_unlisted),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Home -> {
+                FontAwesomeIcons.Solid.LockOpen to composeString(ComposeUiString.mastodon_visibility_unlisted)
+            }
 
-        UiTimelineV2.Post.Visibility.Followers -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Lock,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_private),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Followers -> {
+                FontAwesomeIcons.Solid.Lock to composeString(ComposeUiString.mastodon_visibility_private)
+            }
 
-        UiTimelineV2.Post.Visibility.Specified -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.At,
-                contentDescription = stringResource(resource = Res.string.mastodon_visibility_direct),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Specified -> {
+                FontAwesomeIcons.Solid.At to composeString(ComposeUiString.mastodon_visibility_direct)
+            }
 
-        UiTimelineV2.Post.Visibility.Channel -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Tv,
-                contentDescription = stringResource(resource = Res.string.channel_title),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Channel -> {
+                FontAwesomeIcons.Solid.Tv to composeString(ComposeUiString.channel_title)
+            }
 
-        UiTimelineV2.Post.Visibility.Friends -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Heart,
-                contentDescription = stringResource(Res.string.visibility_friends),
-                modifier = modifier,
-                tint = tint,
-            )
-        }
+            UiTimelineV2.Post.Visibility.Friends -> {
+                FontAwesomeIcons.Solid.Heart to composeString(ComposeUiString.visibility_friends)
+            }
 
-        UiTimelineV2.Post.Visibility.SelfOnly -> {
-            FAIcon(
-                imageVector = FontAwesomeIcons.Solid.Lock,
-                contentDescription = stringResource(Res.string.visibility_self),
-                modifier = modifier,
-                tint = tint,
-            )
+            UiTimelineV2.Post.Visibility.SelfOnly -> {
+                FontAwesomeIcons.Solid.Lock to composeString(ComposeUiString.visibility_self)
+            }
         }
+    if (iconHeight != null) {
+        FAIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            height = iconHeight,
+            modifier = modifier,
+            tint = tint,
+        )
+    } else {
+        FAIcon(
+            imageVector = imageVector,
+            contentDescription = contentDescription,
+            modifier = modifier,
+            tint = tint,
+        )
     }
 }
 
@@ -1000,20 +1016,34 @@ public fun StatusVisibilityComponent(
 internal fun StatusActions(
     items: ImmutableList<ActionMenu>,
     modifier: Modifier = Modifier,
+    isPost: Boolean = true,
+) = CompositionLocalProvider(
+    PlatformTextStyle provides
+        PlatformTheme.typography.postBody.let {
+            val reduction = if (isPost) StatusComponentDefaults.postActionTextSizeReduction else 2
+            val fontSize = (it.fontSize.value - reduction).coerceAtLeast(1f)
+            val lineHeight = maxOf(StatusComponentDefaults.actionIconSize.value, ceil(fontSize * 1.2f)).sp
+            it.copy(fontSize = fontSize.sp, lineHeight = lineHeight)
+        },
+    PlatformContentColor provides if (isPost) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
 ) {
     val appearanceSettings = LocalTimelineAppearance.current
     val displayItems =
         remember(items, appearanceSettings.postActionLayout) {
             items.applyPostActionLayout(appearanceSettings.postActionLayout).filterNot { it == ActionMenu.Divider }
         }
-    if (displayItems.isEmpty()) return
+    if (displayItems.isEmpty()) return@CompositionLocalProvider
     val haptics = LocalHapticFeedback.current
     val launcher = LocalUriHandler.current
+    val density = LocalDensity.current
     val isStretched = appearanceSettings.postActionStyle == PostActionStyle.Stretch
-    val trailingNumberWidth = PlatformTextStyle.current.fontSize.value.dp * 2.5f + 2.dp
+    val isAndroidPost = isPost && SystemUtils.isAndroid
+    val iconSize = if (isPost) StatusComponentDefaults.postActionIconSize else StatusComponentDefaults.actionIconSize
+    val trailingNumberWidth =
+        with(density) { PlatformTextStyle.current.fontSize.toDp() } * 2.5f + StatusComponentDefaults.actionLabelSpacing
     Row(
         modifier = modifier,
-        verticalAlignment = Alignment.Bottom,
+        verticalAlignment = if (isPost) Alignment.CenterVertically else Alignment.Bottom,
         horizontalArrangement =
             when (appearanceSettings.postActionStyle) {
                 PostActionStyle.Hidden -> Arrangement.spacedBy(4.dp, Alignment.Start)
@@ -1023,18 +1053,45 @@ internal fun StatusActions(
             },
     ) {
         displayItems.fastForEachIndexed { index, action ->
-            val number =
+            val item =
                 when (action) {
-                    is ActionMenu.Item -> action.count
-                    is ActionMenu.Group -> action.displayItem.count
-                    ActionMenu.Divider -> null
+                    is ActionMenu.Item -> action
+                    is ActionMenu.Group -> action.displayItem
+                    ActionMenu.Divider -> return@fastForEachIndexed
                 }
-            // Equal leading slots keep icon centers independent of the count's width.
+            val number = item.count
+            val icon = item.icon?.toImageVector() ?: FontAwesomeIcons.Solid.Ellipsis
+            val iconWidth =
+                if (isAndroidPost) {
+                    with(density) {
+                        // Reserve enough pixels for aspect-fit to use the full height.
+                        ceil(iconSize.roundToPx() * (icon.defaultWidth / icon.defaultHeight)).toDp()
+                    }
+                } else {
+                    iconSize
+                }
             val actionModifier =
                 when {
-                    !isStretched || displayItems.size == 1 -> Modifier
-                    index != displayItems.lastIndex -> Modifier.weight(1f)
-                    else -> Modifier.width(28.dp + if (number != null) trailingNumberWidth else 0.dp)
+                    !isStretched || displayItems.size == 1 -> {
+                        Modifier
+                    }
+
+                    index != displayItems.lastIndex -> {
+                        Modifier.weight(1f)
+                    }
+
+                    else -> {
+                        val iconSlotWidth = maxOf(StatusComponentDefaults.actionIconSlotWidth, iconWidth)
+                        val padding = StatusComponentDefaults.actionButtonPadding
+                        val actionWidth =
+                            if (isAndroidPost) {
+                                with(density) { (iconSlotWidth.roundToPx() + padding.roundToPx() * 2).toDp() }
+                            } else {
+                                iconSlotWidth + padding * 2
+                            }
+                        val trailingNumber = if (isAndroidPost) number.visibleActionNumber(appearanceSettings.showNumbers) else number
+                        Modifier.width(actionWidth + if (trailingNumber != null) trailingNumberWidth else 0.dp)
+                    }
                 }
             if (index == displayItems.lastIndex && appearanceSettings.postActionStyle == PostActionStyle.LeftAligned) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -1043,16 +1100,16 @@ internal fun StatusActions(
                 is ActionMenu.Group -> {
                     StatusActionGroup(
                         modifier = actionModifier,
-                        icon =
-                            action.displayItem.icon?.toImageVector()
-                                ?: FontAwesomeIcons.Solid.Ellipsis,
-                        number = action.displayItem.count,
+                        icon = icon,
+                        number = number,
+                        iconSize = iconSize,
+                        iconWidth = iconWidth,
                         color =
                             action.displayItem.color?.toComposeColor()
                                 ?: PlatformContentColor.current,
                         contentDescription =
                             action.displayItem.text?.asString()
-                                ?: stringResource(Res.string.more),
+                                ?: composeString(ComposeUiString.more),
                         withTextMinWidth =
                             !isStretched && appearanceSettings.postActionFixedWidth &&
                                 action.displayItem.count != null &&
@@ -1079,16 +1136,15 @@ internal fun StatusActions(
                 is ActionMenu.Item -> {
                     StatusActionButton(
                         modifier = actionModifier,
-                        icon =
-                            action.icon?.toImageVector()
-                                ?: FontAwesomeIcons.Solid.Ellipsis,
-                        // Fallback or handle null
-                        number = action.count,
+                        icon = icon,
+                        number = number,
                         color = action.color?.toComposeColor() ?: PlatformContentColor.current,
                         contentDescription =
                             action.text?.asString()
-                                ?: stringResource(Res.string.more),
+                                ?: composeString(ComposeUiString.more),
                         enabled = action.enabled,
+                        iconSize = iconSize,
+                        iconWidth = iconWidth,
                         withTextMinWidth =
                             !isStretched && appearanceSettings.postActionFixedWidth &&
                                 action.count != null &&
@@ -1226,7 +1282,7 @@ private fun PlatformDropdownMenuScope.StatusActionItemMenu(
         text = {
             subActions.text?.let {
                 PlatformText(
-                    text = it.asString(),
+                    text = subActions.menuTitle(it.asString(), LocalTimelineAppearance.current.showNumbers),
                     color = color,
                 )
             }
@@ -1254,39 +1310,39 @@ private fun ActionMenu.Item.Text.asString(): String =
         is ActionMenu.Item.Text.Localized -> {
             val resource =
                 when (type) {
-                    ActionMenu.Item.Text.Localized.Type.Like -> Res.string.like
-                    ActionMenu.Item.Text.Localized.Type.Unlike -> Res.string.unlike
-                    ActionMenu.Item.Text.Localized.Type.Retweet -> Res.string.retweet
-                    ActionMenu.Item.Text.Localized.Type.Unretweet -> Res.string.retweet_remove
-                    ActionMenu.Item.Text.Localized.Type.Reply -> Res.string.reply
-                    ActionMenu.Item.Text.Localized.Type.Comment -> Res.string.comment
-                    ActionMenu.Item.Text.Localized.Type.Quote -> Res.string.quote
-                    ActionMenu.Item.Text.Localized.Type.Bookmark -> Res.string.bookmark_add
-                    ActionMenu.Item.Text.Localized.Type.Unbookmark -> Res.string.bookmark_remove
-                    ActionMenu.Item.Text.Localized.Type.More -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.Delete -> Res.string.delete
-                    ActionMenu.Item.Text.Localized.Type.Report -> Res.string.report
-                    ActionMenu.Item.Text.Localized.Type.React -> Res.string.reaction_add
-                    ActionMenu.Item.Text.Localized.Type.UnReact -> Res.string.reaction_remove
-                    ActionMenu.Item.Text.Localized.Type.Share -> Res.string.share
-                    ActionMenu.Item.Text.Localized.Type.FxShare -> Res.string.fx_share
-                    ActionMenu.Item.Text.Localized.Type.EditUserList -> Res.string.user_follow_edit_list
-                    ActionMenu.Item.Text.Localized.Type.SendMessage -> Res.string.user_send_message
-                    ActionMenu.Item.Text.Localized.Type.Mute -> Res.string.user_mute
-                    ActionMenu.Item.Text.Localized.Type.UnMute -> Res.string.user_unmute
-                    ActionMenu.Item.Text.Localized.Type.Block -> Res.string.user_block
-                    ActionMenu.Item.Text.Localized.Type.UnBlock -> Res.string.user_unblock
-                    ActionMenu.Item.Text.Localized.Type.BlockWithHandleParameter -> Res.string.user_block_with_parameter
-                    ActionMenu.Item.Text.Localized.Type.MuteWithHandleParameter -> Res.string.user_mute_with_parameter
-                    ActionMenu.Item.Text.Localized.Type.AcceptFollowRequest -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.RejectFollowRequest -> Res.string.more
-                    ActionMenu.Item.Text.Localized.Type.RetryTranslation -> Res.string.translation_retry
-                    ActionMenu.Item.Text.Localized.Type.Translate -> Res.string.status_detail_translate
-                    ActionMenu.Item.Text.Localized.Type.ShowOriginal -> Res.string.translation_show_original
-                    ActionMenu.Item.Text.Localized.Type.Favorite -> Res.string.favourite
-                    ActionMenu.Item.Text.Localized.Type.UnFavorite -> Res.string.unfavourite
+                    ActionMenu.Item.Text.Localized.Type.Like -> ComposeUiString.like
+                    ActionMenu.Item.Text.Localized.Type.Unlike -> ComposeUiString.unlike
+                    ActionMenu.Item.Text.Localized.Type.Retweet -> ComposeUiString.retweet
+                    ActionMenu.Item.Text.Localized.Type.Unretweet -> ComposeUiString.retweet_remove
+                    ActionMenu.Item.Text.Localized.Type.Reply -> ComposeUiString.reply
+                    ActionMenu.Item.Text.Localized.Type.Comment -> ComposeUiString.comment
+                    ActionMenu.Item.Text.Localized.Type.Quote -> ComposeUiString.quote
+                    ActionMenu.Item.Text.Localized.Type.Bookmark -> ComposeUiString.bookmark_add
+                    ActionMenu.Item.Text.Localized.Type.Unbookmark -> ComposeUiString.bookmark_remove
+                    ActionMenu.Item.Text.Localized.Type.More -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.Delete -> ComposeUiString.delete
+                    ActionMenu.Item.Text.Localized.Type.Report -> ComposeUiString.report
+                    ActionMenu.Item.Text.Localized.Type.React -> ComposeUiString.reaction_add
+                    ActionMenu.Item.Text.Localized.Type.UnReact -> ComposeUiString.reaction_remove
+                    ActionMenu.Item.Text.Localized.Type.Share -> ComposeUiString.share
+                    ActionMenu.Item.Text.Localized.Type.FxShare -> ComposeUiString.fx_share
+                    ActionMenu.Item.Text.Localized.Type.EditUserList -> ComposeUiString.user_follow_edit_list
+                    ActionMenu.Item.Text.Localized.Type.SendMessage -> ComposeUiString.user_send_message
+                    ActionMenu.Item.Text.Localized.Type.Mute -> ComposeUiString.user_mute
+                    ActionMenu.Item.Text.Localized.Type.UnMute -> ComposeUiString.user_unmute
+                    ActionMenu.Item.Text.Localized.Type.Block -> ComposeUiString.user_block
+                    ActionMenu.Item.Text.Localized.Type.UnBlock -> ComposeUiString.user_unblock
+                    ActionMenu.Item.Text.Localized.Type.BlockWithHandleParameter -> ComposeUiString.user_block_with_parameter
+                    ActionMenu.Item.Text.Localized.Type.MuteWithHandleParameter -> ComposeUiString.user_mute_with_parameter
+                    ActionMenu.Item.Text.Localized.Type.AcceptFollowRequest -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.RejectFollowRequest -> ComposeUiString.more
+                    ActionMenu.Item.Text.Localized.Type.RetryTranslation -> ComposeUiString.translation_retry
+                    ActionMenu.Item.Text.Localized.Type.Translate -> ComposeUiString.status_detail_translate
+                    ActionMenu.Item.Text.Localized.Type.ShowOriginal -> ComposeUiString.translation_show_original
+                    ActionMenu.Item.Text.Localized.Type.Favorite -> ComposeUiString.favourite
+                    ActionMenu.Item.Text.Localized.Type.UnFavorite -> ComposeUiString.unfavourite
                 }
-            stringResource(resource, *parameters.toTypedArray())
+            composeString(resource, *parameters.toTypedArray())
         }
     }
 
@@ -1304,21 +1360,22 @@ private fun StatusReplyComponent(
     modifier: Modifier = Modifier,
 ) {
     Row(
+        modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FAIcon(
             imageVector = FontAwesomeIcons.Solid.Reply,
-            contentDescription = stringResource(resource = Res.string.reply_to),
-            tint = PlatformTheme.colorScheme.caption,
+            contentDescription = composeString(ComposeUiString.reply_to),
+            tint = StatusComponentDefaults.secondaryColor,
             modifier =
                 Modifier
                     .size(12.dp),
         )
         PlatformText(
-            text = stringResource(resource = Res.string.reply_to, replyHandle),
-            style = PlatformTheme.typography.caption,
-            color = PlatformTheme.colorScheme.caption,
+            text = composeString(ComposeUiString.reply_to, replyHandle),
+            style = PlatformTheme.typography.postBody,
+            color = StatusComponentDefaults.secondaryColor,
             maxLines = 1,
         )
     }
@@ -1326,68 +1383,53 @@ private fun StatusReplyComponent(
 
 @Composable
 private fun StatusContentComponent(
-    content: UiTranslatableText,
-    contentWarning: UiTranslatableText?,
+    visibleContent: List<UiRichText>,
+    visibleContentWarning: List<UiRichText>,
+    showsBody: Boolean,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
     poll: UiPoll?,
     maxLines: Int?,
     showExpandButton: Boolean,
-    translationDisplayed: Boolean,
     topSpacing: Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val appearanceSettings = LocalTimelineAppearance.current
-    val showOriginalWithTranslation = appearanceSettings.aiConfig.showOriginalWithTranslation
-    val translation = content.translation
-    val visibleContent =
-        if (translationDisplayed && translation != null) {
-            if (showOriginalWithTranslation) {
-                listOf(content.original, translation)
-            } else {
-                listOf(translation)
-            }
-        } else {
-            listOf(content.original)
-        }
-    val visibleContentWarning =
-        contentWarning
-            ?.let { warning ->
-                val warningTranslation = warning.translation
-                if (translationDisplayed && warningTranslation != null) {
-                    if (showOriginalWithTranslation) {
-                        listOf(warning.original, warningTranslation)
-                    } else {
-                        listOf(warningTranslation)
-                    }
-                } else {
-                    listOf(warning.original)
-                }
-            }.orEmpty()
     val effectiveMaxLines = (maxLines ?: appearanceSettings.lineLimit).coerceAtLeast(1)
     val collapseThresholdLines = maxLines?.coerceAtLeast(1) ?: 15
-    var expanded by rememberSaveable {
-        mutableStateOf(false)
-    }
     var overflowingTextIndexes by remember(visibleContent, effectiveMaxLines, expanded) {
         mutableStateOf(emptySet<Int>())
     }
     Column(
         modifier = modifier,
     ) {
-        if (topSpacing > 0.dp && visibleContentWarning.all { it.isEmpty } && visibleContent.any { !it.isEmpty }) {
+        if (topSpacing > 0.dp && (visibleContentWarning.any { !it.isEmpty } || visibleContent.any { !it.isEmpty } || poll != null)) {
             Spacer(modifier = Modifier.height(topSpacing))
         }
         val expandContentWarning = appearanceSettings.expandContentWarning
-        if (visibleContentWarning.any { !it.isEmpty }) {
+        val nonEmptyWarnings = visibleContentWarning.filter { !it.isEmpty }
+        val isBilingualWarning = nonEmptyWarnings.size > 1
+        if (nonEmptyWarnings.isNotEmpty()) {
             Column(
                 modifier =
                     Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(if (isBilingualWarning) BilingualTextDefaults.Spacing else 8.dp),
             ) {
-                visibleContentWarning.forEach { warning ->
-                    if (!warning.isEmpty) {
-                        RichText(text = warning)
+                nonEmptyWarnings.forEachIndexed { index, warning ->
+                    val isOriginalInBilingual = isBilingualWarning && index == 0
+                    RichText(
+                        text = warning,
+                        color = if (isOriginalInBilingual) StatusComponentDefaults.secondaryColor else PlatformContentColor.current,
+                        textStyle =
+                            if (isOriginalInBilingual) {
+                                PlatformTextStyle.current.asBilingualOriginal()
+                            } else {
+                                PlatformTextStyle.current
+                            },
+                    )
+                    if (isOriginalInBilingual) {
+                        BilingualDivider()
                     }
                 }
                 if (!expandContentWarning) {
@@ -1395,63 +1437,91 @@ private fun StatusContentComponent(
                         modifier =
                             Modifier
                                 .fillMaxWidth(),
-                        onClick = {
-                            expanded = !expanded
-                        },
+                        onClick = { onExpandedChange(!expanded) },
                     ) {
                         if (expanded) {
-                            PlatformText(stringResource(Res.string.mastodon_item_show_less))
+                            PlatformText(composeString(ComposeUiString.mastodon_item_show_less), style = PlatformTheme.typography.postBody)
                         } else {
-                            PlatformText(stringResource(Res.string.mastodon_item_show_more))
+                            PlatformText(composeString(ComposeUiString.mastodon_item_show_more), style = PlatformTheme.typography.postBody)
                         }
                     }
                 }
             }
         }
-        AnimatedVisibility(visible = expanded || expandContentWarning || visibleContentWarning.all { it.isEmpty }) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                key(visibleContent, effectiveMaxLines) {
-                    visibleContent.forEachIndexed { index, visibleText ->
-                        if (!visibleText.isEmpty) {
-                            if (expanded || effectiveMaxLines == Int.MAX_VALUE) {
-                                RichText(
-                                    text = visibleText,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+        val nonEmptyContent = visibleContent.filter { !it.isEmpty }
+        val isBilingualContent = nonEmptyContent.size > 1
+        AnimatedVisibility(visible = showsBody) {
+            Column(
+                modifier =
+                    Modifier.padding(
+                        top =
+                            if (nonEmptyWarnings.isNotEmpty() && (nonEmptyContent.isNotEmpty() || poll != null)) {
+                                8.dp
                             } else {
-                                CollapsibleRichText(
-                                    text = visibleText,
-                                    lineLimit = effectiveMaxLines,
-                                    collapseThresholdLines = collapseThresholdLines,
-                                    onOverflowChanged = { overflows ->
-                                        overflowingTextIndexes =
-                                            if (overflows) {
-                                                overflowingTextIndexes + index
-                                            } else {
-                                                overflowingTextIndexes - index
-                                            }
-                                    },
-                                )
+                                0.dp
+                            },
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (isBilingualContent) BilingualTextDefaults.Spacing else 8.dp),
+            ) {
+                key(visibleContent, effectiveMaxLines) {
+                    nonEmptyContent.forEachIndexed { index, visibleText ->
+                        val isOriginalInBilingual = isBilingualContent && index == 0
+                        val textColor =
+                            if (isOriginalInBilingual) {
+                                StatusComponentDefaults.secondaryColor
+                            } else {
+                                PlatformContentColor.current
                             }
+                        val textStyle =
+                            if (isOriginalInBilingual) {
+                                PlatformTextStyle.current.asBilingualOriginal()
+                            } else {
+                                PlatformTextStyle.current
+                            }
+                        if (expanded || effectiveMaxLines == Int.MAX_VALUE) {
+                            RichText(
+                                text = visibleText,
+                                modifier = Modifier.fillMaxWidth(),
+                                color = textColor,
+                                textStyle = textStyle,
+                                postLineSpacing = LocalPostLineSpacing.current,
+                            )
+                        } else {
+                            CollapsibleRichText(
+                                text = visibleText,
+                                lineLimit = effectiveMaxLines,
+                                collapseThresholdLines = collapseThresholdLines,
+                                color = textColor,
+                                textStyle = textStyle,
+                                onOverflowChanged = { overflows ->
+                                    overflowingTextIndexes =
+                                        if (overflows) {
+                                            overflowingTextIndexes + index
+                                        } else {
+                                            overflowingTextIndexes - index
+                                        }
+                                },
+                            )
+                        }
+                        if (isOriginalInBilingual) {
+                            BilingualDivider()
                         }
                     }
                 }
-                if (visibleContent.any { !it.isEmpty }) {
+                if (nonEmptyContent.isNotEmpty()) {
                     if (overflowingTextIndexes.isNotEmpty() && showExpandButton) {
                         PlatformTextButton(
-                            onClick = {
-                                expanded = true
-                            },
+                            onClick = { onExpandedChange(true) },
                         ) {
                             PlatformText(
-                                stringResource(Res.string.post_show_full_text),
+                                composeString(ComposeUiString.post_show_full_text),
+                                style = PlatformTheme.typography.postBody,
                                 color = PlatformTheme.colorScheme.primary,
                             )
                         }
                     }
                 }
                 poll?.let {
-                    Spacer(modifier = Modifier.height(8.dp))
                     StatusPollComponent(
                         poll = it,
                     )
@@ -1467,15 +1537,24 @@ private fun CollapsibleRichText(
     lineLimit: Int,
     collapseThresholdLines: Int,
     onOverflowChanged: (Boolean) -> Unit,
+    color: Color = PlatformContentColor.current,
+    textStyle: TextStyle = PlatformTextStyle.current,
 ) {
+    val postLineSpacing = LocalPostLineSpacing.current
     val lineHeight =
         with(LocalDensity.current) {
-            PlatformTextStyle.current.lineHeight
+            textStyle
+                .postLineHeight(postLineSpacing)
                 .roundToPx()
                 .coerceAtLeast(1)
         }
     var fullHeight by remember(text) { mutableStateOf(0) }
-    val overflows = shouldCollapseRichText(fullHeight, lineHeight, maxOf(lineLimit, collapseThresholdLines))
+    var textLayout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val singleTextBlock = text.renderRuns.singleOrNull() is RenderContent.Text
+    val threshold = maxOf(lineLimit, collapseThresholdLines)
+    val overflows =
+        textLayout?.let { it.lineCount > threshold }
+            ?: shouldCollapseRichText(fullHeight, lineHeight, threshold)
     LaunchedEffect(overflows) {
         onOverflowChanged(overflows)
     }
@@ -1488,6 +1567,10 @@ private fun CollapsibleRichText(
                     Modifier
                         .fillMaxWidth()
                         .onSizeChanged { fullHeight = it.height },
+                color = color,
+                textStyle = textStyle,
+                onTextLayout = { if (singleTextBlock) textLayout = it },
+                postLineSpacing = postLineSpacing,
             )
         },
     ) { measurables, constraints ->
@@ -1496,7 +1579,14 @@ private fun CollapsibleRichText(
                 constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
             )
         val height =
-            collapsedRichTextHeight(
+            textLayout?.let { result ->
+                if (result.lineCount > threshold) {
+                    placeable.height - result.size.height + ceil(result.getLineBottom(lineLimit.coerceAtLeast(1) - 1)).toInt()
+                } else {
+                    placeable.height
+                }
+            } ?: collapsedRichTextHeight(
+                // shortcut: multi-block rich text keeps height-based folding until block layout metrics are available.
                 fullHeight = placeable.height,
                 lineHeight = lineHeight,
                 lineLimit = lineLimit,
@@ -1533,8 +1623,11 @@ private fun StatusPollComponent(
     poll: UiPoll,
     modifier: Modifier = Modifier,
 ) {
+    val now = Clock.System.now()
+    val isExpired = poll.isExpiredAt(now)
+    val canVote = poll.canVoteAt(now)
     val selectedOptions =
-        remember {
+        remember(poll) {
             mutableStateListOf(*poll.ownVotes.toTypedArray())
         }
     Column(
@@ -1545,7 +1638,7 @@ private fun StatusPollComponent(
             PollOption(
                 option = option,
                 modifier = Modifier.fillMaxWidth(),
-                canVote = poll.canVote,
+                canVote = canVote,
                 multiple = poll.multiple,
                 selected = selectedOptions.contains(index),
                 onClick = {
@@ -1562,35 +1655,36 @@ private fun StatusPollComponent(
                 },
             )
         }
-        if (poll.expired) {
+        if (isExpired) {
             PlatformText(
-                text = stringResource(resource = Res.string.poll_expired),
+                text = composeString(ComposeUiString.poll_expired),
                 modifier =
                     Modifier
                         .align(Alignment.End),
-                style = PlatformTheme.typography.caption,
-                color = PlatformTheme.colorScheme.caption,
+                style = PlatformTheme.typography.postBody,
+                color = StatusComponentDefaults.secondaryColor,
             )
         } else {
             poll.expiredAt?.let { expiredAt ->
                 PlatformText(
                     text =
-                        stringResource(
-                            resource = Res.string.poll_expired_at,
+                        composeString(
+                            ComposeUiString.poll_expired_at,
                             expiredAt.full,
                         ),
                     modifier =
                         Modifier
                             .align(Alignment.End),
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
+                    style = PlatformTheme.typography.postBody,
+                    color = StatusComponentDefaults.secondaryColor,
                 )
             }
         }
-        if (poll.canVote) {
+        if (canVote) {
             val uriHandler = LocalUriHandler.current
             PlatformFilledTonalButton(
                 modifier = Modifier.fillMaxWidth(),
+                enabled = selectedOptions.isNotEmpty(),
                 onClick = {
                     poll.onVote.invoke(
                         ClickContext(launcher = uriHandler::openUri),
@@ -1599,7 +1693,8 @@ private fun StatusPollComponent(
                 },
             ) {
                 PlatformText(
-                    text = stringResource(resource = Res.string.vote),
+                    text = composeString(ComposeUiString.vote),
+                    style = PlatformTheme.typography.postBody,
                 )
             }
         }
@@ -1657,7 +1752,7 @@ private fun PollOption(
             headlineContent = {
                 PlatformText(
                     text = option.title,
-                    color = PlatformTheme.colorScheme.caption,
+                    color = StatusComponentDefaults.secondaryColor,
                     modifier =
                         Modifier
                             .padding(8.dp),
@@ -1754,8 +1849,8 @@ private fun ExpandedCard(
             card.description?.let {
                 PlatformText(
                     text = it,
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
+                    style = PlatformTheme.typography.postBody,
+                    color = StatusComponentDefaults.secondaryColor,
                     maxLines = 2,
                 )
             }
@@ -1793,8 +1888,8 @@ private fun CompatCard(
             card.description?.let {
                 PlatformText(
                     text = it,
-                    style = PlatformTheme.typography.caption,
-                    color = PlatformTheme.colorScheme.caption,
+                    style = PlatformTheme.typography.postBody,
+                    color = StatusComponentDefaults.secondaryColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )

@@ -1,12 +1,17 @@
 import SwiftUI
 
+public enum ListCardMetrics {
+    /// Corner radius shared by timeline cards and card-styled surfaces.
+    public static let cornerRadius: CGFloat = 32
+}
+
 public struct ListCardView<Content: View>: View {
     @Environment(\.isMultipleColumn) private var isMultipleColumn
     private let index: Int
     private let totalCount: Int
     @ViewBuilder
     private let content: () -> Content
-    private let cornerRadius: CGFloat = 32
+    private let cornerRadius: CGFloat = ListCardMetrics.cornerRadius
 
     public init(
         index: Int,

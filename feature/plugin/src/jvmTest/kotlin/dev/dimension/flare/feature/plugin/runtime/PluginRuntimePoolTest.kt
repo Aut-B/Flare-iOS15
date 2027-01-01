@@ -2,8 +2,10 @@ package dev.dimension.flare.feature.plugin.runtime
 
 import dev.dimension.flare.feature.plugin.abi.PluginAbiV1
 import dev.dimension.flare.feature.plugin.abi.PluginJsonV1
+import dev.dimension.flare.feature.plugin.adapter.PluginAccountInvokerV1
 import dev.dimension.flare.feature.plugin.adapter.PluginSessionCapabilitiesV1
 import dev.dimension.flare.feature.plugin.host.PluginCredentialAccess
+import dev.dimension.flare.feature.plugin.host.PluginCredentialSnapshot
 import dev.dimension.flare.feature.plugin.host.PluginHttpTransport
 import dev.dimension.flare.feature.plugin.host.PluginInvocationContextV1
 import dev.dimension.flare.feature.plugin.host.PluginTransportRequestV1
@@ -12,18 +14,25 @@ import dev.dimension.flare.feature.plugin.installer.PluginInstaller
 import dev.dimension.flare.feature.plugin.installer.TestFppFactory
 import dev.dimension.flare.feature.plugin.lifecycle.PluginStateStore
 import dev.dimension.flare.feature.plugin.lifecycle.RunningPluginV1
+import dev.dimension.flare.feature.plugin.login.PluginFormLoginCoordinatorV1
+import dev.dimension.flare.feature.plugin.manifest.socialPlatform
 import dev.dimension.flare.feature.plugin.wire.PageV1
 import dev.dimension.flare.feature.plugin.wire.PostDetailTypeV1
 import dev.dimension.flare.feature.plugin.wire.TimelineItemV1
 import dev.dimension.flare.feature.plugin.wire.requireValid
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -45,6 +54,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class PluginRuntimePoolTest {
@@ -61,9 +71,12 @@ class PluginRuntimePoolTest {
                         """async function() {
                 return { futurePage: true, olderCursor: "next", items: [
                   { type: "novel", chapter: { id: 1 } },
+                  { type: "post", post: { key: { id: "manga-preview", host: "one.example" },
+                    createdAt: "2026-11-02T00:00:00Z", content: { value: "Manga preview" },
+                    detailType: "manga" } },
                   { type: "post", post: { key: { id: "preview", host: "one.example" },
                     createdAt: "2026-11-02T00:00:00Z", content: { value: "Preview", future: true },
-                    detailType: "manga", media: [{ type: "spatial" }], actions: [{ action: "ReadNovel" }] } }
+                    detailType: "audiobook", media: [{ type: "spatial" }], actions: [{ action: "ReadNovel" }] } }
                 ] };
             }""",
                     ),
@@ -81,7 +94,8 @@ class PluginRuntimePoolTest {
                     }
                     assertEquals("next", page?.olderCursor)
                     assertEquals(TimelineItemV1.Unknown, page?.items?.first())
-                    assertEquals(PostDetailTypeV1.Unknown, (page?.items?.last() as TimelineItemV1.Post).post.detailType)
+                    assertEquals(PostDetailTypeV1.Manga, (page?.items?.get(1) as TimelineItemV1.Post).post.detailType)
+                    assertEquals(PostDetailTypeV1.Unknown, (page.items.last() as TimelineItemV1.Post).post.detailType)
                 }
                 assertTrue(pool.issues.value.isEmpty())
             } finally {
@@ -129,7 +143,7 @@ class PluginRuntimePoolTest {
                 assertEquals("true", result.getValue("blocked").jsonPrimitive.content)
                 assertTrue(transport.urls.isEmpty())
                 val profile =
-                    dev.dimension.flare.feature.plugin.abi.PluginJsonV1.decodeFromJsonElement(
+                    PluginJsonV1.decodeFromJsonElement(
                         dev.dimension.flare.feature.plugin.wire.ProfileV1
                             .serializer(),
                         result.getValue("profile"),
@@ -144,7 +158,7 @@ class PluginRuntimePoolTest {
                         originHost = "one.example",
                         capabilities =
                             PluginSessionCapabilitiesV1(
-                                declarations = plugin.installed.manifest.platform.capabilities,
+                                declarations = plugin.installed.manifest.socialPlatform.capabilities,
                                 operations =
                                     mapOf(
                                         PluginAbiV1.Capabilities.PROFILE to setOf("byId", "byHandle"),
@@ -461,10 +475,746 @@ class PluginRuntimePoolTest {
             assertEquals(1, closed)
         }
 
-    private suspend fun install(script: String): RunningPluginV1 {
+    @Test
+    fun v2SessionChainCarriesApplicationHeadersBodyTokensAndConditionalCredentialUpdates() =
+        runBlocking {
+            val manifest =
+                TestFppFactory.validManifest
+                    .replace("\"apiVersion\": 1", "\"apiVersion\": 2")
+                    .replace("\"platform\": {", "\"permissions\": {\"httpOrigins\": [\"https://sso.example\"]}, \"platform\": {")
+                    .replace(
+                        "\"interaction\": \"OAuth\"",
+                        "\"interaction\": \"Form\", \"fields\": [{\"id\": \"token\", \"type\": \"Secret\", \"label\": \"Token\"}]",
+                    )
+            val script =
+                pageScript(
+                    """async function(request, context) {
+            const { value, revision } = await flare.credential.read({ withRevision: true });
+            if (value.csrf) {
+              await flare.http.request({ url: context.origin + "/next", cookies: value.cookies, headers: { "X-Csrf-Token": value.csrf, "X-Nonce": value.nonce } });
+              return { persisted: value };
+            }
+            const first = await flare.http.request({ url: context.origin + "/refresh", cookies: value.cookies, redirect: "manual" });
+            if (first.status !== 302 || first.headers["set-cookie"].length !== 2 || first.url !== context.origin + "/refresh") throw new Error("lost hop headers");
+            const config = await flare.http.request({ url: first.redirectUrl, redirect: "manual", headers: { "X-Nonce": first.headers["x-nonce"][0] } });
+            const { st } = JSON.parse(config.body);
+            await flare.http.request({ url: context.origin + "/confirm", method: "POST", redirect: "manual", headers: { "X-Csrf-Token": st }, body: { type: "form", values: { st } } });
+            // This fixture's server defines exactly these two known Cookie names;
+            // production plugins need their platform's scope/expiry/deletion rules.
+            const cookies = first.headers["set-cookie"].map(line => {
+              const pair = line.split(";", 1)[0]; const at = pair.indexOf("=");
+              return { name: pair.slice(0, at), value: pair.slice(at + 1) };
+            });
+            const next = { cookies, csrf: st, nonce: config.headers["x-nonce"][0] };
+            if (!await flare.credential.replace(next, { expectedRevision: revision })) throw new Error("unexpected conflict");
+            if (await flare.credential.replace({ stale: true }, { expectedRevision: revision })) throw new Error("stale overwrite");
+            return { saved: true };
+        }""",
+                ).replace(
+                    "async begin() { return { type: \"pending\" }; }",
+                    """async begin(request) {
+          return { type: "success", value: { accountId: "first", origin: request.origin,
+            credential: { cookies: [{ name: "session", value: request.values.token }] },
+            profile: { key: { id: "first", host: "one.example" }, handle: "first", displayName: "First" },
+            capabilities: { "flare.datasource.timeline/v1": ["page"] } } };
+        }""",
+                )
+            val plugin = install(script, manifest)
+            val requests = mutableListOf<PluginTransportRequestV1>()
+            val transport =
+                object : PluginHttpTransport {
+                    override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+                        requests += request
+                        return when (request.url) {
+                            "https://one.example/refresh" -> {
+                                PluginTransportResponseV1(
+                                    302,
+                                    mapOf(
+                                        "Set-Cookie" to listOf("session=rotated; Path=/", "csrf=cookie-token; Path=/"),
+                                        "Location" to listOf("https://sso.example/config#fragment"),
+                                        "X-Nonce" to listOf("first-nonce"),
+                                    ),
+                                    byteArrayOf(),
+                                )
+                            }
+
+                            "https://sso.example/config" -> {
+                                PluginTransportResponseV1(
+                                    200,
+                                    mapOf("X-Nonce" to listOf("next-nonce")),
+                                    "{\"st\":\"body-token\"}".encodeToByteArray(),
+                                )
+                            }
+
+                            else -> {
+                                PluginTransportResponseV1(200, emptyMap(), "ok".encodeToByteArray())
+                            }
+                        }
+                    }
+                }
+            val pool = PluginRuntimePool(fileSystem, transport)
+            try {
+                val login =
+                    PluginFormLoginCoordinatorV1(pool).login(
+                        plugin,
+                        "oauth",
+                        "https://one.example",
+                        "en",
+                        mapOf("token" to "initial"),
+                    )
+                val credential = MemoryCredential(login.credential)
+                val context = accountContext(plugin, "first", "https://one.example", credential)
+                assertEquals(JsonPrimitive(true), invokePage(pool, plugin, context, JsonObject(emptyMap()))["saved"])
+                pool.closeIdle()
+                val result = invokePage(pool, plugin, context, JsonObject(emptyMap())).getValue("persisted").jsonObject
+                assertEquals("body-token", result.getValue("csrf").jsonPrimitive.content)
+                assertEquals(
+                    listOf(
+                        "https://one.example/refresh",
+                        "https://sso.example/config",
+                        "https://one.example/confirm",
+                        "https://one.example/next",
+                    ),
+                    requests.map {
+                        it.url
+                    },
+                )
+                assertEquals("first-nonce", requests[1].headers["X-Nonce"])
+                assertTrue(requests[1].headers.keys.none { it.equals("Cookie", true) })
+                assertEquals("body-token", requests[2].headers["X-Csrf-Token"])
+                assertEquals(
+                    mapOf("st" to "body-token"),
+                    (requests[2].body as dev.dimension.flare.feature.plugin.host.PluginTransportBodyV1.Form).values,
+                )
+                assertEquals("session=rotated; csrf=cookie-token", requests[3].headers["Cookie"])
+                assertEquals("next-nonce", requests[3].headers["X-Nonce"])
+                assertTrue(
+                    requests.all {
+                        it.proxy ==
+                            dev.dimension.flare.data.model.ProxyRef
+                                .Account(
+                                    dev.dimension.flare.model
+                                        .MicroBlogKey("first", "one.example"),
+                                )
+                    },
+                )
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun v2InvocationRejectsAnAlreadyDecodedResultAfterItsAccountSessionChanges() =
+        runBlocking<Unit> {
+            val plugin =
+                install(
+                    pageScript("async function() { return { value: 'late' }; }"),
+                    TestFppFactory.validManifest.replace("\"apiVersion\": 1", "\"apiVersion\": 2"),
+                )
+            val pool = PluginRuntimePool(fileSystem, CapturingTransport())
+            val active = MutableStateFlow(true)
+            val credential =
+                object : PluginCredentialAccess by MemoryCredential() {
+                    override suspend fun ensureActive() {
+                        if (!active.value) throw CancellationException("Account session changed")
+                    }
+                }
+            try {
+                val context = accountContext(plugin, "first", "https://one.example", credential)
+                val invoker =
+                    PluginAccountInvokerV1(
+                        plugin,
+                        pool,
+                        PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "old-epoch"),
+                        dev.dimension.flare.model
+                            .MicroBlogKey("first", "one.example"),
+                    ) { _, _ -> context }
+                assertFailsWith<CancellationException> {
+                    invoker.invoke(
+                        PluginAbiV1.Capabilities.TIMELINE,
+                        "page",
+                        JsonObject(
+                            emptyMap(),
+                        ),
+                        JsonObject.serializer(),
+                        JsonObject.serializer(),
+                        validate = {
+                            active.value =
+                                false
+                        },
+                    )
+                }
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun v2AuthenticationErrorsFromReplacedSessionsDoNotRequestAnotherLogin() =
+        runBlocking<Unit> {
+            for (replaceSession in listOf(false, true)) {
+                val plugin =
+                    install(
+                        pageScript(
+                            """async function() {
+              await flare.credential.read();
+              throw flare.error({ code: "AuthenticationRequired", message: { value: "Expired" } });
+            }""",
+                        ),
+                        TestFppFactory.validManifest.replace("\"apiVersion\": 1", "\"apiVersion\": 2"),
+                    )
+                val pool = PluginRuntimePool(fileSystem, CapturingTransport())
+                val active = MutableStateFlow(true)
+                val credential =
+                    object : PluginCredentialAccess by MemoryCredential() {
+                        override suspend fun read(): JsonElement {
+                            if (replaceSession) active.value = false
+                            return JsonObject(emptyMap())
+                        }
+
+                        override suspend fun ensureActive() {
+                            if (!active.value) throw CancellationException("Account session changed")
+                        }
+                    }
+                try {
+                    val context = accountContext(plugin, "first", "https://one.example", credential)
+                    val invoker =
+                        PluginAccountInvokerV1(
+                            plugin,
+                            pool,
+                            PluginRuntimeKeyV1.account(
+                                PLUGIN_ID,
+                                plugin.installed.packageHash,
+                                "https://one.example",
+                                "first",
+                                "old-epoch",
+                            ),
+                            dev.dimension.flare.model
+                                .MicroBlogKey("first", "one.example"),
+                        ) { _, _ -> context }
+                    val failure =
+                        runCatching {
+                            invoker.invoke(
+                                PluginAbiV1.Capabilities.TIMELINE,
+                                "page",
+                                JsonObject(emptyMap()),
+                                JsonObject.serializer(),
+                                JsonObject.serializer(),
+                            )
+                        }.exceptionOrNull()
+                    if (replaceSession) {
+                        assertTrue(failure is CancellationException, failure.toString())
+                    } else {
+                        assertTrue(failure is dev.dimension.flare.data.repository.RequireReLoginException, failure.toString())
+                    }
+                } finally {
+                    pool.close()
+                }
+            }
+        }
+
+    @Test
+    fun v1JavascriptCannotSpoofTheTrustedApiVersion() =
+        runBlocking {
+            val plugin =
+                install(
+                    pageScript(
+                        """async function(request, context) {
+          let rejected = 0;
+          try { await flare.http.request({ url: context.origin, redirect: "manual", apiVersion: 2 }); } catch (_) { rejected++; }
+          try { await flare.credential.read({ withRevision: true, apiVersion: 2 }); } catch (_) { rejected++; }
+          return { rejected };
+        }""",
+                    ),
+                )
+            val transport = CapturingTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            try {
+                val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+                assertEquals(JsonPrimitive(2), invokePage(pool, plugin, context, JsonObject(emptyMap()))["rejected"])
+                assertTrue(transport.urls.isEmpty())
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun workerLaneRunsUpToMaxWorkersConcurrentlyAndReusesLowestIdleSlotLazily() =
+        runBlocking {
+            val plugin = install(pageScript(WORKER_PAGE))
+            val barrier = BarrierTransport(requiredConcurrent = 3)
+            val pool = PluginRuntimePool(fileSystem, barrier)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            val key = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-1")
+            try {
+                // 3 sequential calls lazily reuse slot 0 without spinning up slots 1 or 2
+                repeat(3) { idx ->
+                    val res =
+                        pool
+                            .invokeJsonOnWorkerLane(
+                                plugin = plugin,
+                                key = key,
+                                context = context,
+                                method = PAGE_METHOD,
+                                request = request("instant"),
+                                lane = "manga.pageImage",
+                                maxWorkers = 3,
+                            ).jsonObject
+                    assertEquals(idx + 1, res["count"]!!.jsonPrimitive.int)
+                }
+                val sequentialKeys = pool.holderKeys()
+                assertEquals(1, sequentialKeys.size)
+                assertEquals("manga.pageImage", sequentialKeys.single().workerLane)
+                assertEquals(0, sequentialKeys.single().workerSlot)
+
+                // 3 concurrent calls run in parallel across slots 0, 1, 2 (barrier completes only if 3 execute simultaneously)
+                val concurrentResults =
+                    withTimeout(5_000) {
+                        coroutineScope {
+                            List(3) {
+                                async {
+                                    pool
+                                        .invokeJsonOnWorkerLane(
+                                            plugin = plugin,
+                                            key = key,
+                                            context = context,
+                                            method = PAGE_METHOD,
+                                            request = request("barrier"),
+                                            lane = "manga.pageImage",
+                                            maxWorkers = 3,
+                                        ).jsonObject
+                                }
+                            }.awaitAll()
+                        }
+                    }
+                assertEquals(3, barrier.maxConcurrent.get())
+                assertEquals(setOf(1, 4), concurrentResults.map { it["count"]!!.jsonPrimitive.int }.toSet())
+                assertEquals(setOf(0, 1, 2), pool.holderKeys().map { it.workerSlot }.toSet())
+
+                // 6 concurrent calls queue evenly across all 3 busy slots (2 calls per slot)
+                val queueArrived = AtomicInteger()
+                val threeBusy = CompletableDeferred<Unit>()
+                val queueRelease = CompletableDeferred<Unit>()
+                val queueTransport =
+                    object : CapturingTransport() {
+                        override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+                            if (request.url.endsWith("/wait")) {
+                                if (queueArrived.incrementAndGet() == 3) {
+                                    threeBusy.complete(Unit)
+                                }
+                                queueRelease.await()
+                            }
+                            return super.execute(request)
+                        }
+                    }
+                val queuePool = PluginRuntimePool(fileSystem, queueTransport)
+                val queuedResults =
+                    try {
+                        withTimeout(5_000) {
+                            coroutineScope {
+                                val firstBatch =
+                                    List(3) {
+                                        async {
+                                            queuePool
+                                                .invokeJsonOnWorkerLane(
+                                                    plugin = plugin,
+                                                    key = key,
+                                                    context = context,
+                                                    method = PAGE_METHOD,
+                                                    request = request("wait"),
+                                                    lane = "manga.pageImage",
+                                                    maxWorkers = 3,
+                                                ).jsonObject["count"]!!
+                                                .jsonPrimitive.int
+                                        }
+                                    }
+                                threeBusy.await()
+                                val secondBatch =
+                                    List(3) {
+                                        async {
+                                            queuePool
+                                                .invokeJsonOnWorkerLane(
+                                                    plugin = plugin,
+                                                    key = key,
+                                                    context = context,
+                                                    method = PAGE_METHOD,
+                                                    request = request("instant"),
+                                                    lane = "manga.pageImage",
+                                                    maxWorkers = 3,
+                                                ).jsonObject["count"]!!
+                                                .jsonPrimitive.int
+                                        }
+                                    }
+                                // Wait until all 3 queued calls have picked their slots in queuePool before releasing
+                                delay(100)
+                                queueRelease.complete(Unit)
+                                (firstBatch + secondBatch).awaitAll()
+                            }
+                        }
+                    } finally {
+                        queuePool.close()
+                    }
+                assertEquals(listOf(1, 1, 1, 2, 2, 2), queuedResults.sorted())
+
+                // After completion, activeCalls decrements to 0 and closeIdle() reclaims all worker slots
+                pool.closeIdle()
+                assertTrue(pool.holderKeys().isEmpty())
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun workerSlotFatalFailureRetiresOnlyThatSlotAndCleanupReclaimsWorkers() =
+        runBlocking {
+            val plugin = install(pageScript(WORKER_PAGE))
+            val barrier = BarrierTransport(requiredConcurrent = 3)
+            val pool = PluginRuntimePool(fileSystem, barrier)
+            val context1 = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            val keyEpoch1 = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-1")
+            val keyEpoch2 = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-2")
+            try {
+                // Warm primary runtime (workerLane = null)
+                val initialPrimary =
+                    pool
+                        .invokeJson(
+                            plugin = plugin,
+                            key = keyEpoch1,
+                            context = context1,
+                            method = PAGE_METHOD,
+                            request = request("instant"),
+                        ).jsonObject["count"]!!
+                        .jsonPrimitive.int
+                assertEquals(1, initialPrimary)
+
+                // Warm all 3 worker slots concurrently (counts: slot0=1, slot1=1, slot2=1)
+                withTimeout(5_000) {
+                    coroutineScope {
+                        (0 until 3)
+                            .map {
+                                async {
+                                    pool.invokeJsonOnWorkerLane(
+                                        plugin = plugin,
+                                        key = keyEpoch1,
+                                        context = context1,
+                                        method = PAGE_METHOD,
+                                        request = request("barrier"),
+                                        lane = "manga.pageImage",
+                                        maxWorkers = 3,
+                                    )
+                                }
+                            }.awaitAll()
+                    }
+                }
+                assertEquals(4, pool.holderKeys().size)
+
+                // Occupy slot 0 with a gated request, then make slot 1 crash fatally while primary runtime runs concurrently
+                val slot0Gate = GateTransport()
+                val isolatedPool = PluginRuntimePool(fileSystem, slot0Gate)
+                try {
+                    isolatedPool.invokeJson(plugin, keyEpoch1, context1, PAGE_METHOD, request("instant"))
+                    val slot0Busy =
+                        async {
+                            isolatedPool.invokeJsonOnWorkerLane(
+                                plugin = plugin,
+                                key = keyEpoch1,
+                                context = context1,
+                                method = PAGE_METHOD,
+                                request = request("wait"),
+                                lane = "manga.pageImage",
+                                maxWorkers = 3,
+                            )
+                        }
+                    slot0Gate.started.await()
+
+                    // Slot 0 is busy, so this picks slot 1 and throws fatal error
+                    assertFailsWith<PluginRuntimeUnavailableException> {
+                        isolatedPool.invokeJsonOnWorkerLane(
+                            plugin = plugin,
+                            key = keyEpoch1,
+                            context = context1,
+                            method = PAGE_METHOD,
+                            request = request("throw"),
+                            lane = "manga.pageImage",
+                            maxWorkers = 3,
+                        )
+                    }
+                    assertEquals(1, isolatedPool.issues.value[PLUGIN_ID]?.fatalFailures)
+
+                    // Primary runtime (workerLane = null) is completely unaffected & keeps its state and runs concurrently!
+                    val primaryCount =
+                        isolatedPool
+                            .invokeJson(
+                                plugin = plugin,
+                                key = keyEpoch1,
+                                context = context1,
+                                method = PAGE_METHOD,
+                                request = request("instant"),
+                            ).jsonObject["count"]!!
+                            .jsonPrimitive.int
+                    assertEquals(2, primaryCount)
+
+                    // Slot 1 was evicted, slot 0 is still busy; next worker call recreates slot 1 fresh (count == 1)
+                    val recreatedSlot1 =
+                        isolatedPool
+                            .invokeJsonOnWorkerLane(
+                                plugin = plugin,
+                                key = keyEpoch1,
+                                context = context1,
+                                method = PAGE_METHOD,
+                                request = request("instant"),
+                                lane = "manga.pageImage",
+                                maxWorkers = 3,
+                            ).jsonObject["count"]!!
+                            .jsonPrimitive.int
+                    assertEquals(1, recreatedSlot1)
+
+                    // closeIdle() closes idle slot 1 + primary while keeping active slot 0 alive
+                    isolatedPool.closeIdle()
+                    val remainingKeys = isolatedPool.holderKeys()
+                    assertEquals(1, remainingKeys.size)
+                    assertEquals("manga.pageImage", remainingKeys.single().workerLane)
+                    assertEquals(0, remainingKeys.single().workerSlot)
+
+                    slot0Gate.release.complete(Unit)
+                    slot0Busy.await()
+                } finally {
+                    isolatedPool.close()
+                }
+
+                // Account epoch rotation synchronously reclaims old epoch's primary + worker slots
+                assertEquals(4, pool.holderKeys().count { it.accountEpoch == "epoch-1" })
+                val epoch2Count =
+                    pool
+                        .invokeJsonOnWorkerLane(
+                            plugin = plugin,
+                            key = keyEpoch2,
+                            context = context1,
+                            method = PAGE_METHOD,
+                            request = request("instant"),
+                            lane = "manga.pageImage",
+                            maxWorkers = 3,
+                        ).jsonObject["count"]!!
+                        .jsonPrimitive.int
+                assertEquals(1, epoch2Count)
+                assertFalse(pool.holderKeys().any { it.accountEpoch == "epoch-1" })
+                assertEquals(1, pool.holderKeys().size)
+
+                // retire(plugin) reclaims all remaining primary and worker slots
+                pool.retire(plugin)
+                assertTrue(pool.holderKeys().isEmpty())
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun workerSlotCancellationReleasesActiveCountAndRetiresOnlyCancelledSlot() =
+        runBlocking {
+            val plugin = install(pageScript(WORKER_PAGE))
+            val transport = GateTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            val key = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-1")
+            try {
+                // Warm primary runtime
+                val primaryFirst =
+                    pool
+                        .invokeJson(
+                            plugin = plugin,
+                            key = key,
+                            context = context,
+                            method = PAGE_METHOD,
+                            request = request("instant"),
+                        ).jsonObject["count"]!!
+                        .jsonPrimitive.int
+                assertEquals(1, primaryFirst)
+                // Launch and cancel a worker call on slot 0
+                val job =
+                    launch {
+                        pool.invokeJsonOnWorkerLane(
+                            plugin = plugin,
+                            key = key,
+                            context = context,
+                            method = PAGE_METHOD,
+                            request = request("pendingPromise"),
+                            lane = "manga.pageImage",
+                            maxWorkers = 3,
+                        )
+                    }
+                delay(100)
+                job.cancelAndJoin()
+                assertTrue(pool.issues.value.isEmpty())
+                // Primary runtime kept its state, while cancelled slot 0 was retired cleanly
+                val primarySecond =
+                    pool
+                        .invokeJson(
+                            plugin = plugin,
+                            key = key,
+                            context = context,
+                            method = PAGE_METHOD,
+                            request = request("instant"),
+                        ).jsonObject["count"]!!
+                        .jsonPrimitive.int
+                assertEquals(2, primarySecond)
+                val keys = pool.holderKeys()
+                assertEquals(1, keys.size)
+                assertEquals(null, keys.single().workerLane)
+            } finally {
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedCallRetriesOnFreshRuntimeAfterSiblingCancellation() =
+        runBlocking {
+            val plugin = install(pageScript(STATEFUL_PAGE))
+            val transport = GateTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            try {
+                withTimeout(5_000) {
+                    coroutineScope {
+                        val first = launch { invokePage(pool, plugin, context, request("wait")) }
+                        transport.started.await()
+                        val queued = async { invokePage(pool, plugin, context, request("normal")) }
+                        // Give queued call time to acquire the same Holder and wait on its runtime mutex.
+                        delay(50)
+                        first.cancel()
+                        val result = queued.await()
+                        assertEquals(1, result["count"]!!.jsonPrimitive.int)
+                        first.join()
+                    }
+                }
+                assertTrue(pool.issues.value.isEmpty())
+                // Subsequent call reuses the fresh runtime created by the retried caller.
+                assertEquals(2, invokePage(pool, plugin, context, request("normal"))["count"]!!.jsonPrimitive.int)
+            } finally {
+                transport.release.complete(Unit)
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedWorkerSlotCallsRetryOnFreshSlotsAfterSiblingCancellations() =
+        runBlocking {
+            val plugin = install(pageScript(WORKER_PAGE))
+            val arrived = AtomicInteger()
+            val allThreeBusy = CompletableDeferred<Unit>()
+            val releaseGate = CompletableDeferred<Unit>()
+            val transport =
+                object : CapturingTransport() {
+                    override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+                        if (request.url.endsWith("/wait")) {
+                            if (arrived.incrementAndGet() == 3) {
+                                allThreeBusy.complete(Unit)
+                            }
+                            releaseGate.await()
+                        }
+                        return super.execute(request)
+                    }
+                }
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            val key = PluginRuntimeKeyV1.account(PLUGIN_ID, plugin.installed.packageHash, "https://one.example", "first", "epoch-1")
+            try {
+                val results =
+                    withTimeout(5_000) {
+                        coroutineScope {
+                            val firstBatch =
+                                List(3) {
+                                    launch {
+                                        pool.invokeJsonOnWorkerLane(
+                                            plugin = plugin,
+                                            key = key,
+                                            context = context,
+                                            method = PAGE_METHOD,
+                                            request = request("wait"),
+                                            lane = "manga.pageImage",
+                                            maxWorkers = 3,
+                                        )
+                                    }
+                                }
+                            allThreeBusy.await()
+                            val secondBatch =
+                                List(3) {
+                                    async {
+                                        pool
+                                            .invokeJsonOnWorkerLane(
+                                                plugin = plugin,
+                                                key = key,
+                                                context = context,
+                                                method = PAGE_METHOD,
+                                                request = request("instant"),
+                                                lane = "manga.pageImage",
+                                                maxWorkers = 3,
+                                            ).jsonObject["count"]!!
+                                            .jsonPrimitive.int
+                                    }
+                                }
+                            delay(50)
+                            firstBatch.forEach { it.cancel() }
+                            secondBatch.awaitAll().also {
+                                firstBatch.forEach { job -> job.join() }
+                            }
+                        }
+                    }
+                assertEquals(listOf(1, 1, 1), results)
+                assertTrue(pool.issues.value.isEmpty())
+            } finally {
+                releaseGate.complete(Unit)
+                pool.close()
+            }
+        }
+
+    @Test
+    fun queuedCallCancelledAlongsideSiblingPropagatesCancellationWithoutRuntimeFailure() =
+        runBlocking {
+            val plugin = install(pageScript(STATEFUL_PAGE))
+            val transport = GateTransport()
+            val pool = PluginRuntimePool(fileSystem, transport)
+            val context = accountContext(plugin, "first", "https://one.example", MemoryCredential())
+            try {
+                var queuedFailure: Throwable? = null
+                withTimeout(5_000) {
+                    coroutineScope {
+                        val first = launch { invokePage(pool, plugin, context, request("wait")) }
+                        transport.started.await()
+                        val queued =
+                            launch {
+                                try {
+                                    invokePage(pool, plugin, context, request("normal"))
+                                } catch (error: Throwable) {
+                                    queuedFailure = error
+                                    throw error
+                                }
+                            }
+                        delay(50)
+                        first.cancel()
+                        queued.cancel()
+                        first.join()
+                        queued.join()
+                    }
+                }
+                assertTrue(
+                    queuedFailure is CancellationException && queuedFailure !is TimeoutCancellationException,
+                    "Expected queued call cancellation without runtime unavailability, got $queuedFailure",
+                )
+                assertTrue(pool.issues.value.isEmpty())
+                assertEquals(1, invokePage(pool, plugin, context, request("normal"))["count"]!!.jsonPrimitive.int)
+            } finally {
+                transport.release.complete(Unit)
+                pool.close()
+            }
+        }
+
+    private suspend fun install(
+        script: String,
+        manifest: String = TestFppFactory.validManifest,
+    ): RunningPluginV1 {
         TestFppFactory.write(
             input,
-            TestFppFactory.validEntries(script = script) +
+            TestFppFactory.validEntries(script = script, manifest = manifest) +
                 listOf(
                     "locales/en.json" to "{\"error.missing\":\"Content was not found\"}".encodeToByteArray(),
                     "locales/zh-Hans.json" to
@@ -497,6 +1247,7 @@ class PluginRuntimePoolTest {
             accountId = accountId,
             locale = locale,
             credential = credential,
+            httpOrigins = plugin.installed.manifest.permissions.httpOrigins,
         )
 
     private suspend fun invokePage(
@@ -526,11 +1277,33 @@ class PluginRuntimePoolTest {
 private class MemoryCredential(
     private var value: JsonElement = JsonObject(emptyMap()),
 ) : PluginCredentialAccess {
-    override suspend fun read(): JsonElement = value
+    private val mutex = Mutex()
+    private var revision = 0
+
+    override suspend fun read(): JsonElement = mutex.withLock { value }
 
     override suspend fun replace(value: JsonElement) {
-        this.value = value
+        mutex.withLock {
+            this.value = value
+            revision++
+        }
     }
+
+    override suspend fun readVersioned(): PluginCredentialSnapshot = mutex.withLock { PluginCredentialSnapshot(value, revision.toString()) }
+
+    override suspend fun replaceIfCurrent(
+        value: JsonElement,
+        revision: String,
+    ): Boolean =
+        mutex.withLock {
+            if (revision != this.revision.toString()) {
+                false
+            } else {
+                this.value = value
+                this.revision++
+                true
+            }
+        }
 }
 
 private open class CapturingTransport : PluginHttpTransport {
@@ -571,6 +1344,31 @@ private class GateTransport : CapturingTransport() {
         started.complete(Unit)
         release.await()
         return super.execute(request)
+    }
+}
+
+private class BarrierTransport(
+    private val requiredConcurrent: Int,
+) : CapturingTransport() {
+    private val concurrent = AtomicInteger()
+    private val barrierArrivals = AtomicInteger()
+    val maxConcurrent = AtomicInteger()
+    private val barrierOpen = CompletableDeferred<Unit>()
+
+    override suspend fun execute(request: PluginTransportRequestV1): PluginTransportResponseV1 {
+        val current = concurrent.incrementAndGet()
+        maxConcurrent.updateAndGet { maxOf(it, current) }
+        return try {
+            if (request.url.endsWith("/barrier")) {
+                if (barrierArrivals.incrementAndGet() >= requiredConcurrent) {
+                    barrierOpen.complete(Unit)
+                }
+                barrierOpen.await()
+            }
+            super.execute(request)
+        } finally {
+            concurrent.decrementAndGet()
+        }
     }
 }
 
@@ -643,6 +1441,22 @@ private const val STATEFUL_PAGE =
         };
       }
       return { count: globalThis.__testCount };
+    }"""
+
+private const val WORKER_PAGE =
+    """async function(request) {
+      globalThis.__workerCount = (globalThis.__workerCount || 0) + 1;
+      if (request.mode === "barrier") {
+        await flare.http.request({ url: "https://one.example/barrier" });
+        return { count: globalThis.__workerCount };
+      }
+      if (request.mode === "wait") {
+        await flare.http.request({ url: "https://one.example/wait" });
+        return { count: globalThis.__workerCount };
+      }
+      if (request.mode === "throw") throw new Error("synthetic worker failure");
+      if (request.mode === "pendingPromise") await new Promise(() => {});
+      return { count: globalThis.__workerCount };
     }"""
 
 private const val PAGE_METHOD = "capabilities.timeline.page"

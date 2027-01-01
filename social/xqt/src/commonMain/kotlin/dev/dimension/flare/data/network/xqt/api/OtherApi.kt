@@ -1,27 +1,11 @@
 package dev.dimension.flare.data.network.xqt.api
 
-import de.jensklingenberg.ktorfit.Response
-import de.jensklingenberg.ktorfit.http.*
 import de.jensklingenberg.ktorfit.http.GET
 import de.jensklingenberg.ktorfit.http.Path
 import de.jensklingenberg.ktorfit.http.Query
 import dev.dimension.flare.data.network.xqt.model.AudioSpaceByIDResponse
-import dev.dimension.flare.data.network.xqt.model.Other200Response
-import dev.dimension.flare.data.network.xqt.model.OtherObjectAll
 
 internal interface OtherApi {
-    /**
-     * GET other
-     *
-     * This is not an actual endpoint
-     * Responses:
-     *  - 200: Successful operation
-     *
-     * @return [OtherObjectAll]
-     */
-    @GET("other")
-    suspend fun other(): Response<Other200Response>
-
     @GET("graphql/{pathQueryId}/AudioSpaceById")
     suspend fun getAudioSpaceById(
         @Path("pathQueryId") pathQueryId: String = "6EKIIUVBY_o9xdZqboKTZg",

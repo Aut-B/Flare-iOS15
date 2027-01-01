@@ -12,6 +12,8 @@ import dev.dimension.flare.data.database.cache.mapper.toDbUser
 import dev.dimension.flare.data.database.cache.mapper.upsertUsers
 import dev.dimension.flare.data.database.cache.model.DbList
 import dev.dimension.flare.data.database.cache.model.DbListMember
+import dev.dimension.flare.data.database.observeReaderFirst
+import dev.dimension.flare.data.database.readerFirstFlow
 import dev.dimension.flare.data.datasource.microblog.loader.ListMemberLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.createPagingRemoteMediator
@@ -27,7 +29,7 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.withProxy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -88,22 +90,25 @@ public class ListMemberHandler(
         }
     }
 
-    public fun listMembersListFlow(listId: String): Flow<List<UiProfile>> =
-        database
-            .listDao()
-            .getListMembersFlow(
-                listKey = MicroBlogKey(listId, accountKey.host),
-            ).map { members ->
-                members.map { member ->
-                    member.user.content.withProxy(ProxyRef.forAccount(accountKey))
-                }
+    public fun listMembersListFlow(listId: String): Flow<List<UiProfile>> {
+        val listKey = MicroBlogKey(listId, accountKey.host)
+        return readerFirstFlow(
+            initialRead = { database.listDao().getListMembersSync(listKey = listKey) },
+            observe = { database.listDao().getListMembersFlow(listKey = listKey) },
+        ).map { members ->
+            members.map { member ->
+                member.user.content.withProxy(ProxyRef.forAccount(accountKey))
             }
+        }
+    }
 
-    public fun listMemberKeysFlow(listId: String): Flow<Set<MicroBlogKey>> =
-        database
-            .listDao()
-            .getListMemberKeysFlow(MicroBlogKey(listId, accountKey.host))
-            .map { it.toSet() }
+    public fun listMemberKeysFlow(listId: String): Flow<Set<MicroBlogKey>> {
+        val listKey = MicroBlogKey(listId, accountKey.host)
+        return database
+            .observeReaderFirst("DbListMember") {
+                database.listDao().getListMemberKeysSync(listKey)
+            }.map { it.toSet() }
+    }
 
     public suspend fun addMember(
         listId: String,
@@ -112,7 +117,7 @@ public class ListMemberHandler(
         val requestKey = listId to userKey
         if (requestKey in pendingAdds.getAndUpdate { it + requestKey }) return
         try {
-            if (userKey in listMemberKeysFlow(listId).first()) return
+            if (userKey in database.listDao().getListMemberKeysSync(MicroBlogKey(listId, accountKey.host))) return
             val listKey = MicroBlogKey(listId, accountKey.host)
             tryRun {
                 loader.addMember(listId, userKey)
@@ -199,9 +204,10 @@ public class ListMemberHandler(
                 }
             },
             cacheSource = {
-                database
-                    .listDao()
-                    .getUserByKeyFlow(userKey)
+                readerFirstFlow(
+                    initialRead = { database.listDao().getUserByKeySync(userKey) },
+                    observe = { database.listDao().getUserByKeyFlow(userKey) },
+                ).filterNotNull()
                     .map {
                         it.listMemberships.map {
                             it.list.content.data.withProxy(ProxyRef.forAccount(accountKey))

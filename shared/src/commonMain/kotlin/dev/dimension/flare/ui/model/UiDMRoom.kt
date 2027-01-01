@@ -15,6 +15,9 @@ public data class UiDMRoom public constructor(
     val lastMessage: UiDMItem?,
     val unreadCount: Long,
     val pluginId: String? = null,
+    val title: UiRichText? = null,
+    val avatar: UiMedia.Image? = null,
+    val isGroup: Boolean = false,
 ) {
     val lastMessageText: String by lazy {
         when (val message = lastMessage?.content) {
@@ -31,6 +34,14 @@ public data class UiDMRoom public constructor(
     val hasUser: Boolean by lazy {
         users.isNotEmpty()
     }
+    val displayTitle: UiRichText?
+        get() =
+            title?.takeIf { it.raw.isNotBlank() }
+                ?: users.singleOrNull()?.name?.takeIf { it.raw.isNotBlank() }
+    val displayAvatar: UiMedia.Image?
+        get() = avatar ?: users.firstOrNull()?.avatar
+    val directPeer: UiProfile?
+        get() = if (!isGroup) users.singleOrNull() else null
 }
 
 @Serializable

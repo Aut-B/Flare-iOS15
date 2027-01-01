@@ -59,22 +59,61 @@ groups = builds.map do |id|
 end
 check(groups.uniq.size == builds.size, 'Independent platforms must not cancel each other')
 
-other_workflows = %w[static crowdin-upload crowdin-download plugin-sdk dependabot].to_h do |name|
+other_workflows = %w[static plugin-sdk dependabot update-plugin-catalog].to_h do |name|
   [name, load_yaml.call(File.join(root, ".github/workflows/#{name}.yml"))]
 end
 other_triggers = other_workflows.transform_values { |config| config['on'] || config[true] }
-%w[static crowdin-upload].each do |name|
-  check(other_triggers.dig(name, 'push', 'branches') == ['master'], "#{name} must automatically run on master")
-end
-check(other_triggers.dig('crowdin-upload', 'push', 'paths') == ['**/values/strings.xml', 'crowdin.yml', 'appleApp/Shared/FlareAppleResource/Resources/Localizable.xcstrings'], 'Crowdin uploads must retain their source string filters')
-check(other_triggers.dig('crowdin-download', 'schedule') == [{ 'cron' => '0 0 * * *' }], 'Crowdin downloads must automatically run daily')
+check(other_triggers.dig('static', 'push', 'branches') == ['master'], 'static must automatically run on master')
+check(other_workflows.dig('static', 'permissions', 'contents') == 'read', 'static must keep read-only repository contents permission')
+static_refresh = other_workflows.fetch('static').fetch('jobs').fetch('build').fetch('steps').find { |step| step['run'].to_s.include?('update_plugin_catalog.py') && step['run'].to_s.include?('docs/plugins/index.json') }
+check(
+  static_refresh && static_refresh['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json'),
+  'static must pass --overrides .github/plugin-catalog-overrides.json when refreshing the plugin catalog'
+)
 check(other_triggers.dig('plugin-sdk', 'pull_request', 'paths') == ['feature/plugin/sdk/**', 'README.md', 'LICENSE', '.github/workflows/plugin-sdk.yml'], 'SDK changes must automatically validate on pull requests')
 check(other_triggers.dig('plugin-sdk', 'push', 'tags') == ['plugin-sdk-v*'], 'SDK releases must retain their own tag trigger')
 check(other_workflows.dig('plugin-sdk', 'jobs', 'publish', 'if') == "github.event_name == 'push' && startsWith(github.ref, 'refs/tags/plugin-sdk-v')", 'SDK PRs and manual validations must not publish to npm')
-%w[static crowdin-upload crowdin-download plugin-sdk].each do |name|
+%w[static plugin-sdk update-plugin-catalog].each do |name|
   check(other_triggers.fetch(name).key?('workflow_dispatch'), "#{name} must retain manual dispatch")
 end
 check(other_workflows.dig('dependabot', 'jobs', 'dependabot', 'if') == "github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'flaresocialapp/Flare'", 'Dependabot automation must target the migrated repository')
+
+catalog_sync = other_workflows.fetch('update-plugin-catalog')
+catalog_schedule = Array(other_triggers.dig('update-plugin-catalog', 'schedule'))
+check(catalog_schedule.any? { |entry| entry.is_a?(Hash) && !entry['cron'].to_s.strip.empty? }, 'update-plugin-catalog must run on a cron schedule')
+check(catalog_sync.dig('permissions', 'contents') == 'write' && catalog_sync.dig('permissions', 'pull-requests') == 'write', 'update-plugin-catalog must request write permissions for contents and pull requests')
+check(catalog_sync.dig('concurrency', 'cancel-in-progress') == false && !catalog_sync.dig('concurrency', 'group').to_s.strip.empty?, 'update-plugin-catalog must serialize runs without cancellation')
+catalog_job = catalog_sync.fetch('jobs').fetch('update')
+check(catalog_job['if'] == "github.repository == 'flaresocialapp/Flare'", 'update-plugin-catalog must only run on flaresocialapp/Flare')
+catalog_steps = catalog_job.fetch('steps')
+catalog_checkout = catalog_steps.find { |step| step['uses'] == 'actions/checkout@v7' }
+check(
+  catalog_checkout &&
+    catalog_checkout.dig('with', 'ref') == 'master' &&
+    catalog_checkout.dig('with', 'fetch-depth') == 0 &&
+    catalog_checkout.dig('with', 'filter') == 'blob:none' &&
+    catalog_checkout.dig('with', 'persist-credentials') == false,
+  'update-plugin-catalog must checkout master with full commit graph, blobless filter, and no persisted credentials'
+)
+catalog_tests = catalog_steps.find { |step| step['run'].to_s.include?('test_update_plugin_catalog.py') && step['run'].to_s.include?('test_sync_plugin_catalog_pr.py') }
+catalog_refresh = catalog_steps.find { |step| step['run'].to_s.include?('update_plugin_catalog.py') && step['run'].to_s.include?('docs/plugins/index.json') }
+catalog_pr_sync = catalog_steps.find { |step| step['run'].to_s.include?('sync_plugin_catalog_pr.py --catalog docs/plugins/index.json --base master --branch chore/update-plugin-catalog') }
+check(catalog_tests && catalog_refresh && catalog_pr_sync, 'update-plugin-catalog must test, refresh, and sync the plugin catalog')
+check(
+  catalog_refresh['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json') &&
+    catalog_refresh['run'].to_s.include?('--no-published-fallback') &&
+    catalog_refresh['run'].to_s.include?('--report "${{ runner.temp }}/plugin-catalog-refresh.json"') &&
+    catalog_pr_sync['run'].to_s.include?('--overrides .github/plugin-catalog-overrides.json') &&
+    catalog_pr_sync['run'].to_s.include?('--refresh-report "${{ runner.temp }}/plugin-catalog-refresh.json"'),
+  'update-plugin-catalog must disable published fallback, pass overrides, and pass the refresh failure report to PR sync'
+)
+check(catalog_steps.index(catalog_tests) < catalog_steps.index(catalog_refresh), 'update-plugin-catalog must run unit tests before refreshing the catalog')
+check(catalog_steps.index(catalog_refresh) < catalog_steps.index(catalog_pr_sync), 'update-plugin-catalog must refresh the catalog before syncing the PR')
+[catalog_sync['env'], catalog_job['env'], catalog_refresh['env']].each do |env|
+  env_hash = env || {}
+  check(!env_hash.key?('GH_TOKEN') && !env_hash.key?('GITHUB_TOKEN'), 'update-plugin-catalog must not expose GitHub tokens while fetching third-party plugin repos')
+end
+check(catalog_pr_sync.dig('env', 'GH_TOKEN') == '${{ secrets.GITHUB_TOKEN }}', 'update-plugin-catalog must pass GITHUB_TOKEN only to the PR sync step')
 
 check(jobs.fetch('upload').fetch('needs').to_set == (builds + ['lint']).to_set, 'Publishing must wait for every validation job')
 check(jobs.fetch('upload').fetch('if') == "startsWith(github.ref, 'refs/tags/')", 'Publishing must remain tag-only')
@@ -129,24 +168,95 @@ end
   check(reports.dig('with', 'path').lines.map(&:strip).to_set == %w[**/build/test-results/** **/build/reports/tests/**].to_set, "#{target} reports must retain test results and HTML reports")
 end
 
-macos = jobs.fetch('build-macos').fetch('steps')
+macos_job = jobs.fetch('build-macos')
+check(macos_job.fetch('timeout-minutes') >= 240, 'macOS job timeout must allow uncached Release framework links')
+macos = macos_job.fetch('steps')
 compile = macos.find { |step| step.fetch('run', '').include?(':apple-shared:compileKotlinMacosArm64') }
-link = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkReleaseFrameworkMacosArm64') }
-check(compile && link && macos.index(compile) < macos.index(link), 'Compile native libraries before linking in a separate step')
-check([compile, link].all? { |step| step.fetch('run').include?('--no-daemon') }, 'Native library compilation and Release linking must use fresh JVMs')
+link_debug = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkDebugFrameworkMacosArm64') }
+link_release = macos.find { |step| step.fetch('run', '').include?(':apple-shared:linkReleaseFrameworkMacosArm64') }
+check(compile && link_debug && link_release, 'Compile native libraries before linking Debug (PR) and Release (push/tag) frameworks')
+check(macos.index(compile) < macos.index(link_debug) && macos.index(compile) < macos.index(link_release), 'Compile native libraries before linking in a separate step')
+check(link_debug['if'] == "github.event_name == 'pull_request'" && link_release['if'] == "github.event_name != 'pull_request'", 'macOS Debug and Release framework links must be mutually exclusive')
+check([compile, link_debug, link_release].all? { |step| step.fetch('run').include?('--no-daemon') }, 'Native library compilation and framework linking must use fresh JVMs')
+
+linux_steps = jobs.fetch('build-linux').fetch('steps')
+android_reports = linux_steps.find { |step| step.dig('with', 'name').to_s.start_with?('android-ui-test-reports') }
+check(android_reports && android_reports['if'] == 'failure()', 'Linux Android UI regressions must upload reports on failure')
+
+android_emulator_script = android_regressions.dig('with', 'script').to_s
+emulator_lines = android_emulator_script.lines.map(&:strip).reject(&:empty?)
+check(
+  emulator_lines.size == 1 && emulator_lines.first == 'bash .github/scripts/run_android_ui_regressions.sh',
+  'android-emulator-runner must invoke .github/scripts/run_android_ui_regressions.sh as a single line'
+)
+emulator_lines.each do |line|
+  _, _, status = Open3.capture3('sh', '-n', '-c', line)
+  check(status.success?, "Each android-emulator-runner script line must be valid under sh -c: #{line}")
+end
+
+android_script_path = File.join(root, '.github/scripts/run_android_ui_regressions.sh')
+check(File.exist?(android_script_path) && File.executable?(android_script_path), 'Android UI regression wrapper script must exist and be executable')
+_, _, bash_syntax_status = Open3.capture3('bash', '-n', android_script_path)
+check(bash_syntax_status.success?, 'Android UI regression wrapper script must pass bash -n')
+android_script = File.read(android_script_path)
+
+Dir.mktmpdir('flare-android-ui-regressions') do |fixture|
+  gradlew = File.join(fixture, 'gradlew')
+  log_file = File.join(fixture, 'invocations.log')
+  stop_file = File.join(fixture, 'stop.log')
+  File.write(gradlew, <<~SH)
+    #!/usr/bin/env bash
+    set -eu
+    if [ "${1:-}" = "--stop" ]; then
+      echo "stop" >> "#{stop_file}"
+      exit 0
+    fi
+    echo "$1" >> "#{log_file}"
+    if [ "${FAIL_APP:-0}" = "1" ] && [ "$1" = ":app:connectedDebugAndroidTest" ]; then
+      mkdir -p "#{fixture}/app/build/outputs/androidTest-results/debug"
+      cat > "#{fixture}/app/build/outputs/androidTest-results/debug/TEST-fake.xml" <<'XML'
+    <testsuite name="FakeSuite" tests="1" failures="1">
+      <testcase classname="dev.dimension.flare.FakeTest" name="fakeCase">
+        <failure message="boom">stack</failure>
+      </testcase>
+    </testsuite>
+    XML
+      exit 1
+    fi
+  SH
+  File.chmod(0755, gradlew)
+
+  stdout, _, fail_status = Open3.capture3({ 'FAIL_APP' => '1' }, 'bash', android_script_path, chdir: fixture)
+  check(!fail_status.success?, 'Android UI regression wrapper must exit non-zero when tests fail')
+  check(stdout.include?('::error::dev.dimension.flare.FakeTest.fakeCase: boom'), 'Android UI regression wrapper must emit ::error:: annotation on failure')
+  check(File.exist?(stop_file) && File.read(stop_file).include?('stop'), 'Android UI regression wrapper must stop Gradle daemon on failure')
+
+  File.delete(log_file)
+  File.delete(stop_file)
+  _, _, ok_status = Open3.capture3({ 'FAIL_APP' => '0' }, 'bash', android_script_path, chdir: fixture)
+  check(ok_status.success?, 'Android UI regression wrapper must exit zero when tests succeed')
+  check(
+    File.read(log_file).lines.map(&:strip) == %w[:app:connectedDebugAndroidTest :compose-ui:connectedAndroidDeviceTest],
+    'Android UI regression wrapper must run :app before :compose-ui on success'
+  )
+  check(File.exist?(stop_file) && File.read(stop_file).include?('stop'), 'Android UI regression wrapper must stop Gradle daemon on success')
+end
 
 android = commands(jobs.fetch('build-linux'))
-classes = android.match(/-Pandroid\.testInstrumentationRunnerArguments\.class=([^\s]+)/)[1].split(',')
+classes = android_script.match(/-Pandroid\.testInstrumentationRunnerArguments\.class=([^\s]+)/)[1].split(',')
 expected_classes = %w[
   dev.dimension.flare.ui.screen.settings.ProxySettingsContentTest
   dev.dimension.flare.ui.screen.settings.PluginManagementMenuTest
+  dev.dimension.flare.ui.screen.settings.PluginExtensionScreenTest
   dev.dimension.flare.common.WebViewProxyTest
   dev.dimension.flare.ui.screen.gallery.GalleryDetailScreenTest
   dev.dimension.flare.ui.screen.media.ImageTranslationErrorDialogTest
+  dev.dimension.flare.ui.screen.media.ImageLoadingIndicatorTest
+  dev.dimension.flare.ui.component.status.PostAppearanceTest#profileTabsStaySelectedWhenTheLastPageIsRemoved
 ]
-check(classes.to_set == expected_classes.to_set, 'The combined Android invocation must retain all five regression classes')
-check(android.scan(':app:connectedDebugAndroidTest').size == 1, 'App Android regressions must use one instrumentation invocation')
-playback = android.lines.find { |line| line.include?(':compose-ui:connectedAndroidDeviceTest') }
+check(classes.to_set == expected_classes.to_set, 'The combined Android invocation must select the expected regressions')
+check(android_script.scan(':app:connectedDebugAndroidTest').size == 1, 'App Android regressions must use one instrumentation invocation')
+playback = android_script.lines.find { |line| line.include?(':compose-ui:connectedAndroidDeviceTest') }
 check(playback&.include?('-Pandroid.testInstrumentationRunnerArguments.class=dev.dimension.flare.ui.component.SurfaceBindingManagerTest'), 'Android CI must run the playback foreground regression in its owning module')
 check(android.include?('-x wasmJsBrowserTest'), 'Linux unit tests must keep Wasm execution excluded')
 # Web CI is temporarily disabled.
@@ -164,21 +274,42 @@ expected_selectors = %w[
   TimelineControllerTests/LoginCookieSnapshotTests
   TimelineControllerTests/UgoiraPlaybackTests
   TimelineControllerTests/VideoControlViewTests
+  TimelineControllerTests/ProfileTimelinePagerTests
   TimelineControllerTests/TimelineControllerIntegrationTests/testSingleMediaLimitUsesStableWindowAndEmbeddedViewportGeometry
   TimelineControllerTests/TimelineControllerIntegrationTests/testViewportHeightChangeResizesSingleMediaAndPreservesReadingPosition
   TimelineControllerTests/TimelineControllerIntegrationTests/testSingleMediaLimitSwitchKeepsReadingPosition
+  TimelineControllerTests/TimelineControllerIntegrationTests/testLongPostExpandsDownwardFromItsPreview
+  TimelineControllerTests/TimelineControllerIntegrationTests/testContentWarningRevealsTextDownward
+  TimelineControllerTests/TimelineControllerIntegrationTests/testLongPostExpansionKeepsTimelineColumns
+  TimelineControllerTests/TimelineControllerIntegrationTests/testReboundTimelineCellUsesTheMatchingCachedHeight
+  TimelineControllerTests/TimelineControllerIntegrationTests/testExpandedHeightCanLayOutTheCurrentRowWithoutBeingReusedByAnotherCell
+  TimelineControllerTests/TimelineControllerIntegrationTests/testDetailAccessoryReusesItsHostUntilTheSelectedFilterChanges
+  TimelineControllerTests/TimelineControllerIntegrationTests/testDetailTabsFollowThePostWhileCommentsAreLoading
+  TimelineControllerTests/TimelineControllerIntegrationTests/testSortingCommentsKeepsTheMeasuredHeightOfAStillLoadedComment
+  TimelineControllerTests/TimelineControllerIntegrationTests/testSortingCommentsDiscardsTheExpandedHeightOfAnOffscreenComment
+  TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryProgrammaticRefreshAtTopDoesNotJumpUpwardAfterFinishing
+  TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryInitialLoadingToLoadedDoesNotStartRefreshOrShiftUpward
+  TimelineControllerTests/TimelineControllerIntegrationTests/testGalleryDeferredSnapshotsFlushWithoutLayoutPassWhenRefreshEnds
+  TimelineControllerTests/RichTextUIViewTests/testPlainCommentReusesItsLabelWhenTheTextIsReplaced
   TimelineControllerTests/TimelineRefreshAnimationTests
   TimelineControllerTests/FlareTextColorTests
   TimelineControllerTests/FlareTextColorIntegrationTests
+  TimelineControllerTests/DateTimeTextTests
+  TimelineControllerTests/LocalizationFallbackTests
   TimelineControllerTests/StatusShareTests
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaKeepsItsInitialHeightWhenLazyRowsAppearAndReturn
   TimelineControllerTests/TimelineMediaPreviewTests/testSwiftUIMediaIgnoresPlaybackViewportAndChromeInsetsButRespondsToResize
   iOSTests/VideoPlaybackSessionTests
+  iOSTests/LivePhotoExportTests
   iOSTests/MediaPlaybackMemoryTests
   iOSTests/TimelinePlaybackCoordinatorTests
   iOSTests/MediaTransferCancellationTests
+  iOSTests/ProfileTabSelectionTests
   iOSTests/StateViewTests
   iOSTests/TimelineCollectionViewTests/testRefreshCollapseAppliesAPendingPrependBookmarkBeforeAnimating
+  iOSTests/TimelineCollectionViewTests/testUnrevealedBeginRefreshingAtTopDoesNotShiftContentWhenEnding
+  iOSTests/TimelineCollectionViewTests/testSlightTopOverscrollBeginRefreshingDoesNotShiftContentWhenEnding
+  iOSTests/TimelineCollectionViewTests/testSnapshotDeferralEndedFiresWhenNonAnimatingRefreshEndCompletes
   MediaViewerInteractionTests/TimelineMediaScrollTests
   MediaViewerInteractionTests/MediaViewerInteractionTests/testVideoSummaryControlsStayBelowGrabberWithZeroHeightProposal
   MediaViewerInteractionTests/MediaViewerInteractionTests/testTranslationErrorDetailsAreOnlyAccessibleFromFailureAlertWithPost
@@ -187,8 +318,9 @@ expected_selectors = %w[
 check(ios.scan(/-only-testing:([^\s]+)/).flatten.to_set == expected_selectors.to_set, 'iOS CI must select the expected regressions')
 check(ios.scan('xcodebuild build-for-testing').size == 1, 'iOS regression targets must be built once')
 check(ios.scan('xcodebuild test-without-building').size == 3 && !ios.match?(/xcodebuild test\s/), 'iOS regressions must reuse the built products')
-check(ios.scan('-scheme CI-iOS').size == 4, 'iOS builds and tests must use the same scheme')
-check(ios.scan('-derivedDataPath build/DerivedData').size == 4, 'iOS builds and tests must use the same products directory')
+check(ios.scan('-scheme CI-iOS').size == 5, 'iOS builds and tests must use the same scheme')
+check(ios.scan('-derivedDataPath build/DerivedData').size == 5, 'iOS builds and tests must use the same products directory')
+check(ios.include?('xcodebuild -resolvePackageDependencies') && ios.include?('-disableAutomaticPackageResolution'), 'iOS builds must resolve Swift packages with retry before building')
 
 targets = project.fetch('targets')
 owners = targets.select { |_, target| Array(target['preBuildScripts']).any? { |script| script['name'] == 'Compile Kotlin' } }.keys
@@ -203,6 +335,8 @@ check(owners == ['FlareAppleCore'], 'FlareAppleCore must be the sole Kotlin fram
   end
   check(visited.include?('FlareAppleCore'), "#{name} must wait for the Kotlin framework owner")
 end
+controller_deps = Array(targets.dig('TimelineControllerTests', 'dependencies')).select { |d| %w[FlareAppleCore FlareAppleUI].include?(d['target']) }
+check(controller_deps.all? { |d| d['link'] == false && d['embed'] == false }, 'TimelineControllerTests must not duplicate static frameworks already linked by its Flare test host')
 schemes = project.fetch('schemes')
 check(schemes.dig('CI-iOS', 'test', 'targets').to_set == (schemes.dig('iOS', 'test', 'targets') + ['TimelineControllerTests']).to_set, 'The CI scheme must compile all original iOS test targets')
 check(!File.read(File.join(root, '.github/workflows/android.yml')).include?('enableReleaseBinaryCache=true'), 'Release binary caching must stay disabled')

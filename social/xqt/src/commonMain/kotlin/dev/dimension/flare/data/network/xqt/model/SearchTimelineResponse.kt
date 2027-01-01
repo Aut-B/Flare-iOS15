@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param `data`
  */
 @Serializable
-internal data class SearchTimelineResponse(
+internal class SearchTimelineResponse(
     @SerialName(value = "data")
     val `data`: SearchTimelineData,
     @SerialName(value = "errors")

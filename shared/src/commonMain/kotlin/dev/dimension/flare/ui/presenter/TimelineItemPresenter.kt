@@ -11,6 +11,7 @@ import dev.dimension.flare.di.koinInject
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
 public class TimelineItemPresenter(
     private val timelineTabItem: UiTimelineTabItem,
@@ -57,6 +58,7 @@ public class TimelineItemPresenter(
     }
 }
 
+@HiddenFromObjC
 @WebPresenter("timelineItem")
 public class WebTimelineItemPresenter(
     private val loaderKey: String,

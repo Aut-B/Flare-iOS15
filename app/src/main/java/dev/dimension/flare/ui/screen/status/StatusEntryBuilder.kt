@@ -28,24 +28,8 @@ internal fun EntryProviderScope<NavKey>.statusEntryBuilder(
         )
     }
 
-    entry<Route.Status.VVOComment> { args ->
-        VVOCommentScreen(
-            commentKey = args.commentKey,
-            accountType = args.accountType,
-            onBack = onBack
-        )
-    }
-
-    entry<Route.Status.VVOStatus> { args ->
-        VVOStatusScreen(
-            statusKey = args.statusKey,
-            accountType = args.accountType,
-            onBack = onBack
-        )
-    }
-
     entry<Route.Status.AddReaction>(
-        metadata = BottomSheetSceneStrategy.bottomSheet()
+        metadata = BottomSheetSceneStrategy.bottomSheet(adaptiveDialog = true)
     ) { args ->
         AddReactionSheet(
             statusKey = args.statusKey,

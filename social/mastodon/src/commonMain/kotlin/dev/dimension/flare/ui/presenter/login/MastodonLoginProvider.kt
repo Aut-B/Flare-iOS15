@@ -32,8 +32,10 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Clock
 
+@HiddenFromObjC
 public data object MastodonLoginProvider : LoginPlatformProvider {
     override val platformId: String = MASTODON_PLATFORM_ID
     override val metadata: PlatformMetadata

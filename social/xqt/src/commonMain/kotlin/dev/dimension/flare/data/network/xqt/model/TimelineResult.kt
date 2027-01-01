@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class TimelineResult (
+internal class TimelineResult (
 
     @SerialName(value = "id")
     val id: kotlin.String? = null,

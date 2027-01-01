@@ -38,6 +38,8 @@
     <string name="compose_vvo_comment_title">Comment</string>
     <string name="compose_hint">What\'s happening?</string>
     <string name="compose_poll_option_hint">Option %1$s</string>
+    <string name="compose_poll_unsupported_accounts">One or more selected accounts cannot publish polls.</string>
+    <string name="compose_poll_option_limits">Enter 2 to %1$d choices, up to %2$d characters each.</string>
     <string name="compose_poll_single_choice">Single choice</string>
     <string name="compose_poll_multiple_choice">Multiple choice</string>
     <string name="compose_poll_expiration_at">Expiration at: %1$s</string>
@@ -55,6 +57,8 @@
     <string name="compose_select_accounts">Select posting accounts</string>
     <string name="compose_select_accounts_current">Select posting accounts. Selected: %1$s</string>
     <string name="compose_add_media">Add image or video</string>
+    <string name="compose_media_picker_photos_and_videos">Photos &amp; videos</string>
+    <string name="compose_media_picker_files">Files</string>
     <string name="compose_enable_poll">Add poll</string>
     <string name="compose_disable_poll">Remove poll</string>
     <string name="compose_add_poll_option">Add poll option</string>
@@ -72,10 +76,15 @@
     <string name="compose_notification_progress">Sending post</string>
     <string name="compose_notification_success">Post sent</string>
     <string name="compose_notification_error">Failed to send post</string>
+    <string name="account_edit_notification_success">Profile updated</string>
+    <string name="account_edit_notification_error">Failed to update profile</string>
     <string name="compose_close_confirm_title">Save draft?</string>
     <string name="compose_close_confirm_message">You have unsaved changes. Save this as a draft before closing?</string>
     <string name="compose_save_draft">Save</string>
     <string name="compose_close_discard">Discard</string>
+    <string name="compose_post">Post</string>
+    <string name="compose_alt_add">+ ALT</string>
+    <string name="compose_language_fallback">Lang</string>
     <string name="status_insight_title">Post insight</string>
     <string name="profile_insight_title">Profile insight</string>
     <string name="profile_blocked_gate_title">Blocked profile</string>
@@ -176,8 +185,6 @@
     <string name="settings_about_discord_description">Join our Discord server</string>
     <string name="settings_about_line" translatable="false">Line</string>
     <string name="settings_about_line_description">Join our Line group</string>
-    <string name="settings_about_localization">Crowdin</string>
-    <string name="settings_about_localization_description">Help us translate Flare</string>
     <string name="settings_privacy_policy">Privacy Policy</string>
     <string name="settings_side_panel">Side Panel customization</string>
     <string name="settings_side_panel_description">Customize the side panel</string>
@@ -207,6 +214,11 @@
     <string name="settings_ai_config_value_empty_placeholder">Not set</string>
     <string name="settings_ai_config_api_key">API Key</string>
     <string name="settings_ai_config_api_key_hint">Enter API key</string>
+    <string name="settings_ai_config_custom_headers">Custom headers</string>
+    <string name="settings_ai_config_header_add">Add header</string>
+    <string name="settings_ai_config_header_name">Header name</string>
+    <string name="settings_ai_config_header_value">Header value</string>
+    <string name="settings_ai_config_headers_invalid">Use valid, unique header names and single-line ASCII values.</string>
     <string name="settings_ai_config_model">Model</string>
     <string name="settings_ai_config_model_description">Choose a model from this endpoint</string>
     <string name="settings_ai_config_model_select">Select model</string>
@@ -253,6 +265,7 @@
     <string name="settings_ai_config_translate_provider_libretranslate">LibreTranslate</string>
     <string name="settings_ai_config_translate_provider_libretranslate_base_url">LibreTranslate Base URL</string>
     <string name="settings_ai_config_translate_provider_libretranslate_api_key">LibreTranslate API Key</string>
+    <string name="settings_ai_config_translate_provider_index_translate" translatable="false">Index-Translate</string>
     <string name="settings_translation_title">Translation</string>
     <string name="settings_translation_description">Choose translation services and auto-translate behavior</string>
     <string name="settings_translation_auto_excluded_languages">Languages to skip for auto-translate</string>
@@ -332,6 +345,12 @@
 
     <string name="search_users">Users</string>
     <string name="search_status">Posts</string>
+    <string name="search_hashtags">Hashtags</string>
+    <string name="search_recent_accounts">Recent accounts</string>
+    <string name="search_recent_keywords">Recent searches</string>
+    <string name="search_clear_all">Clear</string>
+    <string name="search_for_query">Search “%1$s”</string>
+    <string name="search_filter">Filter</string>
 
     <string name="quick_menu_add_account">Add account</string>
 
@@ -390,6 +409,7 @@
     <string name="settings_appearance_limit_single_media_height_description">Scale down tall single attachments when expanded to reduce screen space.</string>
     <string name="settings_appearance_media_layout">Media layout</string>
     <string name="settings_appearance_media_layout_description">Choose how multiple media items are arranged in timeline posts</string>
+    <string name="settings_appearance_media_layout_auto">Auto</string>
     <string name="settings_appearance_media_layout_grid">Grid</string>
     <string name="settings_appearance_media_layout_carousel">Carousel</string>
     <string name="settings_appearance_limit_media_grid_to_nine">Limit media grids to 9 items</string>
@@ -416,6 +436,11 @@
     <string name="settings_appearance_timeline_display_mode_card">Card</string>
     <string name="settings_appearance_timeline_display_mode_plain">Plain (single column only)</string>
     <string name="settings_appearance_timeline_display_mode_gallery">Gallery (home timeline only)</string>
+    <string name="settings_appearance_gallery_content_display">Gallery text content</string>
+    <string name="settings_appearance_gallery_content_display_description">Choose whether to show post text under media in gallery mode</string>
+    <string name="settings_appearance_gallery_content_display_auto">Auto</string>
+    <string name="settings_appearance_gallery_content_display_show">Show</string>
+    <string name="settings_appearance_gallery_content_display_hide">Hide</string>
     <string name="settings_appearance_theme">Theme</string>
     <string name="settings_appearance_theme_description">Choose the app theme</string>
     <string name="settings_appearance_theme_light">Light</string>
@@ -435,6 +460,14 @@
     <string name="settings_appearance_font_size_diff_description">Adjust the app font size</string>
     <string name="settings_appearance_font_size_diff_decrease">Decrease</string>
     <string name="settings_appearance_font_size_diff_increase">Increase</string>
+    <string name="settings_post_line_spacing">Post line spacing</string>
+    <string name="settings_post_line_spacing_compact">Compact</string>
+    <string name="settings_post_line_spacing_default">Default</string>
+    <string name="settings_post_line_spacing_slightly_wide">Slightly wide</string>
+    <string name="settings_post_line_spacing_wide">Wide</string>
+    <string name="settings_post_line_spacing_extra_wide">Extra wide</string>
+    <string name="settings_post_line_spacing_decrease">Decrease post line spacing</string>
+    <string name="settings_post_line_spacing_increase">Increase post line spacing</string>
     <string name="settings_appearance_bottombar_style">Bottom bar style</string>
     <string name="settings_appearance_bottombar_style_description">Choose how the bottom navigation bar looks</string>
     <string name="settings_appearance_bottombar_style_floating">Floating</string>
@@ -480,6 +513,7 @@
     <string name="service_select_empty_message">No servers found</string>
 
     <string name="media_viewer_title">Media viewer</string>
+    <string name="media_image_loading">Loading image</string>
 
     <string name="settings_accounts_remove">Remove</string>
     <string name="settings_accounts_remove_confirm">Are you sure you want to remove account %1$s from this device?</string>
@@ -499,9 +533,12 @@
     <string name="media_play">Play</string>
     <string name="media_pause">Pause</string>
     <string name="media_playback_position">Playback position</string>
+    <string name="media_playback_speed">Playback speed</string>
+    <string name="media_playback_speed_save_error">Could not save playback speed. Please try again.</string>
     <string name="media_page_position">Media position</string>
     <string name="media_page_of">%1$d of %2$d</string>
     <string name="media_is_downloading">Media is still downloading. Try again in a moment.</string>
+    <string name="media_post_drag_handle">Drag handle</string>
 
     <string name="settings_side_panel_empty">By default, the side panel follows the current account\'s platform.</string>
     <string name="tab_settings_add">Add</string>
@@ -595,11 +632,15 @@
     <string name="manga_title">Manga</string>
     <string name="pixiv_ranking_week_title">Weekly Ranking</string>
     <string name="pixiv_ranking_month_title">Monthly Ranking</string>
-    <string name="pixiv_ranking_day_male_title">Male Ranking</string>
-    <string name="pixiv_ranking_day_female_title">Female Ranking</string>
+    <string name="pixiv_ranking_day_male_title">Popular with men</string>
+    <string name="pixiv_ranking_day_female_title">Popular with women</string>
     <string name="pixiv_ranking_week_original_title">Original Ranking</string>
     <string name="pixiv_ranking_week_rookie_title">Rookie Ranking</string>
     <string name="pixiv_ranking_day_manga_title">Manga Ranking</string>
+    <string name="pixiv_ranking_day_ai_title">AI Daily Ranking</string>
+    <string name="pixiv_ranking_day_r18_title">R-18 Daily Ranking</string>
+    <string name="pixiv_ranking_week_r18_title">R-18 Weekly Ranking</string>
+    <string name="pixiv_ranking_day_r18_ai_title">R-18 AI Daily Ranking</string>
     <string name="pixiv_private_following_title">Private Following</string>
     <string name="pixiv_private_bookmarks_title">Private Bookmarks</string>
     <string name="pixiv_private_favourites_title">Private Favorites</string>
@@ -615,6 +656,10 @@
     <string name="dm_deleted">Deleted message</string>
     <string name="dm_conversation">Direct message conversation</string>
     <string name="dm_sending">Sending…</string>
+    <string name="dm_add_image">Attach image</string>
+    <string name="dm_remove_image">Remove image</string>
+    <string name="dm_image_attached">Image attached</string>
+    <string name="dm_image_send_failed">Could not send image. Try again.</string>
     <string name="dm_leave">Leave conversation</string>
     <string name="dm_to_profile">Open profile</string>
 
@@ -673,6 +718,8 @@
 
     <string name="emoji_picker_recent">Recent</string>
     <string name="emoji_picker_search">Search</string>
+    <string name="emoji_picker_category_all">All</string>
+    <string name="emoji_picker_category_other">Other</string>
 
     <string name="podcast_host">Host</string>
     <string name="podcast_title">Podcast</string>
@@ -840,6 +887,8 @@
     <string name="home_timeline_view_latest">View latest posts</string>
     <string name="share_replies_too_large">The image is too long. Select fewer replies.</string>
     <string name="share_replies_render_failed">Unable to prepare the image. Retry or remove replies with unavailable media.</string>
+    <string name="share_image_too_large">The image is too long to share.</string>
+    <string name="share_image_render_failed">Unable to prepare the image. Please try again.</string>
     <string name="share_replies_preparing">Preparing image…</string>
     <string name="share_replies_title">Select replies</string>
     <string name="share_replies_count">%1$d selected</string>
@@ -925,7 +974,7 @@
     <string name="image_translation_lite">Lite</string>
     <string name="image_translation_automatic">Automatic</string>
     <string name="image_translation_original_file">Original file</string>
-    <string name="image_translation_use_shared_description">Share the service URL, API key and model. The service and model must support image output. Turn off to configure image translation separately.</string>
+    <string name="image_translation_use_shared_description">Share the service URL, API key, model and custom headers. The service and model must support image output. Turn off to configure image translation separately.</string>
     <string name="settings_plugins_title">Plugins (Beta)</string>
     <string name="plugin_beta_description">Plugins are still in beta and may be incomplete. If you run into problems, report them on %1$s.</string>
     <string name="plugin_report_issue">GitHub Issues</string>
@@ -945,6 +994,7 @@
     <string name="plugin_uninstall_confirm_title">Uninstall plugin?</string>
     <string name="plugin_uninstall_confirm_message">Delete %1$s and its accounts, credentials, and account data from this device? This takes effect immediately.</string>
     <string name="plugin_confirm_install">Install</string>
+    <string name="plugin_install_auto_add_tabs">Automatically add default tabs after installing</string>
     <string name="plugin_issues">Plugin issues</string>
     <string name="plugin_operation_failed">The plugin operation failed. Try again or restart Flare.</string>
     <string name="plugin_issue_index_corrupt">The plugin index is damaged. Rebuild it to recover valid packages.</string>
@@ -965,6 +1015,8 @@
     <string name="plugin_install_github">Install from GitHub</string>
     <string name="plugin_github_repository">GitHub repository URL</string>
     <string name="plugin_check_updates">Check for updates</string>
+    <string name="plugin_local_import">Local import</string>
+    <string name="plugin_updated_at">Updated %1$s</string>
     <string name="plugin_update">Update</string>
     <string name="plugin_up_to_date">GitHub plugins are up to date</string>
     <string name="plugin_warning_source_changed">This installation changes the plugin source</string>
@@ -1003,6 +1055,7 @@
     <string name="visibility_self">Only me</string>
     <string name="visibility_self_description">Only you can see this post</string>
     <string name="empty_search_results">No search results</string>
+    <string name="search_unavailable">Search is unavailable for this account</string>
     <string name="empty_discover">No recommendations yet</string>
     <string name="empty_following">No followed users yet</string>
     <string name="empty_followers">No followers yet</string>
@@ -1022,4 +1075,112 @@
     <string name="empty_languages">No matching languages</string>
     <string name="empty_search_history">Search for posts or users to get started.</string>
     <string name="empty_media">No media available</string>
+    <string name="settings_ai_config_agent_api">API protocol</string>
+    <string name="settings_ai_config_agent_api_auto">Auto</string>
+    <string name="settings_ai_config_agent_server_url_requirement">Enter the API base URL, such as https://api.openai.com/v1. The Agent appends the selected API path.</string>
+    <string name="plugin_large_repository_title">Download large repository?</string>
+    <string name="plugin_large_repository_message">This repository download exceeds 20 MiB and will use more data and storage. Continue downloading?</string>
+    <string name="plugin_continue_download">Continue download</string>
+    <string name="plugin_github_path_hint">For a plugin in a subdirectory, add ?path=/plugins/example to the URL.</string>
+    <string name="plugin_extension_title">Plugin tasks</string>
+    <string name="plugin_extension_authorize">Allow access</string>
+    <string name="plugin_extension_revoke">Remove account access</string>
+    <string name="plugin_extension_authorize_message">Allow this plugin to act as %1$s on these websites:\n%2$s\n\nThe plugin may use this account to post, follow people, or make other account changes. Automatic running must be turned on separately.</string>
+    <string name="plugin_extension_foreground_notice">Tasks run only while you are using Flare.</string>
+    <string name="plugin_extension_no_accounts">No accounts are available yet. Sign in to a platform supported by this plugin first.</string>
+    <string name="plugin_extension_automatic">Run automatically each day</string>
+    <string name="plugin_extension_run">Run now</string>
+    <string name="plugin_extension_history">Run history</string>
+    <string name="plugin_extension_running">Running…</string>
+    <string name="plugin_extension_completed">Completed</string>
+    <string name="plugin_extension_already_completed">Already completed; no need to run again</string>
+    <string name="plugin_extension_partial">Partially completed; retry manually</string>
+    <string name="plugin_extension_failed">Could not finish; retry manually</string>
+    <string name="plugin_extension_login_required">Sign in again; automatic running is off</string>
+    <string name="plugin_extension_user_action_required">Your attention is needed; automatic running is off</string>
+    <string name="plugin_extension_skipped">Skipped</string>
+    <string name="plugin_extension_interrupted">Interrupted; check whether the task finished before trying again</string>
+    <string name="plugin_extension_counts">Succeeded %1$d · Skipped %2$d · Failed %3$d</string>
+    <string name="plugin_permission_account_http_origin">Authenticated account requests for %1$s: %2$s</string>
+    <string name="plugin_extension_authorize_title">Allow this plugin to use the account?</string>
+    <string name="plugin_extension_authorized">Access allowed</string>
+    <string name="plugin_extension_revoke_title">Remove account access?</string>
+    <string name="plugin_extension_revoke_message">This plugin will no longer be able to use %1$s. Automatic tasks for this account will also be turned off.</string>
+    <string name="plugin_extension_automatic_description">Try once each day when you open or return to Flare. Retry failed or interrupted tasks manually. Timezone: %1$s.</string>
+    <string name="plugin_extension_no_history">No tasks have run yet.</string>
+    <string name="plugin_installed">Installed</string>
+    <string name="plugin_marketplace">Marketplace</string>
+    <string name="plugin_marketplace_empty">No plugins available yet</string>
+    <string name="plugin_marketplace_failed">Unable to load the marketplace</string>
+    <string name="plugin_marketplace_cached">Showing the last saved list.</string>
+    <string name="plugin_marketplace_loading">Loading plugins…</string>
+    <string name="plugin_marketplace_repository">View repository</string>
+    <string name="plugin_marketplace_manage">Manage</string>
+    <string name="plugin_marketplace_install">Install</string>
+    <string name="plugin_marketplace_local">Local plugin</string>
+    <string name="plugin_marketplace_search">Search plugins</string>
+    <string name="plugin_marketplace_community_notice">Plugins in the marketplace are created by third-party community developers and are not official. Review the source repository before installing.</string>
+    <string name="plugin_permission_timeline_post_access">Read displayed timeline posts to attach widgets, which may send post content to permitted network origins</string>
+    <string name="plugin_timeline_processor_toggle">Timeline post widgets</string>
+    <string name="manga_detail_read">Read</string>
+    <string name="manga_detail_continue">Continue</string>
+    <string name="manga_detail_start_chapter">Read: %1$s</string>
+    <string name="manga_detail_continue_chapter">Continue: %1$s</string>
+    <string name="manga_detail_read_progress">%1$d / %2$d read</string>
+    <string name="manga_detail_refresh">Refresh</string>
+    <string name="manga_detail_chapters_title">Chapters</string>
+    <string name="manga_detail_tab_comments">Comments</string>
+    <string name="manga_detail_tab_recommendations">Recommendations</string>
+    <string name="manga_detail_view_more">View more</string>
+    <string name="manga_detail_sort_ascending">Ascending</string>
+    <string name="manga_detail_sort_descending">Descending</string>
+    <string name="manga_detail_mark_read">Mark as read</string>
+    <string name="manga_detail_mark_unread">Mark as unread</string>
+    <string name="manga_detail_page_progress">Page %1$d / %2$d</string>
+    <string name="manga_detail_empty_chapters">No chapters available</string>
+    <string name="manga_detail_empty_recommendations">No recommended works yet</string>
+    <string name="manga_status_ongoing">Ongoing</string>
+    <string name="manga_status_completed">Completed</string>
+    <string name="manga_status_hiatus">Hiatus</string>
+    <string name="manga_status_cancelled">Cancelled</string>
+    <string name="manga_locked_chapter_title">Locked chapter</string>
+    <string name="manga_locked_chapter_message">%1$s is locked. Open in browser to view on the original site?</string>
+    <string name="manga_open_in_browser">Open in browser</string>
+    <string name="manga_reader_settings">Reader settings</string>
+    <string name="manga_reader_direction">Reading direction</string>
+    <string name="manga_reader_direction_rtl">Right to Left</string>
+    <string name="manga_reader_direction_ltr">Left to Right</string>
+    <string name="manga_reader_direction_webtoon">Webtoon</string>
+    <string name="manga_reader_double_page_spread">Double-page spread</string>
+    <string name="manga_reader_spread_cover_single">Single cover page</string>
+    <string name="manga_reader_previous_chapter">Previous chapter</string>
+    <string name="manga_reader_next_chapter">Next chapter</string>
+    <string name="manga_reader_page_position">Page position</string>
+    <string name="manga_reader_page_of">%1$d of %2$d</string>
+    <string name="manga_reader_chapters">Chapters</string>
+    <string name="manga_reader_constrain_webtoon_width">Constrain webtoon width</string>
+    <string name="manga_reader_volume_keys">Use volume keys to turn pages</string>
+    <string name="manga_reader_page_number">Page %1$d</string>
+    <string name="session_challenge_title">Verification</string>
+    <string name="session_challenge_close">Close</string>
+    <string name="session_challenge_account_proxy_mismatch">This account uses a custom proxy that differs from the global proxy. Because Android WebView only supports a process-wide proxy, continuing will send verification requests through your system network instead of this account\'s proxy.</string>
+    <string name="session_challenge_unsupported_proxy_consent">This WebView does not support custom proxy overrides. Continuing will send verification requests through your system network instead of this account\'s proxy.</string>
+    <string name="session_challenge_continue_system_network">Continue using system network</string>
+    <string name="session_challenge_system_network_active_warning">This verification WebView is using your system network instead of the account\'s proxy.</string>
+    <string name="session_challenge_expired">This verification session has expired or is no longer valid. Close this window and retry.</string>
+    <string name="session_challenge_relogin_title">Login required</string>
+    <string name="session_challenge_relogin_message">Your session is no longer valid. Please log in again to continue.</string>
+    <string name="notification_unread_count">%1$d unread</string>
+    <string name="notification_switch_account_description">Switch notification account, currently %1$s</string>
+    <string name="notification_empty_no_accounts_title">No Notification Accounts</string>
+    <string name="notification_empty_no_accounts_subtitle">Sign in to an account that supports notifications to see activity here.</string>
+    <string name="notification_empty_all_title">No Notifications Yet</string>
+    <string name="notification_empty_all_subtitle">Likes, replies, reposts, and follows will appear here.</string>
+    <string name="notification_empty_mention_title">No Mentions Yet</string>
+    <string name="notification_empty_mention_subtitle">Posts that mention you will appear here.</string>
+    <string name="notification_empty_comment_title">No Comments Yet</string>
+    <string name="notification_empty_comment_subtitle">Replies and comments on your posts will appear here.</string>
+    <string name="notification_empty_like_title">No Likes Yet</string>
+    <string name="notification_empty_like_subtitle">Likes and reactions to your posts will appear here.</string>
+    <string name="notification_empty_refresh">Refresh</string>
 </resources>

@@ -5,11 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versão %1$s:</span>
             <ul>
-                <li>Adicionada a tradução de imagens. Após configurar um serviço de tradução, você pode alternar entre o original e a tradução e salvar ou compartilhar o resultado.</li>
-                <li>Você pode escolher respostas e respostas aninhadas ao compartilhar uma publicação como imagem, com suporte a imagens longas.</li>
-                <li>Adicionadas linhas do tempo de grupos, círculo de amigos e contas seguidas em particular do Weibo, configurações de visibilidade das publicações e reprodução de Live Photo. Restaurada a localização por IP.</li>
-                <li>Adicionadas configurações de proxy globais e por conta, com suporte a HTTPS e SOCKS5.</li>
-                <li>Corrigidas algumas falhas no carregamento de imagens, ações de favoritos na galeria e abertura de links do FANBOX. Melhoradas as linhas do tempo mistas, a exibição de traduções e a memorização da conta selecionada.</li>
+                <li>Edite seu perfil e compartilhe perfis como imagens.</li>
+                <li>Veja prévias das respostas na linha do tempo. Nos detalhes da publicação, veja respostas, citações, republicações e curtidas em abas separadas.</li>
+                <li>Ajuste o espaçamento entre linhas, organize as mídias automaticamente ou oculte o texto no modo galeria.</li>
+                <li>Adicionamos o Index-Translate e a tradução de publicações citadas e prévias de respostas.</li>
+                <li>Ao publicar, escolha mídias no seletor de fotos do sistema ou no gerenciador de arquivos.</li>
+                <li>Corrigimos o carregamento de imagens e as quebras de linha em alguns artigos RSS e a exibição de resultados de enquetes no Misskey.</li>
             </ul>
         ]]></string>
 </resources>

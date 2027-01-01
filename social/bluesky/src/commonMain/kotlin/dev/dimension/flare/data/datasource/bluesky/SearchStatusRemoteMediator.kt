@@ -2,24 +2,28 @@ package dev.dimension.flare.data.datasource.bluesky
 
 import androidx.paging.ExperimentalPagingApi
 import app.bsky.feed.SearchPostsQueryParams
+import app.bsky.feed.SearchPostsSort
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.network.bluesky.BlueskyService
 import dev.dimension.flare.data.network.bluesky.resolveBlueskyVideoDownloadUrls
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
+import sh.christian.ozone.BlueskyApi
 
 @OptIn(ExperimentalPagingApi::class)
 internal class SearchStatusRemoteMediator(
-    private val getService: suspend () -> BlueskyService,
+    private val getService: suspend () -> BlueskyApi,
     private val accountKey: MicroBlogKey,
     private val query: String,
+    private val sort: SearchPostsSort = SearchPostsSort.Latest,
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey: String =
         buildString {
             append("search_")
+            append(sort.value)
+            append("_")
             append(query)
             append(accountKey.toString())
         }
@@ -41,6 +45,7 @@ internal class SearchStatusRemoteMediator(
                     service.searchPosts(
                         SearchPostsQueryParams(
                             q = query,
+                            sort = sort,
                             limit = pageSize.toLong(),
                         ),
                     )
@@ -50,6 +55,7 @@ internal class SearchStatusRemoteMediator(
                     service.searchPosts(
                         SearchPostsQueryParams(
                             q = query,
+                            sort = sort,
                             limit = pageSize.toLong(),
                             cursor = request.nextKey,
                         ),

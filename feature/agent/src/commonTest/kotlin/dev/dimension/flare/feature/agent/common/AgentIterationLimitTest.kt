@@ -1,12 +1,10 @@
 package dev.dimension.flare.feature.agent.common
 
 import ai.koog.agents.chatMemory.feature.ChatHistoryProvider
-import ai.koog.agents.core.tools.SimpleTool
 import ai.koog.agents.core.tools.ToolRegistry
 import ai.koog.http.client.ktor.KtorKoogHttpClient
 import ai.koog.prompt.Prompt
 import ai.koog.prompt.message.Message
-import ai.koog.serialization.typeToken
 import dev.dimension.flare.data.datastore.model.AppSettings
 import dev.dimension.flare.feature.agent.runtime.AiConfigKoogBridge
 import io.ktor.client.HttpClient
@@ -249,7 +247,7 @@ class AgentIterationLimitTest {
         override suspend fun load(conversationId: String): List<Message> = messages
     }
 
-    private class EchoTool : SimpleTool<EchoTool.Args>(argsType = typeToken<Args>(), name = "echo", description = "Echo text") {
+    private class EchoTool : FlareSimpleTool<EchoTool.Args>(argsSerializer = Args.serializer(), name = "echo", description = "Echo text") {
         var calls = 0
 
         @Serializable

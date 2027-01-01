@@ -3,11 +3,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versió %1$s:</span>
             <ul>
-                <li>S’ha afegit la traducció d’imatges. Després de configurar un servei de traducció, podeu alternar entre l’original i la traducció i desar o compartir el resultat.</li>
-                <li>Podeu triar respostes i respostes imbricades en compartir una publicació com a imatge, amb compatibilitat amb imatges llargues.</li>
-                <li>S’han afegit fils de grups, cercle d’amics i seguiments privats de Weibo, opcions de visibilitat de publicacions i reproducció de Live Photo. S’ha recuperat la ubicació segons l’adreça IP.</li>
-                <li>S’han afegit opcions de servidor intermediari globals i per compte, amb compatibilitat amb HTTPS i SOCKS5.</li>
-                <li>S’han corregit errors de càrrega d’imatges, accions de marcadors a la galeria i navegació d’enllaços de FANBOX. S’han millorat els fils mixtos, la visualització de traduccions i el recordatori del compte seleccionat.</li>
+                <li>Edita el teu perfil i comparteix perfils com a imatges.</li>
+                <li>Previsualitza les respostes a la cronologia. Als detalls de la publicació pots veure les respostes, citacions, republicacions i m’agrada en pestanyes separades.</li>
+                <li>Ajusta l’interlineat, organitza automàticament els fitxers multimèdia o amaga el text en mode galeria.</li>
+                <li>S’ha afegit Index-Translate i la traducció de publicacions citades i previsualitzacions de respostes.</li>
+                <li>Tria fitxers multimèdia des del selector de fotos del sistema o el gestor de fitxers quan publiquis.</li>
+                <li>S’han corregit errors de càrrega d’imatges i salts de línia en alguns articles RSS i de visualització dels resultats d’enquestes a Misskey.</li>
             </ul>
         ]]></string>
     <string name="changelog_title">Et donem la benvinguda de nou!</string>

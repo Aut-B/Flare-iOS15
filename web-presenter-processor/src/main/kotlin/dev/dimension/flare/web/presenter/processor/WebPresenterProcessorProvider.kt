@@ -1851,44 +1851,50 @@ private fun WebValueModel.readJsonExpression(
 private fun WebValueModel.readJsonElementExpression(
     elementExpression: String,
     refsName: String,
+    elementNullable: Boolean = true,
 ): String {
+    val safeCall = if (elementNullable) "?." else "."
+    val nonNullExpression = if (elementNullable) "requireNotNull($elementExpression)" else elementExpression
     webType?.let {
         return it.readJsonElementExpression(
             elementExpression = elementExpression,
             nullable = nullable,
+            elementNullable = elementNullable,
         )
     }
     enum?.let {
         return it.readJsonElementExpression(
             elementExpression = elementExpression,
             nullable = nullable,
+            elementNullable = elementNullable,
         )
     }
     customValue?.let {
         return if (nullable) {
-            "$elementExpression?.takeUnless { it == JsonNull }?.let { value -> ${it.decoderName()}(value) }"
+            "$elementExpression${safeCall}takeUnless { it == JsonNull }?.let { value -> ${it.decoderName()}(value) }"
         } else {
-            "${it.decoderName()}(requireNotNull($elementExpression))"
+            "${it.decoderName()}($nonNullExpression)"
         }
     }
     sealed?.let {
         return if (nullable) {
-            "$elementExpression?.takeUnless { it == JsonNull }?.let { value -> ${it.decoderName()}(value, $refsName) }"
+            "$elementExpression${safeCall}takeUnless { it == JsonNull }?.let { value -> ${it.decoderName()}(value, $refsName) }"
         } else {
-            "${it.decoderName()}(requireNotNull($elementExpression), $refsName)"
+            "${it.decoderName()}($nonNullExpression, $refsName)"
         }
     }
     ref?.let {
         return if (nullable) {
-            "$elementExpression?.takeUnless { it == JsonNull }?.let { value -> requireNotNull($refsName[webPresenterRefIndex(value)]).get() as ${it.type} }"
+            "$elementExpression${safeCall}takeUnless { it == JsonNull }?.let { value -> requireNotNull($refsName[webPresenterRefIndex(value)]).get() as ${it.type} }"
         } else {
-            "requireNotNull($refsName[webPresenterRefIndex(requireNotNull($elementExpression))]).get() as ${it.type}"
+            "requireNotNull($refsName[webPresenterRefIndex($nonNullExpression)]).get() as ${it.type}"
         }
     }
     array?.let {
-        val expression = "$elementExpression?.takeUnless { it == JsonNull }?.jsonArray?.map { item -> ${it.item.readJsonElementExpression(
+        val expression = "$elementExpression${safeCall}takeUnless { it == JsonNull }?.jsonArray?.map { item -> ${it.item.readJsonElementExpression(
             "item",
             refsName,
+            elementNullable = false,
         )} }"
         return if (nullable) {
             expression
@@ -1987,22 +1993,28 @@ private fun SealedModel.writeJsonStringExpression(
 private fun WebType.readJsonElementExpression(
     elementExpression: String,
     nullable: Boolean = false,
-): String =
-    if (nullable) {
-        "$elementExpression?.takeUnless { it == JsonNull }?.jsonPrimitive?.$jsonPrimitiveProperty"
+    elementNullable: Boolean = true,
+): String {
+    val safeCall = if (elementNullable) "?." else "."
+    return if (nullable) {
+        "$elementExpression${safeCall}takeUnless { it == JsonNull }?.jsonPrimitive?.$jsonPrimitiveProperty"
     } else {
-        "requireNotNull($elementExpression?.jsonPrimitive).$jsonPrimitiveProperty"
+        "requireNotNull($elementExpression${safeCall}jsonPrimitive).$jsonPrimitiveProperty"
     }
+}
 
 private fun EnumModel.readJsonElementExpression(
     elementExpression: String,
     nullable: Boolean = false,
-): String =
-    if (nullable) {
-        "$elementExpression?.takeUnless { it == JsonNull }?.jsonPrimitive?.content?.let($type::valueOf)"
+    elementNullable: Boolean = true,
+): String {
+    val safeCall = if (elementNullable) "?." else "."
+    return if (nullable) {
+        "$elementExpression${safeCall}takeUnless { it == JsonNull }?.jsonPrimitive?.content?.let($type::valueOf)"
     } else {
-        "$type.valueOf(requireNotNull($elementExpression?.jsonPrimitive).content)"
+        "$type.valueOf(requireNotNull($elementExpression${safeCall}jsonPrimitive).content)"
     }
+}
 
 private fun RefModel.encoderName(): String = "encode${type.toKotlinIdentifierSuffix()}WebRef"
 
@@ -2407,6 +2419,18 @@ private object BridgePolicy {
 
     fun customValue(type: KSType): CustomValueModel? =
         when (type.declaration.qualifiedName?.asString()) {
+            "dev.dimension.flare.data.datastore.model.AiRequestHeader" -> {
+                CustomValueModel(
+                    type = "dev.dimension.flare.data.datastore.model.AiRequestHeader",
+                    typeName = "AiRequestHeader",
+                    fields =
+                        listOf(
+                            CustomValueFieldModel(name = "name", webType = WebType.String),
+                            CustomValueFieldModel(name = "value", webType = WebType.String),
+                        ),
+                )
+            }
+
             "dev.dimension.flare.model.MicroBlogKey" -> {
                 CustomValueModel(
                     type = "dev.dimension.flare.model.MicroBlogKey",

@@ -32,14 +32,13 @@ import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.CirclePlay
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.media_play_video
-import dev.dimension.flare.compose.ui.media_video_error
 import dev.dimension.flare.data.network.MediaPlaybackSource
 import dev.dimension.flare.data.network.MediaProxy
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.status.LocalIsScrollingInProgress
 import dev.dimension.flare.ui.model.UiMedia
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import io.github.composefluent.component.ProgressRing
 import io.github.kdroidfilter.composemediaplayer.InitialPlayerState
 import io.github.kdroidfilter.composemediaplayer.VideoPlayerError
@@ -52,7 +51,6 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.core.annotation.Single
 import java.awt.AWTEvent
@@ -149,7 +147,7 @@ public fun VideoPlayer(
                 MediaVideoBadge(modifier = Modifier.align(Alignment.BottomStart)) {
                     FAIcon(
                         FontAwesomeIcons.Solid.CirclePlay,
-                        contentDescription = stringResource(Res.string.media_play_video),
+                        contentDescription = composeString(ComposeUiString.media_play_video),
                         modifier =
                             Modifier
                                 .size(16.dp),
@@ -274,7 +272,7 @@ internal fun playbackFailureDiagnostic(
 @Composable
 private fun BoxScope.PlaybackError() {
     PlatformText(
-        text = stringResource(Res.string.media_video_error),
+        text = composeString(ComposeUiString.media_video_error),
         color = Color.White,
         modifier = Modifier.align(Alignment.Center).background(Color.Black.copy(alpha = 0.75f)).padding(12.dp),
     )

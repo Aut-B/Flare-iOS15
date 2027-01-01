@@ -35,4 +35,10 @@ struct MediaViewerPostSummaryState {
         defer { deferredHeight = nil }
         return deferredHeight
     }
+
+    /// Returns uniform top padding to clear iOS 26's ~19.2pt native sheet grabber
+    /// while the 28pt Row 1 video scrubber track tightens total visual top air from 43pt to 33pt.
+    static func topPadding(showsVideoControls: Bool, showsPageIndicator: Bool) -> CGFloat {
+        22
+    }
 }

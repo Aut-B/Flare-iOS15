@@ -1,3 +1,4 @@
+@testable import FlareAppleUI
 import AVFoundation
 import XCTest
 

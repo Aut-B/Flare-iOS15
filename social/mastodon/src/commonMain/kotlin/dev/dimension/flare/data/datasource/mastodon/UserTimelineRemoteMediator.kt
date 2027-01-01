@@ -4,19 +4,21 @@ import androidx.paging.ExperimentalPagingApi
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.network.mastodon.MastodonService
+import dev.dimension.flare.data.network.mastodon.api.TimelineResources
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
 
 @OptIn(ExperimentalPagingApi::class)
 internal class UserTimelineRemoteMediator(
-    private val service: MastodonService,
+    private val service: TimelineResources,
     private val accountKey: MicroBlogKey,
     private val userKey: MicroBlogKey,
     private val onlyMedia: Boolean = false,
     private val withReplies: Boolean = false,
     private val withPinned: Boolean = false,
+    private val excludeReblogs: Boolean = false,
+    private val tagged: String? = null,
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey =
         buildString {
@@ -29,6 +31,12 @@ internal class UserTimelineRemoteMediator(
             }
             if (withPinned) {
                 append("pinned")
+            }
+            if (excludeReblogs) {
+                append("original")
+            }
+            if (!tagged.isNullOrBlank()) {
+                append("_tag_$tagged")
             }
             append(accountKey.toString())
             append(userKey.toString())
@@ -57,6 +65,8 @@ internal class UserTimelineRemoteMediator(
                             limit = pageSize,
                             only_media = onlyMedia,
                             exclude_replies = !withReplies,
+                            exclude_reblogs = true.takeIf { excludeReblogs },
+                            tagged = tagged,
                         ) + pinned
                 }
 
@@ -73,6 +83,8 @@ internal class UserTimelineRemoteMediator(
                         max_id = request.nextKey,
                         only_media = onlyMedia,
                         exclude_replies = !withReplies,
+                        exclude_reblogs = true.takeIf { excludeReblogs },
+                        tagged = tagged,
                     )
                 }
             }

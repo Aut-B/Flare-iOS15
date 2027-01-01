@@ -14,6 +14,8 @@ internal class GuestUserTimelinePagingSource(
     private val withReply: Boolean = false,
     private val onlyMedia: Boolean = false,
     private val withPinned: Boolean = false,
+    private val excludeReblogs: Boolean = false,
+    private val tagged: String? = null,
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val pagingKey: String
         get() =
@@ -25,6 +27,12 @@ internal class GuestUserTimelinePagingSource(
                 append("_$withReply")
                 append("_$onlyMedia")
                 append("_$withPinned")
+                if (excludeReblogs) {
+                    append("_no_reblogs")
+                }
+                if (!tagged.isNullOrBlank()) {
+                    append("_tag_$tagged")
+                }
             }
 
     override suspend fun load(
@@ -54,7 +62,9 @@ internal class GuestUserTimelinePagingSource(
                     max_id = maxId,
                     only_media = onlyMedia,
                     exclude_replies = !withReply,
+                    exclude_reblogs = true.takeIf { excludeReblogs },
                     pinned = false,
+                    tagged = tagged,
                 ).let {
                     if (withPinned) {
                         pinned + it

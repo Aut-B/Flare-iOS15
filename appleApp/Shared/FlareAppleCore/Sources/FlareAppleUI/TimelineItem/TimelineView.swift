@@ -7,7 +7,8 @@ public struct TimelineView: View {
     private let detailStatusKey: MicroBlogKey?
     private let showTranslate: Bool
     @Environment(\.timelineAppearance.fullWidthPost) private var fullWidthPost
-    @ScaledMetric(relativeTo: .caption) private var iconSize: CGFloat = 15
+    @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(data: UiTimelineV2, detailStatusKey: MicroBlogKey?, showTranslate: Bool = true) {
         self.data = data
@@ -20,7 +21,7 @@ public struct TimelineView: View {
         case .gap(let gap):
             TimelineGapView(gap: gap)
         case .feed(let feed):
-            FeedView(data: feed)
+            FeedView(data: feed, showTranslate: showTranslate)
         case .post(let post):
             VStack(spacing: 8) {
                 StatusView(
@@ -28,12 +29,12 @@ public struct TimelineView: View {
                     isDetail: detailStatusKey == post.statusKey,
                     showTranslate: showTranslate,
                     allowsMediaCarousel: true,
-                    carouselOuterHorizontalPadding: 16
+                    carouselOuterHorizontalPadding: TimelineHorizontalInsets.content
                 )
             }
         case .timelinePostItem(let item):
             let bodyPost = item.presentation.repost ?? item.post
-            VStack(spacing: 8) {
+            VStack(spacing: 2) {
                 messageView(item.presentation.message, topMessageOnly: false)
                 StatusView(
                     data: bodyPost,
@@ -41,8 +42,9 @@ public struct TimelineView: View {
                     showTranslate: showTranslate,
                     inlineParents: Array(item.presentation.inlineParents),
                     quotes: Array(item.presentation.quotes),
+                    replyPreview: item.presentation.replyPreview,
                     allowsMediaCarousel: true,
-                    carouselOuterHorizontalPadding: 16
+                    carouselOuterHorizontalPadding: TimelineHorizontalInsets.content
                 )
             }
         case .user(let user):
@@ -63,15 +65,19 @@ public struct TimelineView: View {
     @ViewBuilder
     private func messageView(_ message: UiTimelineV2.Message?, topMessageOnly: Bool) -> some View {
         if let message {
-            StatusTopMessageView(topMessage: message)
-                .if(!fullWidthPost && !topMessageOnly, transform: { view in
-                    view.padding(.leading, 44 - iconSize)
-                })
+            let isPost = data.timelineContentPost != nil
+            let usesPostStyle = isPost || !isGalleryFallback
+            let avatarWidth = (isPost ? AvatarScaleRole.post : AvatarScaleRole.standard).scaledSize(for: dynamicTypeSize)
+            StatusTopMessageView(topMessage: message, alignWithAvatar: !fullWidthPost && !topMessageOnly,
+                                 avatarWidth: avatarWidth, topMessageOnly: topMessageOnly,
+                                 isAbovePost: isPost && !isGalleryFallback)
                 .if(!topMessageOnly, transform: { view in
                     view.lineLimit(1)
-                        .font(.caption)
-                        .flareSecondaryText()
                 })
+                .if(!usesPostStyle && !topMessageOnly, transform: { view in
+                    view.font(.caption).flareSecondaryText()
+                })
+                .environment(\.isPostContent, usesPostStyle)
         }
     }
 }
@@ -88,6 +94,7 @@ public struct TimelinePlaceholderView: View {
     public var body: some View {
         VStack(
             alignment: .leading,
+            spacing: 2
         ) {
             UserLoadingView()
             Text(
@@ -96,7 +103,11 @@ public struct TimelinePlaceholderView: View {
                     "Donec aliquam sem dui, id facilisis velit luctus eget. Nam ac mattis sapien. " +
                     "Morbi ultrices diam at accumsan hendrerit. Donec vitae venenatis nulla. Nullam condimentum pharetra venenatis."
             )
+            .flarePrimaryText()
         }
+        .font(.body)
+        .lineSpacing(1)
+        .environment(\.isPostContent, true)
         .redacted(reason: .placeholder)
     }
 }

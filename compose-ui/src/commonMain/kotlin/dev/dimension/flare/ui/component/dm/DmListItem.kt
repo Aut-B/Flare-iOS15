@@ -22,13 +22,10 @@ import compose.icons.fontawesomeicons.solid.CircleExclamation
 import compose.icons.fontawesomeicons.solid.CircleUser
 import compose.icons.fontawesomeicons.solid.List
 import dev.dimension.flare.common.PagingState
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.dm_list_empty
-import dev.dimension.flare.compose.ui.dm_list_error
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.common.itemsIndexed
 import dev.dimension.flare.ui.component.AvatarComponent
-import dev.dimension.flare.ui.component.AvatarComponentDefaults
+import dev.dimension.flare.ui.component.AvatarScaleRole
 import dev.dimension.flare.ui.component.DateTimeText
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.ItemPlaceHolder
@@ -36,9 +33,11 @@ import dev.dimension.flare.ui.component.RichText
 import dev.dimension.flare.ui.component.listCard
 import dev.dimension.flare.ui.component.platform.PlatformSegmentedListItem
 import dev.dimension.flare.ui.component.platform.PlatformText
+import dev.dimension.flare.ui.component.scaledAvatarSize
 import dev.dimension.flare.ui.model.UiDMRoom
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformTheme
-import org.jetbrains.compose.resources.stringResource
 import kotlin.math.min
 
 public fun LazyListScope.dmList(
@@ -59,11 +58,11 @@ public fun LazyListScope.dmList(
                 ) {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.List,
-                        contentDescription = stringResource(Res.string.dm_list_empty),
+                        contentDescription = composeString(ComposeUiString.dm_list_empty),
                         modifier = Modifier.size(48.dp),
                     )
                     PlatformText(
-                        text = stringResource(Res.string.dm_list_empty),
+                        text = composeString(ComposeUiString.dm_list_empty),
                         style = PlatformTheme.typography.headline,
                     )
                 }
@@ -91,11 +90,11 @@ public fun LazyListScope.dmList(
                 ) {
                     FAIcon(
                         imageVector = FontAwesomeIcons.Solid.CircleExclamation,
-                        contentDescription = stringResource(Res.string.dm_list_error),
+                        contentDescription = composeString(ComposeUiString.dm_list_error),
                         modifier = Modifier.size(48.dp),
                     )
                     PlatformText(
-                        text = stringResource(Res.string.dm_list_error),
+                        text = composeString(ComposeUiString.dm_list_error),
                         style = PlatformTheme.typography.headline,
                     )
                     PlatformText(
@@ -117,7 +116,15 @@ public fun LazyListScope.dmList(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (item.hasUser) {
+                        val roomTitle = item.title?.takeIf { it.raw.isNotBlank() }
+                        if (roomTitle != null) {
+                            RichText(
+                                text = roomTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                        } else if (item.hasUser) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -154,39 +161,45 @@ public fun LazyListScope.dmList(
                     }
                 },
                 leadingContent = {
-                    if (!item.hasUser) {
+                    val avatarSize = scaledAvatarSize(AvatarScaleRole.Standard)
+                    val roomAvatar = item.avatar
+                    if (roomAvatar != null) {
+                        AvatarComponent(roomAvatar, size = avatarSize)
+                    } else if (!item.hasUser) {
                         FAIcon(
                             FontAwesomeIcons.Solid.CircleUser,
                             contentDescription = null,
                             modifier =
                                 Modifier
-                                    .size(AvatarComponentDefaults.size),
+                                    .size(avatarSize),
                             tint = PlatformTheme.colorScheme.primary,
                         )
                     } else {
+                        val groupAvatarSize = scaledAvatarSize(AvatarScaleRole.Inline)
+                        val groupAvatarStep = ((avatarSize - groupAvatarSize) / 2).coerceAtLeast(0.dp)
                         Box(
                             modifier =
                                 Modifier
-                                    .size(AvatarComponentDefaults.size),
+                                    .size(avatarSize),
                         ) {
                             repeat(
                                 min(item.users.size, 2),
                             ) {
                                 val avatar = item.users[it].avatar
                                 if (item.users.size == 1) {
-                                    AvatarComponent(avatar)
+                                    AvatarComponent(avatar, size = avatarSize)
                                 } else {
                                     Box(
                                         modifier =
                                             Modifier
                                                 .offset(
-                                                    x = (it * 12).dp,
-                                                    y = (it * 12).dp,
+                                                    x = groupAvatarStep * it,
+                                                    y = groupAvatarStep * it,
                                                 ),
                                     ) {
                                         AvatarComponent(
                                             avatar,
-                                            size = AvatarComponentDefaults.compatSize,
+                                            size = groupAvatarSize,
                                         )
                                     }
                                 }

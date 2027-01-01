@@ -1,3 +1,4 @@
+@testable import FlareAppleUI
 import XCTest
 
 final class TimelinePlaybackCoordinatorTests: XCTestCase {

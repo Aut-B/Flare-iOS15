@@ -1,10 +1,14 @@
 package dev.dimension.flare.data.datasource.fanbox
 
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
+import dev.dimension.flare.data.datasource.microblog.SearchOperation
+import dev.dimension.flare.data.datasource.microblog.SearchTab
 import dev.dimension.flare.data.datasource.microblog.datasource.ArticleDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
@@ -24,9 +28,7 @@ import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineCandidate
 import dev.dimension.flare.data.model.tab.TimelineSpec
-import dev.dimension.flare.data.network.fanbox.FanboxPostIdRequest
 import dev.dimension.flare.data.network.fanbox.FanboxService
-import dev.dimension.flare.data.network.fanbox.requireCsrfToken
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
 import dev.dimension.flare.data.platform.FANBOX_WEB_HOST
 import dev.dimension.flare.data.platform.FanboxCredential
@@ -40,26 +42,37 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
+import io.ktor.client.plugins.ClientRequestException
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+
+private val UNSUPPORTED_PLANS_HTTP_STATUSES = setOf(400, 403, 404)
 
 internal class FanboxDataSource(
     override val accountKey: MicroBlogKey,
     private val credentialFlow: Flow<FanboxCredential>,
-    private val updateCredential: suspend (FanboxCredential) -> Unit,
+    private val mutateCredential: (suspend ((FanboxCredential) -> FanboxCredential?) -> FanboxCredential?)? = null,
+    suppliedService: FanboxService? = null,
 ) : AuthenticatedMicroblogDataSource,
+    DynamicProfileTabsDataSource,
     PinnableTimelineTabDataSource,
     TimelineTabConfigurationDataSource,
     ArticleDataSource,
     UserDataSource,
     PostDataSource,
     RelationDataSource,
-    PostEventHandler.Handler {
+    PostEventHandler.Handler,
+    AutoCloseable {
     private val service =
-        FanboxService(
-            proxy = ProxyRef.forAccount(accountKey),            credentialFlow = credentialFlow,
-            onCredentialRefreshed = updateCredential,
+        suppliedService ?: FanboxService(
+            credentialFlow = credentialFlow,
+            accountKey = accountKey,
+            mutateCredential = mutateCredential,
+            proxy = ProxyRef.forAccount(accountKey),
         )
     private val loader by lazy {
         FanboxLoader(
@@ -190,6 +203,20 @@ internal class FanboxDataSource(
             statusKey = statusKey,
         )
 
+    override val searchOperations: Set<SearchOperation> = SearchOperation.entries.toSet() - SearchOperation.DiscoverHashtags
+
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "creators",
+                title = UiStrings.Creators.asText(),
+            ) { searchUser(query) },
+        )
+
     override fun searchStatus(query: String): RemoteLoader<UiTimelineV2> =
         FanboxSearchTimelineLoader(
             service = service,
@@ -238,7 +265,7 @@ internal class FanboxDataSource(
             .body
             .toUiArticle(
                 accountKey = accountKey,
-                imageHeaders = service.fanboxImageHeaders(),
+                mediaAuth = service.fanboxMediaAuth(),
             )
 
     override fun articleComments(articleKey: MicroBlogKey): RemoteLoader<UiTimelineV2> =
@@ -248,8 +275,63 @@ internal class FanboxDataSource(
             statusKey = articleKey,
         )
 
-    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
-        persistentListOf(
+    override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> {
+        val includePlans =
+            try {
+                val creatorId =
+                    service.resolveCreatorIdForProfile(
+                        accountKey = accountKey,
+                        creatorKey = userKey,
+                    )
+                if (creatorId == null) {
+                    false
+                } else {
+                    service
+                        .listCreatorPlans(creatorId = creatorId)
+                        .body
+                        .plans
+                        .isNotEmpty()
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: ClientRequestException) {
+                if (error.response.status.value in UNSUPPORTED_PLANS_HTTP_STATUSES) {
+                    false
+                } else {
+                    throw error
+                }
+            }
+        return buildProfileTabs(
+            userKey = userKey,
+            includePlans = includePlans,
+        )
+    }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includePlans = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includePlans = false,
+        ).all { it.id in cachedIds }
+    }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includePlans: Boolean,
+    ): ImmutableList<ProfileTab> =
+        listOfNotNull(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader =
@@ -259,7 +341,28 @@ internal class FanboxDataSource(
                         creatorKey = userKey,
                     ),
             ),
-        )
+            if (includePlans) {
+                ProfileTab(
+                    name = UiStrings.Plans,
+                    loader =
+                        FanboxCreatorPlansLoader(
+                            service = service,
+                            accountKey = accountKey,
+                            creatorKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.FanboxSupported,
+                    loader = supportedTimelineLoader(),
+                )
+            } else {
+                null
+            },
+        ).toImmutableList()
 
     override suspend fun handle(
         event: PostEvent,
@@ -269,13 +372,13 @@ internal class FanboxDataSource(
         when (event) {
             is PostEvent.Fanbox.Like -> {
                 if (!event.liked) {
-                    val credential = service.credentialWithCsrf()
-                    service.likePost(
-                        csrfToken = credential.requireCsrfToken(),
-                        request = FanboxPostIdRequest(event.postKey.id),
-                    )
+                    service.likePostWithCsrf(event.postKey.id)
                 }
             }
         }
+    }
+
+    override fun close() {
+        service.close()
     }
 }

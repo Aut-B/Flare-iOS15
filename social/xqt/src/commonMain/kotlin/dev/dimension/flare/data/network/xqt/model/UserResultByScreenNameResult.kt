@@ -29,7 +29,7 @@ import kotlinx.serialization.Serializable
  * @param restId
  */
 @Serializable
-internal data class UserResultByScreenNameResult(
+internal class UserResultByScreenNameResult(
     @Contextual @SerialName(value = "__typename")
     val typename: TypeName,
     @SerialName(value = "id")

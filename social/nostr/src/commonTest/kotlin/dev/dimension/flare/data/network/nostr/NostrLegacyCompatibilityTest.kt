@@ -1,7 +1,5 @@
 package dev.dimension.flare.data.network.nostr
 
-import com.vitorpamplona.quartz.nip01Core.crypto.verify
-import com.vitorpamplona.quartz.nip01Core.signers.EventTemplate
 import dev.dimension.flare.common.JSON
 import dev.dimension.flare.data.datasource.nostr.NostrCache
 import dev.dimension.flare.data.platform.NostrCredential
@@ -19,7 +17,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
-import com.vitorpamplona.quartz.nip01Core.core.Event as QuartzEvent
 
 class NostrLegacyCompatibilityTest {
     private val noAmber = UnsupportedAmberSignerBridge("Unavailable")
@@ -32,7 +29,7 @@ class NostrLegacyCompatibilityTest {
                 val npub = vector.getValue("npub").jsonPrimitive.content
                 val pubkey = vector.getValue("pubkey").jsonPrimitive.content
                 val hex = vector.getValue("hex").jsonPrimitive.content
-                val oldEvent = QuartzEvent.fromJson(vector.getValue("event").toString())
+                val oldEvent = parseNostrEventJson(vector.getValue("event").toString())
                 assertTrue(oldEvent.verify(), "Quartz must verify the old Rust signature")
                 for (input in listOf(nsec, hex, hex.uppercase(), "nostr:$nsec")) {
                     val imported = assertIs<NostrService.ImportedAccount.LocalKey>(NostrService.importAccount(input))
@@ -54,7 +51,7 @@ class NostrLegacyCompatibilityTest {
                     assertEquals(nsec, exported.nsec)
                     assertEquals(npub, exported.npub)
                     nostrEventSigner(credential.effectiveSigner, pubkey, noAmber).use { signer ->
-                        val signed = signer.sign(EventTemplate(oldEvent.createdAt, oldEvent.kind, oldEvent.tags, oldEvent.content))
+                        val signed = signer.sign(NostrEventTemplate(oldEvent.createdAt, oldEvent.kind, oldEvent.tags, oldEvent.content))
                         assertEquals(oldEvent.id, signed.id, "The same key and event must keep the Rust event ID")
                         assertEquals(oldEvent.pubKey, signed.pubKey)
                         assertTrue(signed.verify())
@@ -65,7 +62,7 @@ class NostrLegacyCompatibilityTest {
                 nostrEventSigner(null, pubkey, noAmber).use { signer ->
                     assertFalse(signer.canSign)
                     assertFailsWith<IllegalStateException> {
-                        signer.sign(EventTemplate(oldEvent.createdAt, oldEvent.kind, oldEvent.tags, oldEvent.content))
+                        signer.sign(NostrEventTemplate(oldEvent.createdAt, oldEvent.kind, oldEvent.tags, oldEvent.content))
                     }
                 }
             }
@@ -80,7 +77,7 @@ class NostrLegacyCompatibilityTest {
                 network.storedEvents += events
                 val fetched = network.client.fetchNostrEvents(network.relays, listOf(Filter(ids = events.map { it.id })))
                 assertEquals(events.map { it.id }.toSet(), fetched.map { it.id }.toSet())
-                fetched.forEach { assertEquals(it.id, Event.fromJson(it.toJson()).id) }
+                fetched.forEach { assertEquals(it.id, Event.fromJson(it.toWireJson()).id) }
             }
         }
 
@@ -117,7 +114,7 @@ class NostrLegacyCompatibilityTest {
                 QuartzTestRelays(this).use { network ->
                     network.storedEvents += listOf(target, article)
                     if (name.startsWith("un")) network.storedEvents += rustNostrEventFixtures.getValue(name.removePrefix("un"))
-                    val published = mutableListOf<QuartzEvent>()
+                    val published = mutableListOf<SignedNostrEvent>()
                     network.onPublished = { published += it }
                     NostrService(
                         cache =
@@ -148,7 +145,7 @@ class NostrLegacyCompatibilityTest {
                         assertEquals(expected.content, actual.content, "$name content")
                     }
 
-                    fun tags(event: QuartzEvent) =
+                    fun tags(event: SignedNostrEvent) =
                         event.tags
                             .map { if (event.kind in listOf(6, 16) && it.first() == "e") it.take(2) else it.toList() }
                             .sortedBy { it.joinToString("\u0000") }

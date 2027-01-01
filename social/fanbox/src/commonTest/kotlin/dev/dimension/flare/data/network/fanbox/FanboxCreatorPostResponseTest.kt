@@ -1,12 +1,14 @@
 package dev.dimension.flare.data.network.fanbox
 
 import dev.dimension.flare.common.JSON
+import kotlinx.serialization.SerializationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class FanboxCreatorPostResponseTest {
     @Test
-    fun creatorPostPagesAreDecodedFromPageUrls() {
+    fun creatorPostPagesAreDecodedFromPageUrlsAndRejectBareArray() {
         val response =
             JSON.decodeFromString(
                 FanboxCreatorPostPagesResponse.serializer(),
@@ -14,10 +16,13 @@ class FanboxCreatorPostResponseTest {
             )
 
         assertEquals(1, response.body.pageUrls.size)
+        assertFailsWith<SerializationException> {
+            JSON.decodeFromString(FanboxCreatorPostPagesResponse.serializer(), """{"body":[]}""")
+        }
     }
 
     @Test
-    fun creatorPostsAreDecodedFromPosts() {
+    fun creatorPostsAreDecodedFromPostsAndRejectBareArray() {
         val response =
             JSON.decodeFromString(
                 FanboxCreatorPostListResponse.serializer(),
@@ -30,5 +35,27 @@ class FanboxCreatorPostResponseTest {
                 .single()
                 .id,
         )
+        assertFailsWith<SerializationException> {
+            JSON.decodeFromString(FanboxCreatorPostListResponse.serializer(), """{"body":[]}""")
+        }
+    }
+
+    @Test
+    fun creatorPlansAreDecodedFromPlansAndRejectBareArray() {
+        val response =
+            JSON.decodeFromString(
+                FanboxPlanListResponse.serializer(),
+                """{"body":{"plans":[{"id":"plan-1","title":"Supporter","fee":500,"creatorId":"sample"}]}}""",
+            )
+
+        assertEquals(
+            "plan-1",
+            response.body.plans
+                .single()
+                .id,
+        )
+        assertFailsWith<SerializationException> {
+            JSON.decodeFromString(FanboxPlanListResponse.serializer(), """{"body":[]}""")
+        }
     }
 }

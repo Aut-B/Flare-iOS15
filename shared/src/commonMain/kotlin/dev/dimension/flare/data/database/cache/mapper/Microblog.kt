@@ -7,6 +7,8 @@ import dev.dimension.flare.data.database.cache.model.DbPagingTimeline
 import dev.dimension.flare.data.database.cache.model.DbPagingTimelineWithStatus
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusReference
+import dev.dimension.flare.data.database.cache.model.DbStatusSearch
+import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationReference
 import dev.dimension.flare.data.database.cache.model.DbTimelineItemPresentationType
 import dev.dimension.flare.model.ReferenceType
@@ -20,19 +22,42 @@ internal suspend fun saveToDatabase(
     saveToDatabaseInTransaction(database, items)
 }
 
+internal suspend fun saveMissingStatuses(
+    database: CacheDatabase,
+    statuses: List<DbStatusWithReference>,
+) = database.connect {
+    val missing = loadChangedStatuses(database, statuses.map { it.status.data }).inserted
+    if (missing.isNotEmpty()) {
+        val ids = missing.mapTo(mutableSetOf()) { it.id }
+        database.upsertStatusUsers(missing)
+        database.statusDao().insertNew(missing)
+        syncStatusSearch(database, missing, deleteBlank = false)
+        syncStatusReferences(
+            database = database,
+            rootStatusIds = ids.toList(),
+            incoming =
+                statuses
+                    .filter { it.status.data.id in ids }
+                    .flatMap { it.references }
+                    .map { it.reference },
+        )
+    }
+}
+
 private suspend fun saveToDatabaseInTransaction(
     database: CacheDatabase,
     items: List<DbPagingTimelineWithStatus>,
 ) {
     val statuses = collectStatuses(items)
-    val users = statuses.flatMap { it.content.usersInContent() }.distinctBy { it.key }
-    database.upsertUsers(users.map { it.toDbUser() })
+    database.upsertStatusUsers(statuses)
     val statusChanges = loadChangedStatuses(database, statuses)
     if (statusChanges.inserted.isNotEmpty()) {
         database.statusDao().insertNew(statusChanges.inserted)
+        syncStatusSearch(database, statusChanges.inserted, deleteBlank = false)
     }
     if (statusChanges.updated.isNotEmpty()) {
         database.statusDao().updateExisting(statusChanges.updated)
+        syncStatusSearch(database, statusChanges.updated, deleteBlank = true)
     }
 
     val timelines =
@@ -93,6 +118,30 @@ private suspend fun saveToDatabaseInTransaction(
 }
 
 private const val SQL_IN_BATCH_SIZE = 500
+
+private suspend fun syncStatusSearch(
+    database: CacheDatabase,
+    statuses: List<DbStatus>,
+    deleteBlank: Boolean,
+) {
+    val upserts = ArrayList<DbStatusSearch>(statuses.size)
+    val deletes = if (deleteBlank) ArrayList<String>() else null
+    statuses.forEach { status ->
+        val searchText = status.content.searchText
+        if (!searchText.isNullOrBlank()) {
+            upserts += DbStatusSearch(statusId = status.id, text = searchText)
+        } else {
+            deletes?.add(status.id)
+        }
+    }
+    upserts.chunked(SQL_IN_BATCH_SIZE).forEach { database.statusDao().upsertSearchAll(it) }
+    deletes?.chunked(SQL_IN_BATCH_SIZE)?.forEach { database.statusDao().deleteSearchByIds(it) }
+}
+
+private suspend fun CacheDatabase.upsertStatusUsers(statuses: List<DbStatus>) {
+    val users = statuses.flatMap { it.content.usersInContent() }.distinctBy { it.key }
+    upsertUsers(users.map { it.toDbUser() })
+}
 
 private data class DbChanges<T>(
     val inserted: List<T>,
@@ -241,7 +290,12 @@ private suspend fun loadChangedTimeline(
 ): DbChanges<DbPagingTimeline> {
     val changed = incoming.filter { existingByPair[it.key]?.matches(it) != true }
     val changedExisting = changed.filter { it.key in existingByPair }
-    val latestByPair = loadTimelineVersions(database, changedExisting)
+    val latestByPair =
+        if (changedExisting.isEmpty()) {
+            emptyMap()
+        } else {
+            loadTimelineVersions(database, changedExisting)
+        }
     val revisionSafeChanges =
         changed.map { timeline ->
             val existing = existingByPair[timeline.key]

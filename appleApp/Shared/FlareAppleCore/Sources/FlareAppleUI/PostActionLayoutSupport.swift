@@ -214,6 +214,7 @@ public extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: timelineDisplayMode,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: aiConfig,
             lineLimit: lineLimit,
             showTranslateButton: showTranslateButton

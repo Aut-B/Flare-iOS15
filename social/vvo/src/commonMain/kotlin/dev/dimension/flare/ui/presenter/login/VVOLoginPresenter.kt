@@ -64,9 +64,7 @@ internal class VVOLoginPresenter(
         val service =
             VVOService(
                 credentialFlow = credentialState,
-                onCredentialRefreshed = { credential ->
-                    credentialState.value = credential
-                },
+                replaceCredential = credentialState::compareAndSet,
             )
         val config = service.config()
         val uid = config.data?.uid

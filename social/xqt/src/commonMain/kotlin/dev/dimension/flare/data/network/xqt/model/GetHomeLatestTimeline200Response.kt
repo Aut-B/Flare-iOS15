@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class GetHomeLatestTimeline200Response(
+internal class GetHomeLatestTimeline200Response(
     @SerialName(value = "data")
     val `data`: HomeTimelineResponseData,
     @SerialName(value = "errors")

@@ -4,8 +4,11 @@ import dev.dimension.flare.common.Locale
 import dev.dimension.flare.common.encodeJson
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.datasource.microblog.PostActionFamily
+import dev.dimension.flare.data.translation.PreTranslationContentRules
 import dev.dimension.flare.data.translation.PreTranslationStoreSupport
+import dev.dimension.flare.data.translation.TranslationBarPolicy
 import dev.dimension.flare.model.AccountType
+import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.DeeplinkEvent
 import dev.dimension.flare.ui.model.TranslationDisplayState
@@ -20,6 +23,8 @@ internal data class TranslationDisplayOptions(
     val autoDisplayEnabled: Boolean,
     val providerCacheKey: String,
     val preferPlatformTranslation: Boolean = false,
+    val targetLanguage: String = Locale.language,
+    val showOriginalWithTranslation: Boolean = false,
 )
 
 internal fun UiTimelineV2.applyTranslation(
@@ -43,11 +48,16 @@ internal fun UiTimelineV2.applyTranslation(
                 ) as UiTimelineV2.Post
             }
         val translatedRepost = presentation.repost?.applyTranslation(options, translations) as? UiTimelineV2.Post
+        val translatedPreview =
+            presentation.replyPreview?.translateItems {
+                it.applyTranslation(options, translations) as UiTimelineV2.Post
+            }
         if (
             translatedPost === post &&
             translatedParents === presentation.inlineParents &&
             translatedQuotes === presentation.quotes &&
-            translatedRepost === presentation.repost
+            translatedRepost === presentation.repost &&
+            translatedPreview === presentation.replyPreview
         ) {
             return this
         }
@@ -58,6 +68,7 @@ internal fun UiTimelineV2.applyTranslation(
                     inlineParents = translatedParents,
                     quotes = translatedQuotes,
                     repost = translatedRepost,
+                    replyPreview = translatedPreview,
                 ),
         )
     }
@@ -69,7 +80,7 @@ internal fun UiTimelineV2.applyTranslation(
         )
     val translation =
         translations.firstOrNull {
-            it.targetLanguage == Locale.language &&
+            it.targetLanguage == options.targetLanguage &&
                 (
                     it.sourceHash == payload.sourceHash(options.providerCacheKey) ||
                         (options.preferPlatformTranslation && it.matchesPlatformTranslation(payload, cacheKey))
@@ -78,58 +89,66 @@ internal fun UiTimelineV2.applyTranslation(
 
     return when (this) {
         is UiTimelineV2.Feed -> {
-            val translatedTitle =
-                translation
-                    .takeIf { it?.status == TranslationStatus.Completed }
-                    ?.payload
-                    ?.title
-                    ?.raw ?: title
-            val translatedDescription =
-                translation
-                    .takeIf { it?.status == TranslationStatus.Completed }
-                    ?.payload
-                    ?.description
-                    ?.raw ?: description
-            val displayState = translation.toDisplayState()
+            val resolved = resolveTranslationState(translation, options.autoDisplayEnabled)
+            val resolvedTranslatedTitle = resolved.translatedPayload?.title?.raw
+            val resolvedTranslatedDescription = resolved.translatedPayload?.description?.raw
+            val sampleText = payload.sampleText()
+            val hasTranslatableContent = sampleText.isNotBlank() && !PreTranslationContentRules.isNonTranslatableOnly(payload)
+            val translationBarState =
+                TranslationBarPolicy.resolve(
+                    sourceLanguages = sourceLanguages,
+                    sampleText = sampleText,
+                    hasTranslatableContent = hasTranslatableContent,
+                    displayState = resolved.displayState,
+                    detectedSourceLanguage = resolved.translatedPayload?.detectedSourceLanguage,
+                    targetLanguage = options.targetLanguage,
+                    canTriggerTranslation = resolved.canTriggerTranslation,
+                    suppressedAsUnchangedOrSameLanguage = resolved.suppressedAsUnchangedOrSameLanguage,
+                    translateClickEvent =
+                        statusTranslationClickEvent(
+                            accountType = accountType,
+                            event = DeeplinkEvent.TranslationEvent.TranslateStatus(accountType, statusKey),
+                        ),
+                    showOriginalClickEvent =
+                        statusTranslationClickEvent(
+                            accountType = accountType,
+                            event = DeeplinkEvent.TranslationEvent.ShowOriginalStatus(accountType, statusKey),
+                        ),
+                    retryClickEvent =
+                        statusTranslationClickEvent(
+                            accountType = accountType,
+                            event = DeeplinkEvent.TranslationEvent.RetryStatus(accountType, statusKey),
+                        ),
+                )
             if (
-                translatedTitle == title &&
-                translatedDescription == description &&
-                displayState == translationDisplayState
+                resolved.displayState == translationDisplayState &&
+                translationBarState == translationBar &&
+                resolvedTranslatedTitle == translatedTitle &&
+                resolvedTranslatedDescription == translatedDescription
             ) {
                 this
             } else {
                 copy(
-                    title = translatedTitle,
-                    description = translatedDescription,
-                    translationDisplayState = displayState,
+                    translationDisplayState = resolved.displayState,
+                    translationBar = translationBarState,
+                    translatedTitle = resolvedTranslatedTitle,
+                    translatedDescription = resolvedTranslatedDescription,
                 )
             }
         }
 
         is UiTimelineV2.Post -> {
             run {
-                val displayMode = translation?.displayMode ?: TranslationDisplayMode.Auto
-                val translatedPayload = translation?.takeIf { it.status == TranslationStatus.Completed }?.payload
-                val shouldShowTranslated =
-                    translatedPayload != null &&
-                        when (displayMode) {
-                            TranslationDisplayMode.Translated -> true
-                            TranslationDisplayMode.Original -> false
-                            TranslationDisplayMode.Auto -> options.autoDisplayEnabled
-                        }
-                val displayState =
-                    when {
-                        translation?.status == TranslationStatus.Completed && shouldShowTranslated -> TranslationDisplayState.Translated
-                        translation?.status == TranslationStatus.Completed -> TranslationDisplayState.Hidden
-                        else -> translation.toDisplayState()
-                    }
+                val resolved = resolveTranslationState(translation, options.autoDisplayEnabled)
+                val translatedPayload = resolved.translatedPayload
+                val displayState = resolved.displayState
                 val menuAction =
                     when {
                         translation?.status == TranslationStatus.Failed -> {
                             TranslationMenuAction.Retry
                         }
 
-                        shouldShowTranslated -> {
+                        resolved.shouldShowTranslated -> {
                             TranslationMenuAction.ShowOriginal
                         }
 
@@ -151,27 +170,60 @@ internal fun UiTimelineV2.applyTranslation(
                     }
                 val translatedContent =
                     translatedPayload
-                        ?.let { payload ->
-                            if (content.translation == payload.content) {
+                        ?.let { translated ->
+                            if (content.translation == translated.content) {
                                 content
                             } else {
-                                content.copy(translation = payload.content)
+                                content.copy(translation = translated.content)
                             }
                         } ?: content
                 val translatedWarning =
                     translatedPayload
-                        ?.let { payload ->
-                            if (contentWarning?.translation == payload.contentWarning) {
+                        ?.let { translated ->
+                            if (contentWarning?.translation == translated.contentWarning) {
                                 contentWarning
                             } else {
-                                contentWarning?.copy(translation = payload.contentWarning)
+                                contentWarning?.copy(translation = translated.contentWarning)
                             }
                         } ?: contentWarning
+                val resolvedDetectedSourceLanguage = translatedPayload?.detectedSourceLanguage
+                val sampleText = payload.sampleText()
+                val hasTranslatableContent = sampleText.isNotBlank() && !PreTranslationContentRules.isNonTranslatableOnly(payload)
+                val translationBarState =
+                    TranslationBarPolicy.resolve(
+                        sourceLanguages = sourceLanguages,
+                        sampleText = sampleText,
+                        hasTranslatableContent = hasTranslatableContent,
+                        displayState = displayState,
+                        detectedSourceLanguage = resolvedDetectedSourceLanguage,
+                        targetLanguage = options.targetLanguage,
+                        canTriggerTranslation = resolved.canTriggerTranslation,
+                        suppressedAsUnchangedOrSameLanguage = resolved.suppressedAsUnchangedOrSameLanguage,
+                        translateClickEvent =
+                            statusTranslationClickEvent(
+                                accountType = accountType,
+                                event = DeeplinkEvent.TranslationEvent.TranslateStatus(accountType, statusKey),
+                            ),
+                        showOriginalClickEvent =
+                            statusTranslationClickEvent(
+                                accountType = accountType,
+                                event = DeeplinkEvent.TranslationEvent.ShowOriginalStatus(accountType, statusKey),
+                            ),
+                        retryClickEvent =
+                            statusTranslationClickEvent(
+                                accountType = accountType,
+                                event = DeeplinkEvent.TranslationEvent.RetryStatus(accountType, statusKey),
+                            ),
+                    )
                 val translatedActions = actions.withTranslationMenuAction(menuAction, accountType, statusKey)
                 if (
                     translatedContent === content &&
                     translatedWarning === contentWarning &&
                     displayState == translationDisplayState &&
+                    translationBarState == translationBar &&
+                    resolvedDetectedSourceLanguage == detectedSourceLanguage &&
+                    resolved.suppressedAsUnchangedOrSameLanguage == translationSuppressed &&
+                    resolved.canTriggerTranslation == canTriggerTranslation &&
                     translatedActions === actions
                 ) {
                     this
@@ -181,6 +233,10 @@ internal fun UiTimelineV2.applyTranslation(
                         contentWarning = translatedWarning,
                         translationDisplayState = displayState,
                         actions = translatedActions,
+                        translationBar = translationBarState,
+                        detectedSourceLanguage = resolvedDetectedSourceLanguage,
+                        translationSuppressed = resolved.suppressedAsUnchangedOrSameLanguage,
+                        canTriggerTranslation = resolved.canTriggerTranslation,
                     )
                 }
             }
@@ -226,11 +282,16 @@ internal fun UiTimelineV2.applyTranslation(
                 presentation.repost?.let {
                     it.applyTranslation(options, translationsFor(it.accountType, it.statusKey)) as UiTimelineV2.Post
                 }
+            val translatedPreview =
+                presentation.replyPreview?.translateItems {
+                    it.applyTranslation(options, translationsFor(it.accountType, it.statusKey)) as UiTimelineV2.Post
+                }
             if (
                 translatedPost === post &&
                 translatedParents === presentation.inlineParents &&
                 translatedQuotes === presentation.quotes &&
-                translatedRepost === presentation.repost
+                translatedRepost === presentation.repost &&
+                translatedPreview === presentation.replyPreview
             ) {
                 this
             } else {
@@ -241,6 +302,7 @@ internal fun UiTimelineV2.applyTranslation(
                             inlineParents = translatedParents,
                             quotes = translatedQuotes,
                             repost = translatedRepost,
+                            replyPreview = translatedPreview,
                         ),
                 )
             }
@@ -260,28 +322,53 @@ internal fun UiTimelineV2.applyTranslation(
     }
 }
 
+private fun UiTimelineV2.ReplyPreview.translateItems(transform: (UiTimelineV2.Post) -> UiTimelineV2.Post): UiTimelineV2.ReplyPreview {
+    val translated = items.mapTranslationIfChanged(transform)
+    return if (translated === items) this else copy(items = translated)
+}
+
 internal fun UiProfile.applyTranslation(
     options: TranslationDisplayOptions,
     translation: DbTranslation?,
 ): UiProfile {
-    if (!options.autoDisplayEnabled) {
+    if (!options.translationEnabled) {
         return this
     }
     val payload = translationPayload()
     val matchedTranslation =
         translation?.takeIf {
-            it.targetLanguage == Locale.language &&
+            it.targetLanguage == options.targetLanguage &&
                 it.sourceHash == payload.sourceHash(options.providerCacheKey)
         }
-    val displayState = matchedTranslation.toDisplayState()
-    val translatedDescription =
-        matchedTranslation.takeIf { it?.status == TranslationStatus.Completed }?.payload?.description ?: description
-    return if (translatedDescription == description && displayState == translationDisplayState) {
+    val resolved = resolveTranslationState(matchedTranslation, options.autoDisplayEnabled)
+    val resolvedDescriptionTranslation = resolved.translatedPayload?.description
+    val sampleText = payload.sampleText()
+    val hasTranslatableContent = sampleText.isNotBlank() && !PreTranslationContentRules.isNonTranslatableOnly(payload)
+    val translationBarState =
+        TranslationBarPolicy.resolve(
+            sourceLanguages = sourceLanguages,
+            sampleText = sampleText,
+            hasTranslatableContent = hasTranslatableContent,
+            displayState = resolved.displayState,
+            detectedSourceLanguage = resolved.translatedPayload?.detectedSourceLanguage,
+            targetLanguage = options.targetLanguage,
+            canTriggerTranslation = resolved.canTriggerTranslation,
+            suppressedAsUnchangedOrSameLanguage = resolved.suppressedAsUnchangedOrSameLanguage,
+            translateClickEvent = profileTranslationClickEvent(DeeplinkEvent.TranslationEvent.TranslateProfile(key)),
+            showOriginalClickEvent = profileTranslationClickEvent(DeeplinkEvent.TranslationEvent.ShowOriginalProfile(key)),
+            retryClickEvent = profileTranslationClickEvent(DeeplinkEvent.TranslationEvent.RetryProfile(key)),
+        )
+    return if (
+        resolvedDescriptionTranslation == descriptionTranslation &&
+        resolved.displayState == translationDisplayState &&
+        translationBarState == translationBar
+    ) {
         this
     } else {
         copy(
-            description = translatedDescription,
-            translationDisplayState = displayState,
+            descriptionTranslation = resolvedDescriptionTranslation,
+            translationDisplayState = resolved.displayState,
+            translationBar = translationBarState,
         )
     }
 }
@@ -404,31 +491,98 @@ private fun DbTranslation?.toDisplayState(): TranslationDisplayState =
         -> TranslationDisplayState.Hidden
     }
 
+private data class ResolvedTranslationState(
+    val translatedPayload: TranslationPayload?,
+    val shouldShowTranslated: Boolean,
+    val displayState: TranslationDisplayState,
+    val canTriggerTranslation: Boolean,
+    val suppressedAsUnchangedOrSameLanguage: Boolean,
+)
+
+private fun resolveTranslationState(
+    translation: DbTranslation?,
+    autoDisplayEnabled: Boolean,
+): ResolvedTranslationState {
+    val displayMode = translation?.displayMode ?: TranslationDisplayMode.Auto
+    val translatedPayload = translation?.takeIf { it.status == TranslationStatus.Completed }?.payload
+    val shouldShowTranslated =
+        translatedPayload != null &&
+            when (displayMode) {
+                TranslationDisplayMode.Translated -> true
+                TranslationDisplayMode.Original -> false
+                TranslationDisplayMode.Auto -> autoDisplayEnabled
+            }
+    val displayState =
+        when {
+            displayMode == TranslationDisplayMode.Original -> TranslationDisplayState.Hidden
+            translation?.status == TranslationStatus.Completed && shouldShowTranslated -> TranslationDisplayState.Translated
+            translation?.status == TranslationStatus.Completed -> TranslationDisplayState.Hidden
+            else -> translation.toDisplayState()
+        }
+    val canTriggerTranslation =
+        translation?.status != TranslationStatus.Skipped || PreTranslationStoreSupport.canRetrySkippedManually(translation)
+    val suppressedAsUnchangedOrSameLanguage =
+        translation?.status == TranslationStatus.Skipped &&
+            (
+                translation.statusReason == PreTranslationStoreSupport.SKIPPED_UNCHANGED_REASON ||
+                    translation.statusReason == PreTranslationStoreSupport.SKIPPED_AI_SAME_LANGUAGE_REASON
+            )
+    return ResolvedTranslationState(
+        translatedPayload = translatedPayload,
+        shouldShowTranslated = shouldShowTranslated,
+        displayState = displayState,
+        canTriggerTranslation = canTriggerTranslation,
+        suppressedAsUnchangedOrSameLanguage = suppressedAsUnchangedOrSameLanguage,
+    )
+}
+
+private fun TranslationPayload.sampleText(): String =
+    listOfNotNull(contentWarning?.innerText, content?.innerText, title?.innerText, description?.innerText)
+        .filter { it.isNotBlank() }
+        .joinToString(separator = "\n")
+
+private fun statusTranslationClickEvent(
+    accountType: AccountType,
+    event: DeeplinkEvent.TranslationEvent,
+): ClickEvent =
+    ClickEvent.Deeplink(
+        DeeplinkEvent(
+            accountKey = (accountType as? AccountType.Specific)?.accountKey,
+            translationEvent = event,
+        ),
+    )
+
+private fun profileTranslationClickEvent(event: DeeplinkEvent.TranslationEvent): ClickEvent =
+    ClickEvent.Deeplink(
+        DeeplinkEvent(
+            accountKey = null,
+            translationEvent = event,
+        ),
+    )
+
 private fun kotlinx.collections.immutable.ImmutableList<ActionMenu>.withTranslationMenuAction(
     action: TranslationMenuAction?,
-    accountType: dev.dimension.flare.model.AccountType,
-    statusKey: dev.dimension.flare.model.MicroBlogKey,
+    accountType: AccountType,
+    statusKey: MicroBlogKey,
 ) = if (action == null) {
     this
-} else if (accountType is AccountType.Specific) {
+} else {
     var changed = false
     val mapped =
         map { menu ->
             menu
                 .prependTranslationAction(
-                    accountKey = accountType.accountKey,
+                    accountType = accountType,
                     statusKey = statusKey,
                     translationAction = action,
                 ).also { changed = changed || it !== menu }
         }
     if (!changed) this else mapped.toPersistentList()
-} else {
-    this
 }
 
 private fun ActionMenu.prependTranslationAction(
-    accountKey: dev.dimension.flare.model.MicroBlogKey,
-    statusKey: dev.dimension.flare.model.MicroBlogKey,
+    accountType: AccountType,
+    statusKey: MicroBlogKey,
     translationAction: TranslationMenuAction,
 ): ActionMenu =
     when (this) {
@@ -455,32 +609,35 @@ private fun ActionMenu.prependTranslationAction(
                                 }
 
                                 else -> {
-                                    ClickEvent.Deeplink(
-                                        DeeplinkEvent(
-                                            accountKey = accountKey,
-                                            translationEvent =
-                                                when (translationAction) {
-                                                    TranslationMenuAction.Retry -> {
-                                                        DeeplinkEvent.TranslationEvent.RetryTranslation(
-                                                            statusKey,
-                                                        )
-                                                    }
+                                    statusTranslationClickEvent(
+                                        accountType = accountType,
+                                        event =
+                                            when (translationAction) {
+                                                TranslationMenuAction.Retry -> {
+                                                    DeeplinkEvent.TranslationEvent.RetryStatus(
+                                                        accountType = accountType,
+                                                        statusKey = statusKey,
+                                                    )
+                                                }
 
-                                                    TranslationMenuAction.Translate -> {
-                                                        DeeplinkEvent.TranslationEvent.Translate(statusKey)
-                                                    }
+                                                TranslationMenuAction.Translate -> {
+                                                    DeeplinkEvent.TranslationEvent.TranslateStatus(
+                                                        accountType = accountType,
+                                                        statusKey = statusKey,
+                                                    )
+                                                }
 
-                                                    TranslationMenuAction.ShowOriginal -> {
-                                                        DeeplinkEvent.TranslationEvent.ShowOriginal(
-                                                            statusKey,
-                                                        )
-                                                    }
+                                                TranslationMenuAction.ShowOriginal -> {
+                                                    DeeplinkEvent.TranslationEvent.ShowOriginalStatus(
+                                                        accountType = accountType,
+                                                        statusKey = statusKey,
+                                                    )
+                                                }
 
-                                                    TranslationMenuAction.TranslateNoop -> {
-                                                        error("TranslateNoop should use ClickEvent.Noop")
-                                                    }
-                                                },
-                                        ),
+                                                TranslationMenuAction.TranslateNoop -> {
+                                                    error("TranslateNoop should use ClickEvent.Noop")
+                                                }
+                                            },
                                     )
                                 }
                             },

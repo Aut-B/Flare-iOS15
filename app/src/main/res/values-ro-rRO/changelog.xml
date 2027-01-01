@@ -5,11 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Versiunea %1$s:</span>
             <ul>
-                <li>Am adăugat traducerea imaginilor. După configurarea unui serviciu de traducere, poți comuta între original și traducere și poți salva sau distribui rezultatul.</li>
-                <li>Poți selecta răspunsuri și răspunsuri secundare când distribui o postare ca imagine, inclusiv imagini lungi.</li>
-                <li>Am adăugat fluxuri Weibo pentru grupuri, cercul de prieteni și conturi urmărite în privat, setări de vizibilitate a postărilor și redare Live Photo. Am restabilit afișarea locației pe baza IP-ului.</li>
-                <li>Am adăugat setări proxy globale și pentru fiecare cont, cu suport pentru HTTPS și SOCKS5.</li>
-                <li>Am remediat unele erori de încărcare a imaginilor, acțiunile de marcare din galerie și deschiderea linkurilor FANBOX. Am îmbunătățit fluxurile mixte, afișarea traducerilor și memorarea contului selectat.</li>
+                <li>Editează-ți profilul și distribuie profiluri ca imagini.</li>
+                <li>Previzualizează răspunsurile în cronologie. În detaliile postării găsești file separate pentru răspunsuri, citate, redistribuiri și aprecieri.</li>
+                <li>Reglează spațierea dintre rânduri, aranjează automat conținutul media sau ascunde textul în modul galerie.</li>
+                <li>Am adăugat Index-Translate și traducerea postărilor citate și a previzualizărilor răspunsurilor.</li>
+                <li>Când scrii o postare, alege fișiere media din selectorul foto al sistemului sau din managerul de fișiere.</li>
+                <li>Am corectat încărcarea imaginilor și întreruperile de rând din unele articole RSS și afișarea rezultatelor sondajelor pe Misskey.</li>
             </ul>
         ]]></string>
 </resources>

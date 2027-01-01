@@ -13,8 +13,10 @@ import dev.dimension.flare.ui.render.toUi
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.firstOrNull
 import org.koin.core.annotation.Single
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Instant
 
+@HiddenFromObjC
 @Single
 public class RestoreDraftUseCase internal constructor(
     private val draftRepository: DraftRepository,
@@ -72,6 +74,7 @@ internal fun DraftContent.toComposeData(
                 )
             },
         localOnly = localOnly,
+        replyRestriction = replyRestriction,
         referenceStatus =
             reference?.let { reference ->
                 dev.dimension.flare.data.datasource.microblog.ComposeData.ReferenceStatus(

@@ -2,7 +2,19 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#endif
+
 public struct UserOnelineView<TrailingContent: View>: View {
+    @Environment(\.isPostContent) private var isPostContent
+    @Environment(\.timelineGalleryFallback) private var isGalleryFallback
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    #endif
     private let data: UiProfile
     private let showAvatar: Bool
     private let subtitle: String
@@ -24,10 +36,11 @@ public struct UserOnelineView<TrailingContent: View>: View {
     }
 
     public var body: some View {
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
         HStack(spacing: 4) {
             if showAvatar {
                 AvatarView(data: data.avatar)
-                    .frame(width: 20, height: 20)
+                    .frame(width: avatarSize, height: avatarSize)
                     .accessibilityLabel(
                         Text(verbatim: openProfileAccessibilityLabel(handle: data.handle.display))
                     )
@@ -35,10 +48,11 @@ public struct UserOnelineView<TrailingContent: View>: View {
                         onClicked?()
                     }
             }
-            HStack(spacing: 4) {
-                RichText(text: data.name)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                RichText(text: data.name, usesDisplayNameFont: !isGalleryFallback)
+                    .fontWeight(isGalleryFallback ? (isPostContent ? .heavy : nil) : .bold)
                 Text(subtitle)
-                    .font(.caption)
+                    .font(isPostContent ? .system(size: bodyFontSize - 2) : .caption)
                     .flareSecondaryText()
             }
             .frame(maxWidth: .infinity, alignment: .leading)

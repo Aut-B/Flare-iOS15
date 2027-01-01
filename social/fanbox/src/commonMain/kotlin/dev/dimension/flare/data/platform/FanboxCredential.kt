@@ -4,6 +4,18 @@ import kotlinx.serialization.Serializable
 import kotlin.native.HiddenFromObjC
 
 @Serializable
+public data class FanboxStoredCookie(
+    val name: String,
+    val value: String,
+    val domain: String,
+    val hostOnly: Boolean = false,
+    val path: String = "/",
+    val expiresAtEpochMillis: Long? = null,
+    val secure: Boolean = true,
+    val httpOnly: Boolean = false,
+)
+
+@Serializable
 public data class FanboxCredential(
     val sessionId: String,
     val csrfToken: String? = null,
@@ -14,6 +26,10 @@ public data class FanboxCredential(
     val showAdultContent: Boolean = false,
     val isSupporter: Boolean = false,
     val isCreator: Boolean = false,
+    val cookies: List<FanboxStoredCookie> = emptyList(),
+    val cookiesMigrated: Boolean = false,
+    val userAgent: String? = null,
+    val popPrivateKeyJwk: String? = null,
 )
 
 @HiddenFromObjC

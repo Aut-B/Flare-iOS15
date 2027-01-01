@@ -1,7 +1,12 @@
 package dev.dimension.flare.ui.presenter.login
 
+import dev.dimension.flare.data.network.fanbox.FANBOX_COOKIE_PROBE_URLS
+import dev.dimension.flare.data.network.fanbox.FANBOX_SESSION_COOKIE_NAME
+import dev.dimension.flare.data.network.fanbox.FanboxCookieJar
+import dev.dimension.flare.data.network.fanbox.FanboxMetaDataEntity
 import dev.dimension.flare.data.network.fanbox.FanboxPlatformDetector
 import dev.dimension.flare.data.network.fanbox.FanboxService
+import dev.dimension.flare.data.network.fanbox.withMetadata
 import dev.dimension.flare.data.platform.FANBOX_HOST
 import dev.dimension.flare.data.platform.FANBOX_PLATFORM_ID
 import dev.dimension.flare.data.platform.FanboxCredential
@@ -15,6 +20,7 @@ import dev.dimension.flare.ui.model.UiAccount
 import dev.dimension.flare.ui.model.UiInstance
 import dev.dimension.flare.ui.model.UiInstanceMetadata
 import dev.dimension.flare.ui.model.UiStrings
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,13 +29,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.native.HiddenFromObjC
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
 private const val LOGIN_ACTION = "login"
-private const val FANBOX_SESSION_COOKIE = "FANBOXSESSID"
 private const val FANBOX_LOGIN_URL = "https://www.fanbox.cc/login"
 
+@HiddenFromObjC
 public data object FanboxLoginProvider : LoginPlatformProvider {
     override val platformId: String = FANBOX_PLATFORM_ID
     override val metadata: PlatformMetadata
@@ -96,51 +107,114 @@ private class FanboxWebCookieLoginHandler(
         _effects.emit(
             LoginEffect.OpenWebCookieLogin(
                 url = FANBOX_LOGIN_URL,
+                probes = FANBOX_COOKIE_PROBE_URLS.map { probeUrl -> LoginCookieProbe(url = probeUrl, captureAll = true) },
             ),
         )
+    }
+
+    override suspend fun checkCookies(snapshot: LoginCookieSnapshot): Boolean {
+        if (_state.value.loading) return false
+        val now = Clock.System.now().toEpochMilliseconds()
+        val jar = FanboxCookieJar.fromLoginSnapshot(snapshot, now)
+        val sessionId = jar.sessionIdFor(now) ?: return false
+        val provisional =
+            jar.applyToCredential(
+                base = FanboxCredential(sessionId = sessionId, userId = ""),
+                userAgent = snapshot.userAgent,
+                nowEpochMillis = now,
+            )
+
+        return FanboxService(
+            credentialFlow = flowOf(provisional),
+            proxy = context.proxy,
+        ).use { service ->
+            val metadata =
+                try {
+                    service.metadata()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    return@use false
+                }
+            val user = metadata.context?.user
+            val userId = user?.userId?.takeIf { it.isNotBlank() } ?: return@use false
+
+            _state.value = state(loading = true)
+            runCatching {
+                persistAccount(service = service, metadata = metadata, userId = userId, user = user)
+                context.onSuccess()
+            }.onFailure {
+                if (it is CancellationException) throw it
+                _state.value = state(error = it.message)
+            }
+            true
+        }
     }
 
     override suspend fun resume(value: String) {
         _state.value = state(loading = true)
         runCatching {
-            val sessionId = value.extractFanboxSession()
+            val sessionId = FanboxCookieJar.fromRawCookieHeader(value).sessionIdFor()
             require(!sessionId.isNullOrBlank()) { "FANBOX session cookie is missing" }
-            val service = FanboxService(flowOf(FanboxCredential(sessionId = sessionId, userId = "")), proxy = context.proxy)
-            val metadata = service.metadata(sessionId)
-            val user = metadata.context?.user
-            val userId = user?.userId
-            require(!userId.isNullOrBlank()) { "FANBOX user id is missing" }
-            val credential =
-                FanboxCredential(
-                    sessionId = sessionId,
-                    csrfToken = metadata.csrfToken,
-                    userId = userId,
-                    creatorId = user.creatorId,
-                    name = user.name,
-                    iconUrl = user.iconUrl,
-                    showAdultContent = user.showAdultContent,
-                    isSupporter = user.isSupporter,
-                    isCreator = user.isCreator,
+            val jar = FanboxCookieJar.fromRawCookieHeader(value)
+            val initial =
+                jar.applyToCredential(
+                    base = FanboxCredential(sessionId = sessionId, userId = ""),
                 )
-            val accountKey = MicroBlogKey(id = userId, host = FANBOX_HOST)
-            context.requireReloginAccount(accountKey)
-            accountService.addAccount(
-                account =
-                    UiAccount(
-                        accountKey = accountKey,
-                        platformId = FANBOX_PLATFORM_ID,
-                    ),
-                credential = credential,
-                serializer = FanboxCredential.serializer(),
-            )
+            FanboxService(flowOf(initial), proxy = context.proxy).use { service ->
+                val metadata = service.metadata()
+                val user = metadata.context?.user
+                val userId = user?.userId
+                require(!userId.isNullOrBlank()) { "FANBOX user id is missing" }
+                persistAccount(service = service, metadata = metadata, userId = userId, user = user)
+            }
             context.onSuccess()
         }.onFailure {
+            if (it is CancellationException) throw it
             _state.value = state(error = it.message)
         }
     }
 
+    private suspend fun persistAccount(
+        service: FanboxService,
+        metadata: FanboxMetaDataEntity,
+        userId: String,
+        user: FanboxMetaDataEntity.Context.User,
+    ) {
+        val accountKey = MicroBlogKey(id = userId, host = FANBOX_HOST)
+        context.requireReloginAccount(accountKey)
+        val preservedPopKeyJwk =
+            if (context.reloginTarget != null) {
+                withTimeoutOrNull(1.seconds) {
+                    accountService
+                        .credentialFlow(accountKey, FanboxCredential.serializer())
+                        .firstOrNull()
+                        ?.popPrivateKeyJwk
+                }
+            } else {
+                null
+            }
+        val latest = service.currentCredential()
+        val credential =
+            latest
+                .withMetadata(metadata)
+                .copy(
+                    userId = userId,
+                    popPrivateKeyJwk = preservedPopKeyJwk ?: latest.popPrivateKeyJwk,
+                )
+        accountService.addAccount(
+            account =
+                UiAccount(
+                    accountKey = accountKey,
+                    platformId = FANBOX_PLATFORM_ID,
+                ),
+            credential = credential,
+            serializer = FanboxCredential.serializer(),
+        )
+    }
+
     override fun canResume(value: String): Boolean {
-        val sessionId = value.extractFanboxSession() ?: return false
+        val sessionId = FanboxCookieJar.fromRawCookieHeader(value).sessionIdFor() ?: return false
         if (validatedSessionId.value == sessionId) {
             return true
         }
@@ -149,9 +223,10 @@ private class FanboxWebCookieLoginHandler(
             scope.launch {
                 val isLoggedIn =
                     runCatching {
-                        val service = FanboxService(flowOf(FanboxCredential(sessionId = sessionId, userId = "")), proxy = context.proxy)
-                        val user = service.metadata(sessionId).context?.user
-                        !user?.userId.isNullOrBlank()
+                        FanboxService(flowOf(FanboxCredential(sessionId = sessionId, userId = "")), proxy = context.proxy).use { service ->
+                            val user = service.metadata().context?.user
+                            !user?.userId.isNullOrBlank()
+                        }
                     }.getOrDefault(false)
                 if (isLoggedIn) {
                     validatedSessionId.value = sessionId
@@ -189,10 +264,3 @@ private class FanboxWebCookieLoginHandler(
             error = error,
         )
 }
-
-private fun String.extractFanboxSession(): String? =
-    split(";")
-        .map { it.trim() }
-        .firstOrNull { it.startsWith("$FANBOX_SESSION_COOKIE=") }
-        ?.substringAfter("=")
-        ?.takeIf { it.isNotBlank() }

@@ -198,5 +198,46 @@ class ComposeMediaStateTest {
             assertEquals(1, dismissals)
         }
 
+    @Test
+    fun remainingCountTracksAttachmentsPendingImportsRemovalsAndShrinkingLimit() =
+        runTest {
+            val ready = CompletableDeferred<Unit>()
+            val imported = File.createTempFile("compose-remaining", ".png")
+            var max = 4
+            val state =
+                ComposeMediaState(
+                    RuntimeEnvironment.getApplication(),
+                    { config(max) },
+                    scope = this,
+                    importImage = {
+                        ready.await()
+                        imported
+                    },
+                )
+            val first = Uri.parse("content://images/first.png")
+
+            assertEquals(4, state.remainingCount)
+
+            state.addMedia(listOf(first))
+            assertEquals(3, state.remainingCount)
+
+            state.importImages(listOf(Uri.parse("content://images/pending.png")))
+            assertEquals(2, state.remainingCount)
+
+            max = 1
+            assertEquals(0, state.remainingCount)
+
+            max = 4
+            ready.complete(Unit)
+            advanceUntilIdle()
+            assertEquals(2, state.remainingCount)
+
+            state.removeMedia(first)
+            assertEquals(3, state.remainingCount)
+
+            state.close()
+            assertFalse(imported.exists())
+        }
+
     private fun config(max: Int) = ComposeConfig.Media(maxCount = max, canSensitive = true, altTextMaxLength = 500, allowMediaOnly = true)
 }

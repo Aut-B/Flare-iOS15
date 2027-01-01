@@ -322,6 +322,45 @@ class TranslationDaoTest : RobolectricTest() {
         }
 
     @Test
+    fun hasStaleInFlight_matchesOnlyOldPendingAndTranslating() =
+        runTest {
+            assertEquals(false, db.translationDao().hasStaleInFlight(staleBefore = 100L))
+            db.translationDao().insertAll(
+                listOf(
+                    DbTranslation(
+                        entityType = TranslationEntityType.Status,
+                        entityKey = "status:completed-old",
+                        targetLanguage = "en",
+                        sourceHash = "hash-completed",
+                        status = TranslationStatus.Completed,
+                        updatedAt = 5L,
+                    ),
+                    DbTranslation(
+                        entityType = TranslationEntityType.Status,
+                        entityKey = "status:translating-fresh",
+                        targetLanguage = "en",
+                        sourceHash = "hash-fresh",
+                        status = TranslationStatus.Translating,
+                        updatedAt = 200L,
+                    ),
+                ),
+            )
+            assertEquals(false, db.translationDao().hasStaleInFlight(staleBefore = 100L))
+
+            db.translationDao().insert(
+                DbTranslation(
+                    entityType = TranslationEntityType.Status,
+                    entityKey = "status:pending-stale",
+                    targetLanguage = "en",
+                    sourceHash = "hash-pending",
+                    status = TranslationStatus.Pending,
+                    updatedAt = 50L,
+                ),
+            )
+            assertEquals(true, db.translationDao().hasStaleInFlight(staleBefore = 100L))
+        }
+
+    @Test
     fun deleteInFlight_removesOnlyPendingAndTranslating() =
         runTest {
             db.translationDao().insertAll(

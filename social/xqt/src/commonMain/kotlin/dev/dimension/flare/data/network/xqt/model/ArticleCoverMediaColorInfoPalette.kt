@@ -37,7 +37,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class ArticleCoverMediaColorInfoPalette (
+internal class ArticleCoverMediaColorInfoPalette (
 
     @Contextual @SerialName(value = "percentage")
     val percentage: kotlin.Double,

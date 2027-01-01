@@ -20,17 +20,22 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
@@ -40,18 +45,21 @@ import dev.dimension.flare.R
 import dev.dimension.flare.data.model.AvatarShape
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.appearance.AppearanceKeys
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.ui.component.BackButton
 import dev.dimension.flare.ui.component.FAIcon
 import dev.dimension.flare.ui.component.FlareLargeFlexibleTopAppBar
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
+import dev.dimension.flare.ui.model.takeSuccess
 import dev.dimension.flare.ui.theme.first
 import dev.dimension.flare.ui.theme.item
 import dev.dimension.flare.ui.theme.last
 import dev.dimension.flare.ui.theme.screenHorizontalPadding
 import kotlinx.collections.immutable.persistentMapOf
 import moe.tlaster.precompose.molecule.producePresenter
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -61,7 +69,6 @@ internal fun AppearanceThemeScreen(
 ) {
     val topAppBarScrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val state by producePresenter { appearancePresenter() }
-    val hapticFeedback = LocalHapticFeedback.current
     val globalAppearance = LocalGlobalAppearance.current
     val timelineAppearance = LocalTimelineAppearance.current
     FlareScaffold(
@@ -192,7 +199,7 @@ internal fun AppearanceThemeScreen(
                 )
             SegmentedListItem(
                 onClick = {},
-                shapes = ListItemDefaults.last(),
+                shapes = ListItemDefaults.item(),
                 content = {
                     Column {
                         Text(
@@ -209,54 +216,116 @@ internal fun AppearanceThemeScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Row {
-                            IconButton(
-                                onClick = {
-                                    if (fontSizeState.value > -4f) {
-                                        fontSizeState.value -= 1f
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        state.updateFontScale(fontSizeState.value)
-                                    }
-                                },
-                                enabled = fontSizeState.value > -4f,
-                            ) {
-                                FAIcon(
-                                    FontAwesomeIcons.Solid.Minus,
-                                    contentDescription = stringResource(R.string.settings_appearance_font_size_diff_decrease),
-                                )
-                            }
-                            Slider(
-                                state = fontSizeState,
-                                onValueChange = {
-                                    fontSizeState.value = it
-                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                },
-                                onValueChangeFinished = {
-                                    state.updateFontScale(fontSizeState.value)
-                                },
-                                modifier =
-                                    Modifier
-                                        .weight(1f),
-                            )
-                            IconButton(
-                                onClick = {
-                                    if (fontSizeState.value < 4f) {
-                                        fontSizeState.value += 1f
-                                        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                        state.updateFontScale(fontSizeState.value)
-                                    }
-                                },
-                                enabled = fontSizeState.value < 4f,
-                            ) {
-                                FAIcon(
-                                    FontAwesomeIcons.Solid.Plus,
-                                    contentDescription = stringResource(R.string.settings_appearance_font_size_diff_increase),
-                                )
-                            }
-                        }
+                        AppearanceAdjustmentSlider(
+                            state = fontSizeState,
+                            decreaseDescription = stringResource(R.string.settings_appearance_font_size_diff_decrease),
+                            increaseDescription = stringResource(R.string.settings_appearance_font_size_diff_increase),
+                            onValueChangeFinished = { state.updateFontScale(fontSizeState.value) },
+                        )
                     }
                 },
             )
+            state.appearance.takeSuccess()?.let { appearance ->
+                PostLineSpacingItem(appearance[AppearanceKeys.PostLineSpacing], state::updatePostLineSpacing)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun PostLineSpacingItem(
+    initialSpacing: PostLineSpacing,
+    onSpacingChanged: (PostLineSpacing) -> Unit,
+) {
+    val sliderState =
+        rememberSliderState(
+            value = initialSpacing.ordinal.toFloat(),
+            steps = PostLineSpacing.entries.size - 2,
+            trackRange = 0f..PostLineSpacing.entries.lastIndex.toFloat(),
+        )
+    val selected = PostLineSpacing.entries[sliderState.value.roundToInt()]
+    val title = stringResource(R.string.settings_post_line_spacing)
+    val label =
+        stringResource(
+            when (selected) {
+                PostLineSpacing.Compact -> R.string.settings_post_line_spacing_compact
+                PostLineSpacing.Standard -> R.string.settings_post_line_spacing_default
+                PostLineSpacing.SlightlyWide -> R.string.settings_post_line_spacing_slightly_wide
+                PostLineSpacing.Wide -> R.string.settings_post_line_spacing_wide
+                PostLineSpacing.ExtraWide -> R.string.settings_post_line_spacing_extra_wide
+            },
+        )
+    SegmentedListItem(
+        shapes = ListItemDefaults.last(),
+        content = {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(title, modifier = Modifier.weight(1f))
+                Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        supportingContent = {
+            AppearanceAdjustmentSlider(
+                state = sliderState,
+                decreaseDescription = stringResource(R.string.settings_post_line_spacing_decrease),
+                increaseDescription = stringResource(R.string.settings_post_line_spacing_increase),
+                onValueChangeFinished = {
+                    onSpacingChanged(PostLineSpacing.entries[sliderState.value.roundToInt()])
+                },
+                sliderModifier =
+                    Modifier.semantics {
+                        contentDescription = title
+                        stateDescription = label
+                    },
+            )
+        },
+    )
+}
+
+@Composable
+private fun AppearanceAdjustmentSlider(
+    state: SliderState,
+    decreaseDescription: String,
+    increaseDescription: String,
+    onValueChangeFinished: () -> Unit,
+    sliderModifier: Modifier = Modifier,
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val range = state.trackRange
+    val step = (range.endInclusive - range.start) / (state.steps + 1)
+
+    fun updateValue(value: Float) {
+        state.value = value.coerceIn(range)
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.SegmentTick)
+    }
+
+    Row {
+        IconButton(
+            onClick = {
+                updateValue(state.value - step)
+                onValueChangeFinished()
+            },
+            enabled = state.value > range.start,
+        ) {
+            FAIcon(FontAwesomeIcons.Solid.Minus, contentDescription = decreaseDescription)
+        }
+        Slider(
+            state = state,
+            onValueChange = ::updateValue,
+            onValueChangeFinished = onValueChangeFinished,
+            modifier = sliderModifier.weight(1f),
+        )
+        IconButton(
+            onClick = {
+                updateValue(state.value + step)
+                onValueChangeFinished()
+            },
+            enabled = state.value < range.endInclusive,
+        ) {
+            FAIcon(FontAwesomeIcons.Solid.Plus, contentDescription = increaseDescription)
         }
     }
 }

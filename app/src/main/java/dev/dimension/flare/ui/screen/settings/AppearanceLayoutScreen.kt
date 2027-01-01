@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import dev.dimension.flare.R
 import dev.dimension.flare.data.model.BottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.appearance.AppearanceKeys
@@ -163,6 +164,24 @@ internal fun AppearanceLayoutScreen(
                     selected = timelineAppearance.timelineDisplayMode,
                     onSelected = {
                         state.update(AppearanceKeys.TimelineDisplayMode, it)
+                    },
+                    shapes = ListItemDefaults.item(),
+                )
+                SingleChoiceSettingsItem(
+                    headline = { Text(text = stringResource(id = R.string.settings_appearance_gallery_content_display)) },
+                    supporting = { Text(text = stringResource(id = R.string.settings_appearance_gallery_content_display_description)) },
+                    items =
+                        persistentMapOf(
+                            GalleryContentDisplay.Auto to
+                                stringResource(id = R.string.settings_appearance_gallery_content_display_auto),
+                            GalleryContentDisplay.Show to
+                                stringResource(id = R.string.settings_appearance_gallery_content_display_show),
+                            GalleryContentDisplay.Hide to
+                                stringResource(id = R.string.settings_appearance_gallery_content_display_hide),
+                        ),
+                    selected = timelineAppearance.galleryContentDisplay,
+                    onSelected = {
+                        state.update(AppearanceKeys.GalleryContentDisplay, it)
                     },
                     shapes = ListItemDefaults.last(),
                 )

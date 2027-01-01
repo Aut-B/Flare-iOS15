@@ -18,6 +18,7 @@ import dev.dimension.flare.data.database.cache.mapper.toDbUser
 import dev.dimension.flare.data.database.cache.mapper.upsertUser
 import dev.dimension.flare.data.database.cache.model.DbTranslation
 import dev.dimension.flare.data.database.cache.model.DbUser
+import dev.dimension.flare.data.database.cache.model.TranslationDisplayMode
 import dev.dimension.flare.data.database.cache.model.TranslationEntityType
 import dev.dimension.flare.data.database.cache.model.TranslationPayload
 import dev.dimension.flare.data.database.cache.model.TranslationStatus
@@ -48,14 +49,18 @@ import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
 import dev.dimension.flare.ui.model.PluginMediaPermissions
+import dev.dimension.flare.ui.model.TranslationDisplayState
 import dev.dimension.flare.ui.model.UiHandle
 import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiState
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.model.withProxy
+import dev.dimension.flare.ui.render.RenderContent
+import dev.dimension.flare.ui.render.RenderRun
 import dev.dimension.flare.ui.render.TranslationDocument
 import dev.dimension.flare.ui.render.TranslationTokenKind
 import dev.dimension.flare.ui.render.toUiPlainText
+import dev.dimension.flare.ui.render.uiRichTextOf
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -95,6 +100,7 @@ class UserHandlerTest : RobolectricTest() {
     private lateinit var loader: FakeUserLoader
     private lateinit var handler: UserHandler
     private lateinit var onDeviceAI: FakeOnDeviceAI
+    private lateinit var preTranslationService: PreTranslationService
 
     private val accountKey = MicroBlogKey(id = "account-1", host = "test.social")
     private val aiTranslationProviderCacheKey =
@@ -117,6 +123,7 @@ class UserHandlerTest : RobolectricTest() {
         val scope = CoroutineScope(Dispatchers.Unconfined)
         val openAIService = OpenAIService()
         val aiCompletionService = AiCompletionService(openAIService, onDeviceAI)
+        preTranslationService = OnlinePreTranslationService(db, appDataStore, aiCompletionService, scope)
         startKoin {
             modules(
                 module {
@@ -126,9 +133,7 @@ class UserHandlerTest : RobolectricTest() {
                     testSingle<OnDeviceAI> { onDeviceAI }
                     testSingle { openAIService }
                     testSingle { aiCompletionService }
-                    testSingle<PreTranslationService> {
-                        OnlinePreTranslationService(db, appDataStore, aiCompletionService, scope)
-                    }
+                    testSingle<PreTranslationService> { preTranslationService }
                     testSingle<PlatformFormatter> { TestFormatter() }
                 },
             )
@@ -456,7 +461,8 @@ class UserHandlerTest : RobolectricTest() {
                     .first()
                     .data
 
-            assertEquals("翻译后的简介", latest.description?.raw)
+            assertEquals("Original bio", latest.description?.raw)
+            assertEquals("翻译后的简介", latest.descriptionTranslation?.raw)
 
             loader.nextByHandleAndHost = profile
             val resolved =
@@ -464,7 +470,89 @@ class UserHandlerTest : RobolectricTest() {
                     .userByHandleAndHost(UiHandle("EVE", "test.social"))
                     .toUi()
                     .first { it !is UiState.Loading }
-            assertEquals("翻译后的简介", assertIs<UiState.Success<UiProfile>>(resolved).data.description?.raw)
+            val resolvedProfile = assertIs<UiState.Success<UiProfile>>(resolved).data
+            assertEquals("Original bio", resolvedProfile.description?.raw)
+            assertEquals("翻译后的简介", resolvedProfile.descriptionTranslation?.raw)
+        }
+
+    @Test
+    fun translatedProfileDescriptionBindsMediaProxyAndFiltersPluginMedia() =
+        runTest {
+            val emojiUrl = "https://cdn.test.social/emoji/wave.png"
+            val bioWithEmoji =
+                uiRichTextOf(
+                    listOf(
+                        RenderContent.Text(
+                            persistentListOf(
+                                RenderRun.Text("Hello "),
+                                RenderRun.Image(url = emojiUrl, alt = ":wave:"),
+                            ),
+                        ),
+                    ),
+                )
+            val translatedBioWithEmoji =
+                uiRichTextOf(
+                    listOf(
+                        RenderContent.Text(
+                            persistentListOf(
+                                RenderRun.Text("你好 "),
+                                RenderRun.Image(url = emojiUrl, alt = ":wave:"),
+                            ),
+                        ),
+                    ),
+                )
+            val profile =
+                createProfile(id = "emoji-bio", host = "test.social", handle = "@emoji-bio@test.social").copy(
+                    description = bioWithEmoji,
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
+                )
+            db.userDao().insert(
+                DbUser(
+                    userKey = profile.key,
+                    name = profile.name.raw,
+                    canonicalHandle = profile.handle.canonical,
+                    host = "test.social",
+                    content = profile,
+                ),
+            )
+            appDataStore.appSettingsStore.updateData {
+                it.copy(
+                    language = "zh-CN",
+                    translateConfig = aiPreTranslateConfig(),
+                    aiConfig = AppSettings.AiConfig(),
+                )
+            }
+            db.translationDao().insert(
+                DbTranslation(
+                    entityType = TranslationEntityType.Profile,
+                    entityKey = profile.translationEntityKey(),
+                    targetLanguage = Locale.language,
+                    sourceHash = profile.translationPayload().sourceHash(aiTranslationProviderCacheKey),
+                    status = TranslationStatus.Completed,
+                    payload = TranslationPayload(description = translatedBioWithEmoji),
+                    updatedAt = 1L,
+                ),
+            )
+
+            val accountProxy = ProxyRef.forAccount(accountKey)
+            val scopedHandler = UserHandler(host = "test.social", loader = loader, proxy = accountProxy)
+            val emitted =
+                scopedHandler
+                    .userById("emoji-bio")
+                    .data
+                    .filterIsInstance<CacheState.Success<UiProfile>>()
+                    .first()
+                    .data
+
+            val translatedImages = assertNotNull(emitted.descriptionTranslation).imageMedias
+            assertEquals(1, translatedImages.size)
+            assertEquals(accountProxy, translatedImages.single().proxy)
+
+            val pluginFiltered =
+                emitted
+                    .copy(pluginId = "plugin.blocked")
+                    .withProxy(accountProxy)
+            assertTrue(assertNotNull(pluginFiltered.descriptionTranslation).imageMedias.isEmpty())
         }
 
     @Test
@@ -473,6 +561,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "pretranslate", host = "test.social", handle = "@pretranslate@test.social").copy(
                     description = "Original profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {
@@ -552,6 +641,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "retry-translation", host = "test.social", handle = "@retry-translation@test.social").copy(
                     description = "Retry profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {
@@ -609,6 +699,7 @@ class UserHandlerTest : RobolectricTest() {
             val expected =
                 createProfile(id = "auto-retry-translation", host = "test.social", handle = "@auto-retry-translation@test.social").copy(
                     description = "Auto retry profile bio".toUiPlainText(),
+                    sourceLanguages = persistentListOf(nonTargetLanguageTag()),
                 )
             loader.nextById = expected
             appDataStore.appSettingsStore.updateData {
@@ -641,6 +732,54 @@ class UserHandlerTest : RobolectricTest() {
             assertEquals(1, completed.attemptCount)
             assertEquals(2, onDeviceAI.translationCallCount)
             assertEquals("Auto retry profile bio (${Locale.language})", completed.payload?.description?.raw)
+        }
+
+    @Test
+    fun manualProfileTranslationWorksWhenPreTranslateDisabledAndTogglesOriginal() =
+        runTest {
+            val expected =
+                createProfile(id = "manual-profile", host = "test.social", handle = "@manual-profile@test.social").copy(
+                    description = "Original manual bio".toUiPlainText(),
+                )
+            db.upsertUser(expected.toDbUser())
+            appDataStore.appSettingsStore.updateData {
+                it.copy(
+                    language = Locale.language,
+                    translateConfig = aiPreTranslateConfig().copy(preTranslate = false),
+                    aiConfig =
+                        AppSettings.AiConfig(
+                            type = AppSettings.AiConfig.Type.OnDevice,
+                        ),
+                )
+            }
+
+            val states = Channel<UiProfile>(Channel.UNLIMITED)
+            val job =
+                backgroundScope.launch {
+                    handler
+                        .userById("manual-profile")
+                        .data
+                        .filterIsInstance<CacheState.Success<UiProfile>>()
+                        .collect { states.send(it.data) }
+                }
+
+            val initial = states.receiveAsFlow().first()
+            assertEquals("Original manual bio", initial.description?.raw)
+            assertEquals(TranslationDisplayState.Hidden, initial.translationDisplayState)
+
+            preTranslationService.retryProfile(expected.key)
+
+            val translated =
+                states.receiveAsFlow().first { it.translationDisplayState == TranslationDisplayState.Translated }
+            assertEquals("Original manual bio", translated.description?.raw)
+            assertEquals("Original manual bio (${Locale.language})", translated.descriptionTranslation?.raw)
+
+            preTranslationService.setProfileDisplayMode(expected.key, TranslationDisplayMode.Original)
+
+            val original =
+                states.receiveAsFlow().first { it.translationDisplayState == TranslationDisplayState.Hidden }
+            assertEquals("Original manual bio", original.description?.raw)
+            job.cancelAndJoin()
         }
 
     private fun createProfile(

@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +32,7 @@ import dev.dimension.flare.ui.component.FlareScrollBar
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.platform.isBigScreen
 import dev.dimension.flare.ui.component.status.LazyStatusVerticalStaggeredGrid
+import dev.dimension.flare.ui.component.status.LocalUseSemanticNotificationIcons
 import dev.dimension.flare.ui.component.status.status
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.home.AllNotificationPresenter
@@ -65,74 +67,35 @@ internal fun NotificationScreen() {
             Modifier
                 .fillMaxSize(),
     ) {
-        FlareScrollBar(listState) {
-            LazyStatusVerticalStaggeredGrid(
-                contentPadding = LocalWindowPadding.current,
-                state = listState,
-            ) {
-                if (state.canSwitchAccount) {
-                    item(
-                        span = StaggeredGridItemSpan.FullLine,
-                    ) {
-                        if (isBigScreen()) {
-                            SelectorBar(
-                                modifier =
-                                    Modifier
-                                        .horizontalScroll(rememberScrollState())
-                                        .let {
-                                            if (LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain) {
-                                                it.padding(horizontal = screenHorizontalPadding)
-                                            } else {
-                                                it
-                                            }
-                                        },
-                            ) {
-                                state.notifications.forEach { item ->
-                                    val profile = item.profile
-                                    val badge = item.badge
-                                    SelectorBarItem(
-                                        selected = state.selectedAccountKey == profile.key,
-                                        onSelectedChange = {
-                                            if (it) {
-                                                state.setAccount(profile)
-                                            }
-                                        },
-                                        icon = {
-                                            AvatarComponent(
-                                                data = profile.avatar,
-                                                size = AvatarComponentDefaults.compatSize,
-                                            )
-                                        },
-                                        text = {
-                                            Text(
-                                                profile.handle.display,
-                                                maxLines = 1,
-                                                modifier = Modifier.padding(start = 8.dp),
-                                            )
-                                            AnimatedVisibility(badge > 0) {
-                                                Badge(
-                                                    status = BadgeStatus.Informational,
-                                                    content = {
-                                                        Text(badge.toString())
-                                                    },
-                                                    modifier = Modifier.padding(start = 8.dp),
-                                                )
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        } else {
-                            MenuFlyoutContainer(
-                                adaptivePlacement = true,
-                                placement = FlyoutPlacement.BottomAlignedStart,
-                                flyout = {
+        CompositionLocalProvider(LocalUseSemanticNotificationIcons provides true) {
+            FlareScrollBar(listState) {
+                LazyStatusVerticalStaggeredGrid(
+                    contentPadding = LocalWindowPadding.current,
+                    state = listState,
+                ) {
+                    if (state.canSwitchAccount) {
+                        item(
+                            span = StaggeredGridItemSpan.FullLine,
+                        ) {
+                            if (isBigScreen()) {
+                                SelectorBar(
+                                    modifier =
+                                        Modifier
+                                            .horizontalScroll(rememberScrollState())
+                                            .let {
+                                                if (LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain) {
+                                                    it.padding(horizontal = screenHorizontalPadding)
+                                                } else {
+                                                    it
+                                                }
+                                            },
+                                ) {
                                     state.notifications.forEach { item ->
                                         val profile = item.profile
                                         val badge = item.badge
-                                        MenuFlyoutItem(
+                                        SelectorBarItem(
                                             selected = state.selectedAccountKey == profile.key,
-                                            onSelectedChanged = {
+                                            onSelectedChange = {
                                                 if (it) {
                                                     state.setAccount(profile)
                                                 }
@@ -149,26 +112,122 @@ internal fun NotificationScreen() {
                                                     maxLines = 1,
                                                     modifier = Modifier.padding(start = 8.dp),
                                                 )
+                                                AnimatedVisibility(badge > 0) {
+                                                    Badge(
+                                                        status = BadgeStatus.Informational,
+                                                        content = {
+                                                            Text(badge.toString())
+                                                        },
+                                                        modifier = Modifier.padding(start = 8.dp),
+                                                    )
+                                                }
                                             },
-                                            trailing =
-                                                if (badge > 0) {
-                                                    {
-                                                        Badge(
-                                                            status = BadgeStatus.Informational,
-                                                            content = {
-                                                                Text(badge.toString())
-                                                            },
-                                                            modifier = Modifier.padding(start = 8.dp),
-                                                        )
-                                                    }
-                                                } else {
-                                                    null
-                                                },
                                         )
                                     }
-                                },
+                                }
+                            } else {
+                                MenuFlyoutContainer(
+                                    adaptivePlacement = true,
+                                    placement = FlyoutPlacement.BottomAlignedStart,
+                                    flyout = {
+                                        state.notifications.forEach { item ->
+                                            val profile = item.profile
+                                            val badge = item.badge
+                                            MenuFlyoutItem(
+                                                selected = state.selectedAccountKey == profile.key,
+                                                onSelectedChanged = {
+                                                    if (it) {
+                                                        state.setAccount(profile)
+                                                    }
+                                                },
+                                                icon = {
+                                                    AvatarComponent(
+                                                        data = profile.avatar,
+                                                        size = AvatarComponentDefaults.compatSize,
+                                                    )
+                                                },
+                                                text = {
+                                                    Text(
+                                                        profile.handle.display,
+                                                        maxLines = 1,
+                                                        modifier = Modifier.padding(start = 8.dp),
+                                                    )
+                                                },
+                                                trailing =
+                                                    if (badge > 0) {
+                                                        {
+                                                            Badge(
+                                                                status = BadgeStatus.Informational,
+                                                                content = {
+                                                                    Text(badge.toString())
+                                                                },
+                                                                modifier = Modifier.padding(start = 8.dp),
+                                                            )
+                                                        }
+                                                    } else {
+                                                        null
+                                                    },
+                                            )
+                                        }
+                                    },
+                                ) {
+                                    SubtleButton(
+                                        modifier =
+                                            Modifier
+                                                .let {
+                                                    if (LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain) {
+                                                        it.padding(horizontal = screenHorizontalPadding)
+                                                    } else {
+                                                        it
+                                                    }
+                                                },
+                                        onClick = {
+                                            isFlyoutVisible = !isFlyoutVisible
+                                        },
+                                    ) {
+                                        AvatarComponent(
+                                            data = state.selectedAccount?.avatar,
+                                            size = AvatarComponentDefaults.compatSize,
+                                        )
+                                        Text(
+                                            state.selectedAccount?.handle?.display
+                                                ?: "Select Account",
+                                            maxLines = 1,
+                                            modifier = Modifier.padding(start = 8.dp),
+                                        )
+                                        val badge =
+                                            remember(
+                                                state.notifications,
+                                            ) {
+                                                state.notifications.sumOf {
+                                                    it.badge
+                                                }
+                                            }
+                                        AnimatedVisibility(badge > 0) {
+                                            Badge(
+                                                status = BadgeStatus.Informational,
+                                                content = {
+                                                    Text(badge.toString())
+                                                },
+                                                modifier = Modifier.padding(start = 8.dp),
+                                            )
+                                        }
+                                        FAIcon(
+                                            FontAwesomeIcons.Solid.ChevronDown,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    state.supportedNotificationFilters.onSuccess { types ->
+                        if (types.size > 1) {
+                            item(
+                                span = StaggeredGridItemSpan.FullLine,
                             ) {
-                                SubtleButton(
+                                LiteFilter(
                                     modifier =
                                         Modifier
                                             .let {
@@ -178,80 +237,25 @@ internal fun NotificationScreen() {
                                                     it
                                                 }
                                             },
-                                    onClick = {
-                                        isFlyoutVisible = !isFlyoutVisible
-                                    },
                                 ) {
-                                    AvatarComponent(
-                                        data = state.selectedAccount?.avatar,
-                                        size = AvatarComponentDefaults.compatSize,
-                                    )
-                                    Text(
-                                        state.selectedAccount?.handle?.display
-                                            ?: "Select Account",
-                                        maxLines = 1,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                    val badge =
-                                        remember(
-                                            state.notifications,
-                                        ) {
-                                            state.notifications.sumOf {
-                                                it.badge
-                                            }
-                                        }
-                                    AnimatedVisibility(badge > 0) {
-                                        Badge(
-                                            status = BadgeStatus.Informational,
-                                            content = {
-                                                Text(badge.toString())
+                                    types.forEach { type ->
+                                        PillButton(
+                                            selected = state.selectedFilter == type,
+                                            onSelectedChanged = {
+                                                if (it) {
+                                                    state.setFilter(type)
+                                                }
                                             },
-                                            modifier = Modifier.padding(start = 8.dp),
-                                        )
-                                    }
-                                    FAIcon(
-                                        FontAwesomeIcons.Solid.ChevronDown,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(8.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                state.supportedNotificationFilters.onSuccess { types ->
-                    if (types.size > 1) {
-                        item(
-                            span = StaggeredGridItemSpan.FullLine,
-                        ) {
-                            LiteFilter(
-                                modifier =
-                                    Modifier
-                                        .let {
-                                            if (LocalTimelineAppearance.current.timelineDisplayMode == TimelineDisplayMode.Plain) {
-                                                it.padding(horizontal = screenHorizontalPadding)
-                                            } else {
-                                                it
-                                            }
-                                        },
-                            ) {
-                                types.forEach { type ->
-                                    PillButton(
-                                        selected = state.selectedFilter == type,
-                                        onSelectedChanged = {
-                                            if (it) {
-                                                state.setFilter(type)
-                                            }
-                                        },
-                                    ) {
-                                        Text(text = type.name)
+                                        ) {
+                                            Text(text = type.name)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
+                    status(state.timeline)
                 }
-                status(state.timeline)
             }
         }
         if (state.timeline.isRefreshing) {

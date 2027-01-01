@@ -24,7 +24,7 @@ import kotlinx.serialization.Serializable
  * @param retweetersTimeline
  */
 @Serializable
-internal data class TweetRetweetersResponseData(
+internal class TweetRetweetersResponseData(
     @SerialName(value = "retweeters_timeline")
     val retweetersTimeline: TimelineV2,
 )

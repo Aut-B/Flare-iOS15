@@ -5,7 +5,9 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.rememberCoroutineScope
 import dev.dimension.flare.web.shared.WebPresenter
 import kotlinx.coroutines.launch
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 @WebPresenter("dataTransfer")
 public class WebDataTransferPresenter(
     private val onExported: (String) -> Unit,
@@ -44,6 +46,7 @@ public class WebDataTransferPresenter(
     }
 }
 
+@HiddenFromObjC
 @Stable
 public interface WebDataTransferState {
     public fun exportData()

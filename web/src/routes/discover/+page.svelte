@@ -1,24 +1,21 @@
 <script lang="ts">
+	import { accountSegment } from '$lib/deeplink/accountRoute';
+	import { buildSearchUrl } from '$lib/deeplink/searchRoute';
 	import { goto } from '$app/navigation';
 	import AppTopBar from '$lib/components/AppTopBar.svelte';
 	import DiscoverSection from '$lib/components/discover/DiscoverSection.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
+	import SearchSuggestionsPanel from '$lib/components/search/SearchSuggestionsPanel.svelte';
+	import { distinctHashtagDescription } from '$lib/components/search/hashtagDescription';
 	import TimelineList from '$lib/components/UiTimeline/TimelineList.svelte';
 	import UserDisplay from '$lib/components/user/UserDisplay.svelte';
 	import { m } from '$lib/paraglide/messages.js';
-	import { useReactiveRetainedPresenter, useRetainedPresenter } from '$lib/presenter/presenterStore.svelte';
+	import { useRetainedPresenter } from '$lib/presenter/presenterStore.svelte';
 	import {
 		createDiscoverPresenterController,
 		type PagingState as DiscoverPagingState,
-		type UiHashtag,
 		type UiProfile as DiscoverUiProfile,
 	} from '@flare/web-presenters/discover.svelte';
-	import {
-		createSearchPresenterController,
-		type AccountType,
-		type MicroBlogKey,
-		type UiProfile as SearchUiProfile,
-	} from '@flare/web-presenters/search.svelte';
 	import type {
 		PagingState as TimelinePagingState,
 		UiProfile as TimelineUiProfile,
@@ -28,34 +25,36 @@
 	const discover = useRetainedPresenter(
 		'discover',
 		() => createDiscoverPresenterController(),
-		{ ttlMs: Infinity }
+		{ ttlMs: Infinity },
 	);
 
 	let query = $state('');
-	let submittedQuery = $state('');
+	let pendingQuery = $state('');
 	let showAccountMenu = $state(false);
-	const isSearching = $derived(submittedQuery.trim().length > 0);
-	const accountKey = $derived(accountTypeKey(discover.selectedAccountType));
-	const search = useReactiveRetainedPresenter(
-		() => !discover.isAccountReady ? 'discover:search:restoring' : `discover:search:${accountKey}:${submittedQuery}`,
-		() => createSearchPresenterController(discover.selectedAccountType, !discover.isAccountReady ? '' : submittedQuery),
-		{ ttlMs: 0 }
-	);
+	let suggestionsOpen = $state(false);
+	let searchShellEl = $state<HTMLFormElement | null>(null);
+	let suggestionsPanel = $state<SearchSuggestionsPanel | null>(null);
 	const accounts = $derived(discover.accounts.type === 'Success' ? discover.accounts.data : []);
 	const canSwitchAccount = $derived(discover.canSwitchAccount);
 
+	$effect(() => {
+		if (!pendingQuery || !discover.isAccountReady) return;
+		const next = pendingQuery;
+		pendingQuery = '';
+		void goto(searchUrl(next));
+	});
 
 	function submitSearch(): void {
 		const next = query.trim();
-		submittedQuery = next;
-		if (next && discover.isAccountReady) {
-			void goto(searchUrl(next));
-		}
+		if (!next) return;
+		suggestionsPanel?.recordKeyword(next);
+		suggestionsOpen = false;
+		pendingQuery = next;
 	}
 
 	function clearSearch(): void {
 		query = '';
-		submittedQuery = '';
+		pendingQuery = '';
 	}
 
 	function selectAccount(profile: DiscoverUiProfile): void {
@@ -63,50 +62,35 @@
 		showAccountMenu = false;
 	}
 
-	function searchHashtag(hashtag: UiHashtag): void {
-		if (!discover.isAccountReady) return;
+	function searchHashtag(hashtag: { hashtag: string; searchContent: string }): void {
+		if (!discover.isAccountReady || !discover.canSearch) return;
 		query = hashtag.searchContent;
-		submittedQuery = hashtag.searchContent;
-		void goto(searchUrl(hashtag.searchContent));
+		submitSearch();
+	}
+
+	function selectSuggestedKeyword(keyword: string): void {
+		if (!discover.canSearch) return;
+		query = keyword;
+		suggestionsOpen = false;
+		pendingQuery = keyword.trim();
 	}
 
 	function searchUrl(nextQuery: string): string {
-		const params = new URLSearchParams();
-		const account = accountSegment(discover.selectedAccountType);
-		if (account !== 'guest') {
-			params.set('account', account);
-		}
-		params.set('q', nextQuery);
-		return `/search?${params.toString()}`;
+		return buildSearchUrl({
+			account: accountSegment(discover.selectedAccountType),
+			q: nextQuery,
+		});
 	}
 
-	function accountSegment(accountType: AccountType): string {
-		switch (accountType.type) {
-			case 'Specific':
-				return accountSegmentFromKey(accountType.accountKey);
-			case 'GuestHost':
-				return `guest@${accountType.host}`;
-			case 'Guest':
-				return 'guest';
-		}
+	function handleWindowPointerDown(event: PointerEvent): void {
+		if (!suggestionsOpen || !searchShellEl) return;
+		if (event.target instanceof Node && searchShellEl.contains(event.target)) return;
+		suggestionsOpen = false;
 	}
 
-	function accountSegmentFromKey(key: MicroBlogKey): string {
-		return key.host ? `${escapeMicroBlogKeyPart(key.id)}@${escapeMicroBlogKeyPart(key.host)}` : key.id;
-	}
-
-	function escapeMicroBlogKeyPart(value: string): string {
-		return value.replace(/[\\@,]/g, (char) => `\\${char}`);
-	}
-
-	function accountTypeKey(accountType: AccountType): string {
-		switch (accountType.type) {
-			case 'Specific':
-				return `specific:${accountType.accountKey.host}:${accountType.accountKey.id}`;
-			case 'GuestHost':
-				return `guest-host:${accountType.host}`;
-			case 'Guest':
-				return 'guest';
+	function handleSearchKeydown(event: KeyboardEvent): void {
+		if (suggestionsOpen && event.key === 'Escape') {
+			suggestionsOpen = false;
 		}
 	}
 
@@ -152,10 +136,20 @@
 	}
 </script>
 
+<svelte:window onpointerdown={handleWindowPointerDown} onkeydown={handleSearchKeydown} />
+
 <div class="discover-page">
-	<AppTopBar>
+	<AppTopBar zIndex="z-30">
 		{#snippet start()}
-			<form class="search-shell" role="search" onsubmit={(event) => { event.preventDefault(); submitSearch(); }}>
+			<form
+				bind:this={searchShellEl}
+				class="search-shell"
+				role="search"
+				onsubmit={(event) => {
+					event.preventDefault();
+					submitSearch();
+				}}
+			>
 				<label class="input input-bordered input-sm search-input rounded-box">
 					<FaIcon name="Search" size={14} />
 					<input
@@ -163,13 +157,37 @@
 						type="search"
 						placeholder={m.discoverSearchPlaceholder()}
 						aria-label={m.discoverSearchPlaceholder()}
+						onfocus={() => {
+							suggestionsOpen = true;
+						}}
+						oninput={() => {
+							suggestionsOpen = true;
+						}}
 					/>
 				</label>
-				{#if isSearching}
-					<button class="btn btn-ghost btn-square btn-sm rounded-box" type="button" aria-label={m.discoverClearSearch()} title={m.discoverClearSearch()} onclick={clearSearch}>
+				{#if query}
+					<button
+						class="btn btn-ghost btn-square btn-sm rounded-box"
+						type="button"
+						aria-label={m.discoverClearSearch()}
+						title={m.discoverClearSearch()}
+						onclick={clearSearch}
+					>
 						<FaIcon name="Close" size={14} />
 					</button>
 				{/if}
+				<SearchSuggestionsPanel
+					bind:this={suggestionsPanel}
+					accountType={discover.selectedAccountType}
+					{query}
+					open={suggestionsOpen}
+					canSearch={discover.canSearch}
+					onSelectKeyword={selectSuggestedKeyword}
+					onSelectHashtag={searchHashtag}
+					onClose={() => {
+						suggestionsOpen = false;
+					}}
+				/>
 			</form>
 		{/snippet}
 
@@ -207,7 +225,7 @@
 		{/snippet}
 
 		{#snippet bottom()}
-			{#if (isSearching && (search.users.type === 'Success' && search.users.isRefreshing || search.status.type === 'Success' && search.status.isRefreshing)) || (!isSearching && (discover.users.type === 'Success' && discover.users.isRefreshing || discover.hashtags.type === 'Success' && discover.hashtags.isRefreshing || discover.status.type === 'Success' && discover.status.isRefreshing))}
+			{#if (discover.users.type === 'Success' && discover.users.isRefreshing) || (discover.hashtags.type === 'Success' && discover.hashtags.isRefreshing) || (discover.status.type === 'Success' && discover.status.isRefreshing)}
 				<progress class="progress progress-primary block h-0.5 w-full"></progress>
 			{/if}
 		{/snippet}
@@ -231,12 +249,18 @@
 			</div>
 		{/if}
 
-		{#if isSearching}
-			<DiscoverSection title={m.discoverUsers()} state={search.users}>
-				<div class="user-row">
-					{#each indexes(search.users, 12) as index (index)}
-						{@const user = search.users.type === 'Success' ? search.users.peek(index) : null}
-						<div class="user-card card rounded-box border border-base-300 bg-base-100" use:loadWhenVisible={{ state: search.users, index }}>
+		<DiscoverSection title={m.discoverUsers()} state={discover.users}>
+			<div class="user-row">
+				{#if discover.users.type === 'Loading'}
+					{#each Array.from({ length: 4 }) as _, index (index)}
+						<div class="user-card card rounded-box border border-base-300 bg-base-100">
+							{@render UserSkeleton()}
+						</div>
+					{/each}
+				{:else}
+					{#each indexes(discover.users, 12) as index (index)}
+						{@const user = discover.users.type === 'Success' ? discover.users.peek(index) : null}
+						<div class="user-card card rounded-box border border-base-300 bg-base-100" use:loadWhenVisible={{ state: discover.users, index }}>
 							{#if user}
 								<UserDisplay user={user as unknown as TimelineUiProfile} variant="compact" />
 							{:else}
@@ -244,62 +268,40 @@
 							{/if}
 						</div>
 					{/each}
-				</div>
-			</DiscoverSection>
+				{/if}
+			</div>
+		</DiscoverSection>
 
-			<DiscoverSection title={m.discoverStatus()} state={search.status}>
-				<TimelineList listState={search.status as unknown as TimelinePagingState<UiTimelineV2>} />
-			</DiscoverSection>
-		{:else}
-			<DiscoverSection title={m.discoverUsers()} state={discover.users}>
-				<div class="user-row">
-					{#if discover.users.type === 'Loading'}
-						{#each Array.from({ length: 4 }) as _, index (index)}
-							<div class="user-card card rounded-box border border-base-300 bg-base-100">
-								{@render UserSkeleton()}
-							</div>
-						{/each}
-					{:else}
-						{#each indexes(discover.users, 12) as index (index)}
-							{@const user = discover.users.type === 'Success' ? discover.users.peek(index) : null}
-							<div class="user-card card rounded-box border border-base-300 bg-base-100" use:loadWhenVisible={{ state: discover.users, index }}>
-								{#if user}
-									<UserDisplay user={user as unknown as TimelineUiProfile} variant="compact" />
-								{:else}
-									{@render UserSkeleton()}
-								{/if}
-							</div>
-						{/each}
-					{/if}
-				</div>
-			</DiscoverSection>
-
-			<DiscoverSection title={m.discoverHashtags()} state={discover.hashtags}>
-				<div class="hashtag-cloud">
-					{#each indexes(discover.hashtags, 28) as index (index)}
-						{@const hashtag = discover.hashtags.type === 'Success' ? discover.hashtags.peek(index) : null}
-						<button
-							class="btn btn-outline btn-sm rounded-box hashtag-chip"
-							type="button"
-							disabled={!hashtag}
-							use:loadWhenVisible={{ state: discover.hashtags, index }}
-							onclick={() => hashtag && searchHashtag(hashtag)}
-						>
-							{hashtag?.hashtag ?? '#'}
-						</button>
+		<DiscoverSection title={m.discoverHashtags()} state={discover.hashtags}>
+			<div class="hashtag-cloud">
+				{#each indexes(discover.hashtags, 28) as index (index)}
+					{@const hashtag = discover.hashtags.type === 'Success' ? discover.hashtags.peek(index) : null}
+					{@const desc = hashtag ? distinctHashtagDescription(hashtag) : null}
+					<button
+						class="btn btn-outline btn-sm rounded-box hashtag-chip"
+						class:has-subtitle={Boolean(desc)}
+						type="button"
+						disabled={!hashtag || !discover.canSearch}
+						use:loadWhenVisible={{ state: discover.hashtags, index }}
+						onclick={() => hashtag && searchHashtag(hashtag)}
+					>
+						<span class="hashtag-title">{hashtag?.hashtag ?? '#'}</span>
+						{#if desc}
+							<span class="hashtag-subtitle">{desc}</span>
+						{/if}
+					</button>
+				{/each}
+				{#if discover.hashtags.type === 'Loading'}
+					{#each Array.from({ length: 8 }) as _, index (index)}
+						<div class="skeleton h-8 w-24 rounded-box"></div>
 					{/each}
-					{#if discover.hashtags.type === 'Loading'}
-						{#each Array.from({ length: 8 }) as _, index (index)}
-							<div class="skeleton h-8 w-24 rounded-box"></div>
-						{/each}
-					{/if}
-				</div>
-			</DiscoverSection>
+				{/if}
+			</div>
+		</DiscoverSection>
 
-			<DiscoverSection title={m.discoverStatus()} state={discover.status}>
-				<TimelineList listState={discover.status as unknown as TimelinePagingState<UiTimelineV2>} />
-			</DiscoverSection>
-		{/if}
+		<DiscoverSection title={m.discoverStatus()} state={discover.status}>
+			<TimelineList listState={discover.status as unknown as TimelinePagingState<UiTimelineV2>} />
+		</DiscoverSection>
 	</section>
 </div>
 
@@ -323,6 +325,7 @@
 	}
 
 	.search-shell {
+		position: relative;
 		display: flex;
 		width: 100%;
 		min-width: 0;
@@ -424,8 +427,36 @@
 	}
 
 	.hashtag-chip {
+		height: auto;
+		min-height: 2rem;
 		max-width: 100%;
 		text-transform: none;
+		padding-block: 0.35rem;
+	}
+
+	.hashtag-chip.has-subtitle {
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 0.08rem;
+		line-height: 1.15;
+		text-align: left;
+	}
+
+	.hashtag-title {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hashtag-subtitle {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 0.68rem;
+		font-weight: 400;
+		opacity: 0.72;
 	}
 
 	:global(.discover-page .timeline-list.card-mode),

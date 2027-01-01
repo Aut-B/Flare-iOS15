@@ -5,11 +5,24 @@ import dev.dimension.flare.data.datasource.microblog.PostActionLayoutConfig
 import dev.dimension.flare.data.model.AvatarShape
 import dev.dimension.flare.data.model.BottomBarBehavior
 import dev.dimension.flare.data.model.BottomBarStyle
+import dev.dimension.flare.data.model.GalleryContentDisplay
 import dev.dimension.flare.data.model.PostActionStyle
 import dev.dimension.flare.data.model.Theme
 import dev.dimension.flare.data.model.TimelineDisplayMode
 import dev.dimension.flare.data.model.TimelineMediaLayout
 import dev.dimension.flare.data.model.VideoAutoplay
+import kotlinx.serialization.Serializable
+
+@Serializable
+public enum class PostLineSpacing(
+    public val emOffset: Float,
+) {
+    Compact(-0.08f),
+    Standard(0f),
+    SlightlyWide(0.08f),
+    Wide(0.16f),
+    ExtraWide(0.24f),
+}
 
 @Immutable
 public data class GlobalAppearance(
@@ -26,6 +39,7 @@ public data class GlobalAppearance(
     val showBottomBarLabels: Boolean = AppearanceKeys.ShowBottomBarLabels.default,
     val deckMode: Boolean = AppearanceKeys.DeckMode.default,
     val showPostInMediaViewer: Boolean = AppearanceKeys.ShowPostInMediaViewer.default,
+    val postLineSpacing: PostLineSpacing = AppearanceKeys.PostLineSpacing.default,
 ) {
     public companion object {
         public val Default: GlobalAppearance = GlobalAppearance()
@@ -54,6 +68,7 @@ public data class TimelineAppearance(
     val absoluteTimestamp: Boolean = AppearanceKeys.AbsoluteTimestamp.default,
     val showPlatformLogo: Boolean = AppearanceKeys.ShowPlatformLogo.default,
     val timelineDisplayMode: TimelineDisplayMode = AppearanceKeys.TimelineDisplayMode.default,
+    val galleryContentDisplay: GalleryContentDisplay = AppearanceKeys.GalleryContentDisplay.default,
     val aiConfig: AiConfig = AiConfig(),
     val lineLimit: Int = 5,
     val showTranslateButton: Boolean = true,
@@ -85,6 +100,7 @@ public fun AppearancePatch.toGlobalAppearance(): GlobalAppearance =
         showBottomBarLabels = get(AppearanceKeys.ShowBottomBarLabels),
         deckMode = get(AppearanceKeys.DeckMode),
         showPostInMediaViewer = get(AppearanceKeys.ShowPostInMediaViewer),
+        postLineSpacing = get(AppearanceKeys.PostLineSpacing),
     )
 
 public fun AppearancePatch.toTimelineAppearance(): TimelineAppearance = toTimelineAppearance(override = null)
@@ -111,6 +127,7 @@ public fun AppearancePatch.toTimelineAppearance(override: AppearancePatch?): Tim
         absoluteTimestamp = getTimelineValue(AppearanceKeys.AbsoluteTimestamp, override),
         showPlatformLogo = getTimelineValue(AppearanceKeys.ShowPlatformLogo, override),
         timelineDisplayMode = getTimelineValue(AppearanceKeys.TimelineDisplayMode, override),
+        galleryContentDisplay = getTimelineValue(AppearanceKeys.GalleryContentDisplay, override),
     )
 
 public fun TimelineAppearance.withPatch(patch: AppearancePatch?): TimelineAppearance {
@@ -136,6 +153,7 @@ public fun TimelineAppearance.withPatch(patch: AppearancePatch?): TimelineAppear
         absoluteTimestamp = patch.getTimelineValue(AppearanceKeys.AbsoluteTimestamp, absoluteTimestamp),
         showPlatformLogo = patch.getTimelineValue(AppearanceKeys.ShowPlatformLogo, showPlatformLogo),
         timelineDisplayMode = patch.getTimelineValue(AppearanceKeys.TimelineDisplayMode, timelineDisplayMode),
+        galleryContentDisplay = patch.getTimelineValue(AppearanceKeys.GalleryContentDisplay, galleryContentDisplay),
     )
 }
 

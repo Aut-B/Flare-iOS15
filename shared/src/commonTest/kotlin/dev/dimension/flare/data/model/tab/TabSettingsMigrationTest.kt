@@ -12,6 +12,7 @@ import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.ListTimelineTabItem
 import dev.dimension.flare.data.model.Mastodon
 import dev.dimension.flare.data.model.MixedTimelineTabItem
+import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.RssTimelineTabItem
 import dev.dimension.flare.data.model.SubscriptionTimelineTabItem
 import dev.dimension.flare.data.model.TabMetaData
@@ -19,8 +20,12 @@ import dev.dimension.flare.data.model.TabSettings
 import dev.dimension.flare.data.model.TitleType
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.testPlatformRuntimeData
 import dev.dimension.flare.testTimelineSpecs
+import dev.dimension.flare.ui.model.PluginMediaPermissions
 import dev.dimension.flare.ui.model.UiIcon
+import dev.dimension.flare.ui.model.UiText
+import dev.dimension.flare.unavailableAccountService
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.ExperimentalSerializationApi
@@ -39,6 +44,33 @@ import kotlin.test.assertNull
 class TabSettingsMigrationTest {
     private val accountKey = MicroBlogKey(id = "alice", host = "example.com")
     private val account = AccountType.Specific(accountKey)
+
+    @Test
+    fun legacyPinnedCatalogIconRecoversItsAccountRouteAndHonorsRevocation() {
+        val owner = "example.forums"
+        val url = "https://cdn.example/forum.png"
+        val source =
+            TimelineSourceRef(
+                id = "forum",
+                specId = "plugin:$owner:Forums:schema1:catalog",
+                title = UiText.Raw("Forum"),
+                icon = IconType.Url(url, UiIcon.List),
+                data = "",
+                ownerAccountKey = accountKey,
+            )
+        val resolver = TimelineResolver(testPlatformRuntimeData(), unavailableAccountService())
+        val loaderKey = resolver.toTabItem(source.toSlot()).loaderKey
+        val icon = assertIs<IconType.Url>(resolver.toTabItem(loaderKey).icon)
+        PluginMediaPermissions.register(owner, true)
+        try {
+            assertEquals(url, icon.image?.url)
+            assertEquals(ProxyRef.Account(accountKey), icon.image?.proxy)
+        } finally {
+            PluginMediaPermissions.register(owner, false)
+        }
+        assertNull(icon.image)
+        assertEquals(UiIcon.List, icon.fallback)
+    }
 
     @Test
     fun accountTimelineMigratesToExpectedSource() {

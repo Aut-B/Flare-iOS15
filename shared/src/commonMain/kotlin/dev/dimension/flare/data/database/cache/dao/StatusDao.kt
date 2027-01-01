@@ -8,7 +8,10 @@ import androidx.room3.Update
 import androidx.room3.Upsert
 import dev.dimension.flare.data.database.cache.model.DbStatus
 import dev.dimension.flare.data.database.cache.model.DbStatusContent
+import dev.dimension.flare.data.database.cache.model.DbStatusSearch
 import dev.dimension.flare.data.database.cache.model.DbStatusWithReference
+import dev.dimension.flare.data.database.cache.model.authorUserKey
+import dev.dimension.flare.data.database.cache.model.hasMultiUser
 import dev.dimension.flare.model.DbAccountType
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
@@ -40,6 +43,12 @@ internal interface StatusDao {
         accountType: DbAccountType,
     ): Flow<DbStatus?>
 
+    @Query("SELECT * FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType")
+    suspend fun getSync(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbStatus?
+
     @Transaction
     @Query("SELECT * FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType")
     fun getWithReferences(
@@ -63,9 +72,45 @@ internal interface StatusDao {
     @Query("SELECT id, contentFingerprint, renderHash FROM DbStatus WHERE id IN (:ids)")
     suspend fun getVersions(ids: List<String>): List<DbStatusVersion>
 
+    @Query("SELECT id, contentFingerprint, renderHash FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType LIMIT 1")
+    suspend fun getVersionByKey(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): DbStatusVersion?
+
+    @Query("SELECT id FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType LIMIT 1")
+    suspend fun getIdByKey(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ): String?
+
+    @Upsert
+    suspend fun upsertSearch(item: DbStatusSearch)
+
+    @Upsert
+    suspend fun upsertSearchAll(items: List<DbStatusSearch>)
+
+    @Query("DELETE FROM DbStatusSearch WHERE statusId = :statusId")
+    suspend fun deleteSearch(statusId: String)
+
+    @Query("DELETE FROM DbStatusSearch WHERE statusId IN (:statusIds)")
+    suspend fun deleteSearchByIds(statusIds: List<String>)
+
+    @Query("DELETE FROM DbStatusSearch WHERE statusId IN (SELECT id FROM DbStatus WHERE accountType = :accountType)")
+    suspend fun deleteSearchByAccountType(accountType: DbAccountType)
+
+    @Query("DELETE FROM DbStatusSearch WHERE statusId IN (SELECT id FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType)")
+    suspend fun deleteSearchByKey(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    )
+
+    @Query("DELETE FROM DbStatusSearch")
+    suspend fun clearSearch()
+
     @Query(
         "UPDATE DbStatus SET content = :content, contentFingerprint = :contentFingerprint, " +
-            "renderHash = :renderHash, text = :text " +
+            "renderHash = :renderHash, authorUserKey = :authorUserKey, hasMultiUser = :hasMultiUser " +
             "WHERE statusKey = :statusKey AND accountType = :accountType",
     )
     suspend fun updateStoredContent(
@@ -74,9 +119,11 @@ internal interface StatusDao {
         content: DbStatusContent,
         contentFingerprint: Long,
         renderHash: Int,
-        text: String?,
+        authorUserKey: MicroBlogKey?,
+        hasMultiUser: Boolean,
     )
 
+    @Transaction
     suspend fun update(
         statusKey: MicroBlogKey,
         accountType: DbAccountType,
@@ -91,22 +138,65 @@ internal interface StatusDao {
             content = storedContent,
             contentFingerprint = storedContent.fingerprint,
             renderHash = renderHash,
-            text = text,
+            authorUserKey = storedContent.value.authorUserKey(),
+            hasMultiUser = storedContent.value.hasMultiUser(),
         )
+        val statusId = getIdByKey(statusKey = statusKey, accountType = accountType) ?: return
+        if (!text.isNullOrBlank()) {
+            upsertSearch(DbStatusSearch(statusId = statusId, text = text))
+        } else {
+            deleteSearch(statusId)
+        }
     }
 
     @Query("DELETE FROM DbStatus WHERE statusKey = :statusKey AND accountType = :accountType")
-    suspend fun delete(
+    suspend fun deleteStatusRow(
         statusKey: MicroBlogKey,
         accountType: DbAccountType,
     )
 
+    @Transaction
+    suspend fun delete(
+        statusKey: MicroBlogKey,
+        accountType: DbAccountType,
+    ) {
+        deleteSearchByKey(statusKey = statusKey, accountType = accountType)
+        deleteStatusRow(statusKey = statusKey, accountType = accountType)
+    }
+
     @Query("DELETE FROM DbStatus WHERE accountType = :accountType")
-    suspend fun deleteByAccountType(accountType: DbAccountType)
+    suspend fun deleteStatusesByAccountType(accountType: DbAccountType)
+
+    @Transaction
+    suspend fun deleteByAccountType(accountType: DbAccountType) {
+        deleteSearchByAccountType(accountType)
+        deleteStatusesByAccountType(accountType)
+    }
+
+    @Query(
+        "SELECT DISTINCT accountType FROM DbStatus " +
+            "UNION SELECT DISTINCT accountType FROM DbUserRelation " +
+            "UNION SELECT DISTINCT accountType FROM DbProfileTabs " +
+            "UNION SELECT DISTINCT accountType FROM DbUserHistory " +
+            "UNION SELECT DISTINCT accountType FROM DbEmojiHistory " +
+            "UNION SELECT DISTINCT accountType FROM DbDirectMessageTimeline " +
+            "UNION SELECT DISTINCT accountType FROM DbList " +
+            "UNION SELECT DISTINCT accountType FROM DbListPaging " +
+            "UNION SELECT DISTINCT accountType FROM DbMangaState " +
+            "UNION SELECT DISTINCT accountType FROM DbMangaChapterProgress " +
+            "UNION SELECT DISTINCT accountType FROM DbSearchProfileHistory",
+    )
+    suspend fun getDistinctAccountTypesAcrossCache(): List<DbAccountType>
 
     @Query("SELECT COUNT(*) FROM DbStatus")
     fun count(): Flow<Long>
 
     @Query("DELETE FROM DbStatus")
-    suspend fun clear()
+    suspend fun clearStatuses()
+
+    @Transaction
+    suspend fun clear() {
+        clearSearch()
+        clearStatuses()
+    }
 }

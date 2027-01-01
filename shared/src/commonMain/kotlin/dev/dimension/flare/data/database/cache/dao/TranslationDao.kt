@@ -12,6 +12,15 @@ import dev.dimension.flare.data.database.cache.model.TranslationStatus
 import dev.dimension.flare.model.DbAccountType
 import kotlinx.coroutines.flow.Flow
 
+internal data class DbTranslationVersion(
+    val id: String,
+    val status: TranslationStatus,
+    val displayMode: TranslationDisplayMode,
+    val sourceHash: String,
+    val statusReason: String?,
+    val updatedAt: Long,
+)
+
 @Dao
 internal interface TranslationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -71,6 +80,16 @@ internal interface TranslationDao {
     ): List<DbTranslation>
 
     @Query(
+        "SELECT id, status, displayMode, sourceHash, statusReason, updatedAt FROM DbTranslation " +
+            "WHERE entityType = :entityType AND entityKey IN (:entityKeys) " +
+            "ORDER BY id",
+    )
+    suspend fun getVersionsByEntityKeys(
+        entityType: TranslationEntityType,
+        entityKeys: List<String>,
+    ): List<DbTranslationVersion>
+
+    @Query(
         "UPDATE DbTranslation SET " +
             "sourceHash = :sourceHash, " +
             "status = :status, " +
@@ -107,6 +126,18 @@ internal interface TranslationDao {
         displayMode: TranslationDisplayMode,
         updatedAt: Long,
     )
+
+    @Query(
+        "SELECT EXISTS(" +
+            "SELECT 1 FROM DbTranslation " +
+            "WHERE (status = :pendingStatus OR status = :translatingStatus) AND updatedAt < :staleBefore" +
+            ")",
+    )
+    suspend fun hasStaleInFlight(
+        staleBefore: Long,
+        pendingStatus: TranslationStatus = TranslationStatus.Pending,
+        translatingStatus: TranslationStatus = TranslationStatus.Translating,
+    ): Boolean
 
     @Query(
         "UPDATE DbTranslation SET " +

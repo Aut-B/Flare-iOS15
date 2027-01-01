@@ -19,6 +19,7 @@ export const defaultTimelineAppearance = {
 	expandContentWarning: false,
 	expandMediaSize: true,
 	fullWidthPost: false,
+	galleryContentDisplay: 'Auto',
 	lineLimit: 5,
 	postActionFixedWidth: true,
 	postActionStyle: 'LeftAligned',

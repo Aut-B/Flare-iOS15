@@ -25,7 +25,7 @@ import kotlinx.serialization.Serializable
  * @param errors
  */
 @Serializable
-internal data class GetProfileSpotlightsQuery200Response(
+internal class GetProfileSpotlightsQuery200Response(
     @SerialName(value = "data")
     val `data`: ProfileResponseData,
     @SerialName(value = "errors")

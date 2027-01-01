@@ -21,7 +21,10 @@ internal object WebViewProxy {
     private var appliedKey: String? = null
 
     // WebView's override is process-wide; a screen must never clear it on disposal.
-    suspend fun prepare(): ProxySnapshot =
+    suspend fun prepare(): ProxySnapshot = withPreparedProxy { it }
+
+    // Keep a background session's route applied until it has stopped loading and cleared its cookies.
+    suspend fun <T> withPreparedProxy(block: suspend (ProxySnapshot) -> T): T =
         mutex.withLock {
             withContext(Dispatchers.Main.immediate) {
                 val snapshot = ProxyNetwork.snapshot(ProxyRef.Global)
@@ -82,7 +85,25 @@ internal object WebViewProxy {
                     }
                     appliedKey = snapshot.key
                 }
-                snapshot
+                block(snapshot)
             }
         }
+
+    /** Clears any process-wide WebView proxy override so subsequent requests use the OS system network. */
+    suspend fun prepareSystemNetwork() {
+        mutex.withLock {
+            withContext(Dispatchers.Main.immediate) {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                    withContext(NonCancellable) {
+                        suspendCancellableCoroutine { continuation ->
+                            val done = Runnable { continuation.resume(Unit) }
+                            val executor = java.util.concurrent.Executor { it.run() }
+                            ProxyController.getInstance().clearProxyOverride(executor, done)
+                        }
+                    }
+                }
+                appliedKey = null
+            }
+        }
+    }
 }

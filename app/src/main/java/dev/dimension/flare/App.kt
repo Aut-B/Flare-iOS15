@@ -15,6 +15,9 @@ import coil3.video.VideoFrameDecoder
 import dev.dimension.flare.common.AnimatedPngDecoder
 import dev.dimension.flare.common.AnimatedWebPDecoder
 import dev.dimension.flare.common.CorruptImageRetryInterceptor
+import dev.dimension.flare.common.StaticFirstFrameBypassDecoderFactory
+import dev.dimension.flare.common.StaticFirstFrameDecoderFactory
+import dev.dimension.flare.data.database.CacheDatabaseMaintenance
 import dev.dimension.flare.di.AndroidKoinApplication
 import dev.dimension.flare.di.koinGet
 import dev.dimension.flare.feature.plugin.PluginSubsystemV1
@@ -32,13 +35,32 @@ class App :
         startKoin<AndroidKoinApplication> {
             androidContext(this@App)
         }
+        koinGet<CacheDatabaseMaintenance>().scheduleIdleOptimize()
     }
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        // Android 13 and earlier can still report foreground memory pressure.
+        @Suppress("DEPRECATION")
         if (level >= TRIM_MEMORY_RUNNING_LOW) {
             koinGet<CoroutineScope>().launch {
                 koinGet<PluginSubsystemV1>().onMemoryPressure()
+            }
+        }
+        @Suppress("DEPRECATION")
+        when {
+            level >= TRIM_MEMORY_UI_HIDDEN -> {
+                koinGet<CoroutineScope>().launch {
+                    val maintenance = koinGet<CacheDatabaseMaintenance>()
+                    maintenance.checkpointPassive()
+                    maintenance.shrinkMemory()
+                }
+            }
+
+            level >= TRIM_MEMORY_RUNNING_LOW -> {
+                koinGet<CoroutineScope>().launch {
+                    koinGet<CacheDatabaseMaintenance>().shrinkMemory()
+                }
             }
         }
     }
@@ -52,13 +74,14 @@ class App :
                 .components {
                     add(CorruptImageRetryInterceptor { imageLoader.diskCache })
                     if (Build.VERSION.SDK_INT >= 28) {
-                        add(factory = AnimatedImageDecoder.Factory())
+                        add(factory = StaticFirstFrameBypassDecoderFactory(AnimatedImageDecoder.Factory()))
                     } else {
-                        add(GifDecoder.Factory())
+                        add(StaticFirstFrameBypassDecoderFactory(GifDecoder.Factory()))
                     }
                     add(AnimatedPngDecoder.Factory())
                     add(SvgDecoder.Factory())
                     add(AnimatedWebPDecoder.Factory())
+                    add(StaticFirstFrameDecoderFactory())
                     add(VideoFrameDecoder.Factory())
                     add(
                         proxyImageFetcherFactory(),

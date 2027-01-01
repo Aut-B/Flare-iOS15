@@ -35,7 +35,7 @@ import kotlinx.serialization.Contextual
  */
 @Serializable
 
-internal data class LimitedActionResultsData (
+internal class LimitedActionResultsData (
 
     @SerialName(value = "action")
     val action: LimitedActionResultsData.Action

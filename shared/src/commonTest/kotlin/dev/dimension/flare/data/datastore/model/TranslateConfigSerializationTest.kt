@@ -121,6 +121,23 @@ class TranslateConfigSerializationTest {
     }
 
     @Test
+    fun roundTripsIndexTranslateProvider() {
+        val settings =
+            AppSettings(
+                version = "1",
+                translateConfig =
+                    AppSettings.TranslateConfig(
+                        preTranslate = true,
+                        provider = AppSettings.TranslateConfig.Provider.IndexTranslate,
+                    ),
+            )
+
+        val encoded = ProtoBuf.encodeToByteArray(AppSettings.serializer(), settings)
+
+        assertEquals(settings, ProtoBuf.decodeFromByteArray(AppSettings.serializer(), encoded))
+    }
+
+    @Test
     fun decodesLegacyOpenAIConfigWithoutReasoningEffort() {
         val bytes =
             ProtoBuf.encodeToByteArray(

@@ -16,7 +16,9 @@ import dev.dimension.flare.ui.model.flatMap
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.coroutines.flow.flow
+import kotlin.native.HiddenFromObjC
 
+@HiddenFromObjC
 public class PodcastListPresenter(
     private val accountType: AccountType,
 ) : PresenterBase<PodcastListPresenter.State>() {

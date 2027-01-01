@@ -109,6 +109,7 @@ import dev.dimension.flare.ui.component.LocalGlobalAppearance
 import dev.dimension.flare.ui.component.LocalTimelineAppearance
 import dev.dimension.flare.ui.component.RefreshContainer
 import dev.dimension.flare.ui.component.TabIcon
+import dev.dimension.flare.ui.component.adaptive.LocalAdaptiveSplitEnabled
 import dev.dimension.flare.ui.component.platform.LocalWindowSizeClass
 import dev.dimension.flare.ui.component.platform.WindowSizeClass
 import dev.dimension.flare.ui.component.platform.isBigScreen
@@ -145,6 +146,7 @@ internal fun HomeTimelineScreen(
     toLogin: () -> Unit,
     toTabSettings: () -> Unit,
     uriHandler: UriHandler,
+    toCompose: (Route.Compose) -> Unit = {},
 ) {
     val state by producePresenter(key = "home_timeline") {
         timelinePresenter()
@@ -176,11 +178,15 @@ internal fun HomeTimelineScreen(
                             remember {
                                 mutableStateListOf<Route>(Route.DeckTimeline(tab.id))
                             }
+                        val routeHandler =
+                            remember {
+                                DeckRouteHandlerHolder { route -> backStack.add(route) }
+                            }
                         val state =
                             DeepLinkPresenter(
                                 onRoute = {
                                     Route.from(it)?.let { route ->
-                                        backStack.add(route)
+                                        routeHandler.onRoute.invoke(route)
                                     }
                                 },
                                 onLink = {
@@ -189,7 +195,30 @@ internal fun HomeTimelineScreen(
                             ).invoke()
                         object : DeepLinkPresenter.State by state {
                             val backStack = backStack
+                            val routeHandler = routeHandler
                         }
+                    }
+                    val navigateFromDeck: (Route) -> Unit = { route ->
+                        when (route) {
+                            is Route.TabSettings -> {
+                                toTabSettings.invoke()
+                            }
+
+                            is Route.ServiceSelect.Selection -> {
+                                toLogin.invoke()
+                            }
+
+                            is Route.Compose -> {
+                                toCompose.invoke(route)
+                            }
+
+                            else -> {
+                                tabItemState.backStack.add(route)
+                            }
+                        }
+                    }
+                    androidx.compose.runtime.SideEffect {
+                        tabItemState.routeHandler.onRoute = navigateFromDeck
                     }
                     CompositionLocalProvider(
                         LocalUriHandler provides
@@ -201,6 +230,7 @@ internal fun HomeTimelineScreen(
                                 }
                             },
                         LocalWindowSizeClass provides WindowSizeClass.Compact,
+                        LocalAdaptiveSplitEnabled provides false,
                     ) {
                         Row {
                             Router(
@@ -212,21 +242,7 @@ internal fun HomeTimelineScreen(
                                 openDrawer = {
                                     toQuickMenu.invoke()
                                 },
-                                navigate = {
-                                    when (it) {
-                                        is Route.TabSettings -> {
-                                            toTabSettings.invoke()
-                                        }
-
-                                        is Route.ServiceSelect.Selection -> {
-                                            toLogin.invoke()
-                                        }
-
-                                        else -> {
-                                            tabItemState.backStack.add(it)
-                                        }
-                                    }
-                                },
+                                navigate = navigateFromDeck,
                                 onBack = {
                                     if (tabItemState.backStack.size > 1) {
                                         tabItemState.backStack.removeAt(tabItemState.backStack.lastIndex)
@@ -787,3 +803,7 @@ private fun timelinePresenter() =
             val pagerState = pagerState
         }
     }
+
+private class DeckRouteHandlerHolder(
+    var onRoute: (Route) -> Unit,
+)

@@ -33,7 +33,7 @@ import kotlinx.serialization.Serializable
  * @param tracing
  */
 @Serializable
-internal data class Error(
+internal class Error(
 //    @SerialName(value = "code")
 //    val code: kotlin.Int,
 //    @SerialName(value = "extensions")

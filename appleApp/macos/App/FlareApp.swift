@@ -10,13 +10,17 @@ enum MacWindowID {
     static let main = "main"
     static let compose = "compose"
     static let media = "media"
+    static let mangaReader = MacMangaReaderWindowCoordinator.windowID
     static let rssManagement = "rss-management"
+    static let pluginMarketplace = "plugin-marketplace"
     static let agentHistory = "agent-history"
     static let directMessages = "direct-messages"
 }
 
 @main
 struct FlareApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedSettingsPane: MacSettingsPane = .accountManagement
     init() {
         configureKingfisherCache()
 
@@ -25,6 +29,7 @@ struct FlareApp: App {
             AppleSharedHelper.shared.setupCrashlytics()
         }
         ProxySessionConfigurator.install()
+        AppleSharedHelper.shared.installSilentWebCookieRenewer(renewer: AppleSilentWebCookieRenewer.shared)
         AppleSharedHelper.shared.initialize(
             inAppNotification: SwiftInAppNotification.shared,
             swiftFormatter: Formatter.shared,
@@ -40,6 +45,12 @@ struct FlareApp: App {
             }
         }
         .defaultSize(width: 480, height: 600)
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .background {
+                AppleSharedHelper.shared.onCacheDatabaseBackground()
+            }
+            PluginRuntimeLifecycleFacadeV1().setForeground(active: phase == .active)
+        }
         .windowResizability(.contentSize)
         .windowSizeFitContent()
         .commands {
@@ -64,6 +75,15 @@ struct FlareApp: App {
         }
         .defaultSize(width: 960, height: 720)
         .mediaWindowPlacement()
+        .windowToolbarStyle(.unified(showsTitle: false))
+        .disableRestorationBehavior()
+
+        WindowGroup("Manga Reader", id: MacWindowID.mangaReader, for: MacMangaReaderWindowValue.self) { value in
+            FlareTheme {
+                MacMangaReaderWindowRoot(value: value.wrappedValue).ugoiraExportStatus()
+            }
+        }
+        .defaultSize(width: 960, height: 820)
         .windowToolbarStyle(.unified(showsTitle: false))
         .disableRestorationBehavior()
 
@@ -96,9 +116,22 @@ struct FlareApp: App {
         .windowToolbarStyle(.unified)
         .disableRestorationBehavior()
 
+        Window("plugin_marketplace", id: MacWindowID.pluginMarketplace) {
+            FlareTheme {
+                NavigationStack {
+                    PluginMarketplaceView(
+                        onSelectPluginSettings: { selectedSettingsPane = .plugins }
+                    )
+                }
+            }
+        }
+        .defaultSize(width: 720, height: 520)
+        .windowToolbarStyle(.unified)
+        .disableRestorationBehavior()
+
         Settings {
             FlareTheme {
-                MacSettingsScreen()
+                MacSettingsScreen(selectedPane: $selectedSettingsPane)
             }
         }
         .windowToolbarStyle(.expanded)

@@ -20,6 +20,7 @@ internal data class PreTranslationBatchItem(
     val status: PreTranslationBatchItemStatus = PreTranslationBatchItemStatus.Completed,
     val payload: PreTranslationBatchPayload? = null,
     val reason: String? = null,
+    val detectedSourceLanguage: String? = null,
 )
 
 @Serializable

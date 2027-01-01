@@ -14,8 +14,10 @@ import dev.dimension.flare.data.io.FileStorage
 import dev.dimension.flare.data.model.AppearanceSettings
 import dev.dimension.flare.data.model.appearance.AppearanceBag
 import dev.dimension.flare.data.model.appearance.AppearanceKey
+import dev.dimension.flare.data.model.appearance.AppearanceKeys
 import dev.dimension.flare.data.model.appearance.AppearancePatch
 import dev.dimension.flare.data.model.appearance.GlobalAppearance
+import dev.dimension.flare.data.model.appearance.PostLineSpacing
 import dev.dimension.flare.data.model.appearance.TimelineAppearance
 import dev.dimension.flare.data.model.appearance.migrateAppearanceV1ToV2
 import dev.dimension.flare.data.model.appearance.toBag
@@ -31,7 +33,10 @@ import dev.dimension.flare.data.model.tab.findById
 import dev.dimension.flare.data.model.tab.isSystemHomeMixedTimeline
 import dev.dimension.flare.data.model.tab.migrateTabSettingsV1ToV2
 import dev.dimension.flare.data.model.tab.withSystemHomeMixedTimelineEnabled
+import dev.dimension.flare.di.koinInject
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -40,6 +45,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.koin.core.annotation.Single
@@ -63,6 +69,8 @@ public class SettingsRepository internal constructor(
 
     private val appearanceMigrationMutex = Mutex()
     private var appearanceMigrationCompleted = false
+    private val postLineSpacingWriteMutex = Mutex()
+    private val persistenceScope by koinInject<CoroutineScope>()
     private val tabSettingsMigrationMutex = Mutex()
     private var tabSettingsMigrationCompleted = false
 
@@ -116,6 +124,21 @@ public class SettingsRepository internal constructor(
         ensureAppearanceMigrated()
         appearanceBagStore.updateData { bag ->
             bag.toPatch().block().toBag()
+        }
+    }
+
+    public fun savePostLineSpacing(value: PostLineSpacing) {
+        // Queue selections in input order and finish saving after the settings screen closes.
+        persistenceScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                postLineSpacingWriteMutex.withLock {
+                    updateAppearance(AppearanceKeys.PostLineSpacing, value)
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                error.printStackTrace()
+            }
         }
     }
 
@@ -210,11 +233,15 @@ public class SettingsRepository internal constructor(
 
     public suspend fun removeHomeTimelineTabBySourceId(sourceId: String) {
         updateTabSettingsV2 {
+            val remaining =
+                homeSlots
+                    .mapNotNull { it.removeSource(sourceId) }
+                    .distinctBy { it.id }
             copy(
                 homeSlots =
-                    homeSlots
-                        .mapNotNull { it.removeSource(sourceId) }
-                        .distinctBy { it.id },
+                    remaining.normalizeSystemHomeMixedTimeline(
+                        enabled = remaining.hasActiveSystemHomeMixedTimeline(),
+                    ),
             )
         }
     }

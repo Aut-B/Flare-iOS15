@@ -16,8 +16,10 @@ import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.model.toUi
 import dev.dimension.flare.ui.presenter.PresenterBase
 import kotlinx.coroutines.delay
+import kotlin.native.HiddenFromObjC
 import kotlin.time.Duration.Companion.minutes
 
+@HiddenFromObjC
 public class DirectMessageBadgePresenter(
     private val accountType: AccountType,
     private val autoRefresh: Boolean = true,

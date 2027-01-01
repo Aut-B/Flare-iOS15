@@ -3,6 +3,7 @@ package dev.dimension.flare.common
 import androidx.annotation.StringRes
 import dev.dimension.flare.R
 import dev.dimension.flare.data.repository.LoginExpiredException
+import dev.dimension.flare.data.repository.RequireReLoginException
 import dev.dimension.flare.ui.presenter.login.ReloginTarget
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -64,20 +65,31 @@ internal class ComposeInAppNotification : InAppNotification {
                     success = false,
                     args =
                         listOfNotNull(
-                            if (throwable is LoginExpiredException) {
-                                throwable.accountKey
-                            } else {
-                                null
+                            when (throwable) {
+                                is LoginExpiredException -> throwable.accountKey
+                                is RequireReLoginException -> throwable.accountKey
+                                else -> null
                             },
                         ),
                     reloginTarget =
-                        if (throwable is LoginExpiredException) {
-                            ReloginTarget(
-                                accountKey = throwable.accountKey,
-                                platformId = throwable.platformId,
-                            )
-                        } else {
-                            null
+                        when (throwable) {
+                            is LoginExpiredException -> {
+                                ReloginTarget(
+                                    accountKey = throwable.accountKey,
+                                    platformId = throwable.platformId,
+                                )
+                            }
+
+                            is RequireReLoginException -> {
+                                ReloginTarget(
+                                    accountKey = throwable.accountKey,
+                                    platformId = throwable.platformId,
+                                )
+                            }
+
+                            else -> {
+                                null
+                            }
                         },
                     // 微博等平台把失败原因放在返回体里（ok=0 + msg），必须透出来，
                     // 否则用户只看到「发布失败」无法判断是风控、重复转发还是内容问题。
@@ -93,6 +105,7 @@ private val Message.successTitle
             Message.Compose -> R.string.compose_notification_success
             Message.LoginExpired -> R.string.notification_login_expired
             Message.Plugin -> R.string.plugin_operation_failed
+            Message.AccountEdit -> R.string.account_edit_notification_success
         }
 
 private val Message.errorTitle
@@ -101,4 +114,5 @@ private val Message.errorTitle
             Message.Compose -> R.string.compose_notification_error
             Message.LoginExpired -> R.string.notification_login_expired
             Message.Plugin -> R.string.plugin_operation_failed
+            Message.AccountEdit -> R.string.account_edit_notification_error
         }

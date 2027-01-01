@@ -14,6 +14,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.logging.LogLevel
 import io.ktor.client.plugins.logging.Logging
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.http.encodedPath
 import kotlinx.serialization.json.Json
 import kotlin.experimental.ExperimentalObjCRefinement
 import kotlin.native.HiddenFromObjC
@@ -46,29 +47,45 @@ public fun ktorfit(
 @HiddenFromObjC
 public fun ktorClient(
     proxy: ProxyRef = ProxyRef.Global,
+    protectRequestHeaders: Boolean = false,
     config: HttpClientConfig<*>.() -> Unit = {
         install(ContentNegotiation) {
             nullableFallbackJson(JSON)
         }
     },
 ): HttpClient =
-    HttpClient(ProxyRoutingEngine(proxy)) {
+    HttpClient(ProxyRoutingEngine(proxy, protectRequestHeaders = protectRequestHeaders)) {
         config.invoke(this)
         install(Logging) {
             logger = FlareLogger
             filter {
-                (BuildConfig.debug || DebugRepository.isEnabled) && !it.isMediaUpload()
+                (BuildConfig.debug || DebugRepository.isEnabled) && !it.isMediaUpload() && !it.isPrivateWeiboRequest()
             }
+            // Upstream error bodies can echo custom credentials.
             level =
-                if (BuildConfig.debug) {
-                    LogLevel.ALL
-                } else {
-                    LogLevel.BODY
+                when {
+                    protectRequestHeaders -> LogLevel.NONE
+                    BuildConfig.debug -> LogLevel.ALL
+                    else -> LogLevel.BODY
                 }
         }
     }
 
 internal val httpClientEngine: HttpClientEngine get() = ProxyRoutingEngine(ProxyRef.Global)
+
+internal fun HttpRequestBuilder.isPrivateWeiboRequest(): Boolean =
+    url.host == "m.weibo.cn" &&
+        url.encodedPath in
+        setOf(
+            "/message/msglist",
+            "/api/chat/list",
+            "/api/chat/send",
+            "/api/chat/upload",
+            "/api/groupchat/list",
+            "/api/groupchat/send",
+            "/api/config",
+            "/api/remind/unread",
+        )
 
 // Logging's BODY mode collects the entire outgoing stream. Keep upload payloads out of it,
 // including X's base64 form chunks and the authenticated retry of a Bluesky upload.
@@ -78,6 +95,9 @@ internal fun HttpRequestBuilder.isMediaUpload(): Boolean {
         path.endsWith("com.atproto.repo.uploadBlob") ||
         path.endsWith("app.bsky.video.uploadVideo") ||
         path.endsWith("api/v1/media") || path.endsWith("api/v2/media") ||
+        path.endsWith("api/v1/accounts/update_credentials") ||
+        path.endsWith("1.1/account/update_profile_image.json") ||
+        path.endsWith("1.1/account/update_profile_banner.json") ||
         path.endsWith("drive/files/create") || path.endsWith("upload") || path.endsWith("statuses/uploadPic")
 }
 

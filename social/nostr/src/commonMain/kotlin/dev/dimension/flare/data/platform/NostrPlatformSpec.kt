@@ -4,7 +4,6 @@ import dev.dimension.flare.data.datasource.microblog.MicroblogDataSource
 import dev.dimension.flare.data.datasource.nostr.NostrDataSource
 import dev.dimension.flare.data.model.tab.TimelineSpec
 import dev.dimension.flare.model.MicroBlogKey
-import dev.dimension.flare.model.PlatformCapability
 import dev.dimension.flare.model.PlatformDataSourceContext
 import dev.dimension.flare.model.PlatformDeepLink
 import dev.dimension.flare.model.PlatformMetadata
@@ -31,7 +30,6 @@ public data object NostrPlatformSpec :
             agentAliases = listOf("nostr"),
         )
     public override val order: Int = 0
-    public override val capabilities: Set<PlatformCapability> = setOf(PlatformCapability.RelayManagement)
 
     override fun deepLinks(accountKey: MicroBlogKey): ImmutableList<PlatformDeepLink<*>> = persistentListOf()
 

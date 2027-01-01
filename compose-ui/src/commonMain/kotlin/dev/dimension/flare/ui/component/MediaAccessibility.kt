@@ -1,12 +1,9 @@
 package dev.dimension.flare.ui.component
 
 import androidx.compose.runtime.Composable
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.media_audio_no_description
-import dev.dimension.flare.compose.ui.media_image_no_alt
-import dev.dimension.flare.compose.ui.media_video_no_alt
 import dev.dimension.flare.ui.model.UiMedia
-import org.jetbrains.compose.resources.stringResource
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 
 @Composable
 public fun UiMedia.accessibleDescription(): String =
@@ -15,9 +12,9 @@ public fun UiMedia.accessibleDescription(): String =
             is UiMedia.Image,
             is UiMedia.Gif,
             is UiMedia.Ugoira,
-            -> stringResource(Res.string.media_image_no_alt)
+            -> composeString(ComposeUiString.media_image_no_alt)
 
-            is UiMedia.Video -> stringResource(Res.string.media_video_no_alt)
+            is UiMedia.Video -> composeString(ComposeUiString.media_video_no_alt)
 
-            is UiMedia.Audio -> stringResource(Res.string.media_audio_no_description)
+            is UiMedia.Audio -> composeString(ComposeUiString.media_audio_no_description)
         }

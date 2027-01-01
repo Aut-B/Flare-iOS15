@@ -10,12 +10,12 @@
 		avatarShape,
 	}: {
 		user: UiProfile;
-		placement: 'side' | 'inline' | 'quote';
+		placement: 'side' | 'inline' | 'quote' | 'reply';
 		avatarShape: TimelineAppearance['avatarShape'];
 	} = $props();
 
 	const deepLink = useDeepLink();
-	const avatarClickable = $derived(deepLink.canPerformClickEvent(user.clickEvent));
+	const avatarClickable = $derived(placement !== 'reply' && deepLink.canPerformClickEvent(user.clickEvent));
 
 	function performAvatarClick(event: MouseEvent): void {
 		if (!avatarClickable) return;
@@ -88,7 +88,8 @@
 		--avatar-size: 2.75rem;
 	}
 
-	.avatar-quote {
+	.avatar-quote,
+	.avatar-reply {
 		--avatar-size: 1.25rem;
 	}
 

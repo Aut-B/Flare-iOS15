@@ -7,14 +7,14 @@ import dev.dimension.flare.data.database.cache.mapper.isBottomEnd
 import dev.dimension.flare.data.datasource.microblog.paging.CacheableRemoteLoader
 import dev.dimension.flare.data.datasource.microblog.paging.PagingRequest
 import dev.dimension.flare.data.datasource.microblog.paging.PagingResult
-import dev.dimension.flare.data.network.xqt.XQTService
+import dev.dimension.flare.data.network.xqt.api.TweetApi
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.mapper.render
 
 internal class ArticleCommentsRemoteMediator(
     private val statusKey: MicroBlogKey,
-    private val service: XQTService,
+    private val service: TweetApi,
     private val accountKey: MicroBlogKey,
 ) : CacheableRemoteLoader<UiTimelineV2> {
     override val collapseReplyChains: Boolean = false
@@ -33,25 +33,21 @@ internal class ArticleCommentsRemoteMediator(
 
     private suspend fun loadPage(cursor: String?): PagingResult<UiTimelineV2> {
         val response =
-            service
-                .getTweetDetail(
-                    variables =
-                        TweetDetailRequest(
-                            focalTweetID = statusKey.id,
-                            cursor = cursor,
-                        ).encodeJson(),
-                ).body()
-                ?.data
-                ?.threadedConversationWithInjectionsV2
-                ?.instructions
-                .orEmpty()
+            service.getTweetDetail(
+                variables = TweetDetailRequest(focalTweetID = statusKey.id, cursor = cursor).encodeJson(),
+            )
+        check(response.isSuccessful) { "X TweetDetail failed with HTTP ${response.code}" }
+        val body = checkNotNull(response.body()) { "X TweetDetail returned no response" }
+        check(body.errors.isNullOrEmpty()) { "X TweetDetail failed: ${body.errors?.firstOrNull()?.message}" }
+
+        val instructions = body.data.threadedConversationWithInjectionsV2.instructions
         val comments =
-            response
+            instructions
                 .conversationTweets()
                 .mapNotNull { it.render(accountKey) }
-        val nextKey = response.cursor()
+        val nextKey = instructions.cursor()
         return PagingResult(
-            endOfPaginationReached = response.isBottomEnd() || comments.isEmpty() || nextKey == null,
+            endOfPaginationReached = instructions.isBottomEnd() || comments.isEmpty() || nextKey == null,
             data = comments,
             nextKey = nextKey,
         )

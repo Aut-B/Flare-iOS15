@@ -33,9 +33,9 @@ struct TimelineContent {
         }
         var renderHash: Int32 {
             switch self {
-            case .post(let item): item.renderHash
+            case .post(let item): item.liveRenderHash
             case .user(let item): Int32(truncatingIfNeeded: item.hash)
-            case .media(let item): item.status.renderHash
+            case .media(let item): item.status.liveRenderHash
             }
         }
         var post: UiTimelineV2? {
@@ -61,6 +61,7 @@ struct TimelineContent {
     var state: State = .unbound
     var items: [Item?] = []
     var header: UiState<UiTimelineV2>?
+    var leadingPosts: [Item] = []
     var key: AnyHashable?
     var isRefreshing = false
     var footer: Footer = .none
@@ -73,11 +74,25 @@ struct TimelineContent {
         if state == .unbound, let header, case .loading = onEnum(of: header) { return true }
         return false
     }
-    var hasPosts: Bool { kind == .timeline && (state == .loaded || header != nil) }
+    var hasPosts: Bool { kind == .timeline && (state == .loaded || header != nil || !leadingPosts.isEmpty) }
 
-    static func timeline(_ data: PagingState<UiTimelineV2>?, header: UiState<UiTimelineV2>?, key: AnyHashable?) -> Self {
+    func bookmarkIndex(for position: TimelineReadingPosition) -> Int? {
+        if let itemKey = position.itemKey {
+            return items.firstIndex { $0?.post?.stableItemKey == itemKey }
+        }
+        return Int(position.index)
+    }
+
+    static func timeline(
+        _ data: PagingState<UiTimelineV2>?,
+        header: UiState<UiTimelineV2>?,
+        leadingPosts: [UiTimelineV2] = [],
+        key: AnyHashable?
+    ) -> Self {
         var content = adapt(data, kind: .timeline, item: Item.post)
         content.header = header
+        var ids = Set<String>()
+        content.leadingPosts = leadingPosts.map(Item.post).filter { ids.insert($0.id).inserted }
         content.key = key
         return content
     }

@@ -71,10 +71,10 @@ public data object FanboxPlatformSpec :
         FanboxDataSource(
             accountKey = context.accountKey,
             credentialFlow = context.credentialFlow(FanboxCredential.serializer()),
-            updateCredential = { credential ->
-                context.updateCredential(
+            mutateCredential = { update ->
+                context.mutateCredential(
                     serializer = FanboxCredential.serializer(),
-                    credential = credential,
+                    update = update,
                 )
             },
         )

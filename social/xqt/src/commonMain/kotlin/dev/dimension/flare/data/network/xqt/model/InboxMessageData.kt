@@ -35,7 +35,7 @@ import kotlinx.serialization.Serializable
  * @param replyData
  */
 @Serializable
-internal data class InboxMessageData(
+internal class InboxMessageData(
     @SerialName(value = "id")
     val id: kotlin.String? = null,
     @SerialName(value = "time")

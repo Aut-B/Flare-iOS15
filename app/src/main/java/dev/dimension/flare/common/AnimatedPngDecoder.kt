@@ -10,6 +10,7 @@ import coil3.fetch.SourceFetchResult
 import coil3.request.Options
 import com.github.penfeizhou.animation.apng.APNGDrawable
 import com.github.penfeizhou.animation.apng.decode.APNGParser
+import dev.dimension.flare.ui.component.staticFirstFrame
 
 internal class AnimatedPngDecoder(
     private val source: ImageSource,
@@ -27,7 +28,7 @@ internal class AnimatedPngDecoder(
             options: Options,
             imageLoader: ImageLoader,
         ): Decoder? =
-            if (APNGParser.isAPNG(result.source.file().toString())) {
+            if (!options.staticFirstFrame && APNGParser.isAPNG(result.source.file().toString())) {
                 AnimatedPngDecoder(result.source)
             } else {
                 null

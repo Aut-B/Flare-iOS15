@@ -1,6 +1,7 @@
 package dev.dimension.flare.data.datasource.microblog
 
 import androidx.compose.runtime.Immutable
+import de.cketti.codepoints.deluxe.codePointSequence
 import dev.dimension.flare.common.CacheData
 import dev.dimension.flare.model.MicroBlogKey
 import dev.dimension.flare.ui.model.UiEmoji
@@ -14,6 +15,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlin.native.HiddenFromObjC
 
 @Immutable
 public data class ComposeConfig public constructor(
@@ -24,6 +26,8 @@ public data class ComposeConfig public constructor(
     val contentWarning: ContentWarning? = null,
     val visibility: Visibility? = null,
     val language: Language? = null,
+    val supportedTypes: Set<ComposeType> = ComposeType.entries.toSet(),
+    val canRestrictReplies: Boolean = false,
 ) {
     @Immutable
     public class Text private constructor(
@@ -353,10 +357,26 @@ public data class ComposeConfig public constructor(
     @Immutable
     public data class Poll public constructor(
         val maxOptions: Int,
+        val allowsMultiple: Boolean = true,
+        val maxOptionLength: Int? = null,
+        val allowsMedia: Boolean = true,
     ) {
+        public fun validOptions(options: List<String>): List<String>? {
+            val choices = options.map(String::trim).filter(String::isNotEmpty)
+            return choices.takeIf {
+                it.size in 2..maxOptions &&
+                    (maxOptionLength == null || it.all { choice -> choice.codePointSequence().count() <= maxOptionLength })
+            }
+        }
+
+        public fun canPublishOptions(options: List<String>): Boolean = validOptions(options) != null
+
         internal fun merge(other: Poll): Poll =
             Poll(
                 maxOptions = minOf(maxOptions, other.maxOptions),
+                allowsMultiple = allowsMultiple && other.allowsMultiple,
+                maxOptionLength = listOfNotNull(maxOptionLength, other.maxOptionLength).minOrNull(),
+                allowsMedia = allowsMedia && other.allowsMedia,
             )
     }
 
@@ -459,11 +479,14 @@ public data class ComposeConfig public constructor(
             contentWarning = contentWarning,
             visibility = visibility,
             language = language,
+            supportedTypes = supportedTypes intersect other.supportedTypes,
+            canRestrictReplies = canRestrictReplies || other.canRestrictReplies,
         )
     }
 }
 
 /** Null is unrestricted; an empty intersection permits no media. */
+@HiddenFromObjC
 public fun intersectMimeTypeConstraints(
     first: Set<String>?,
     second: Set<String>?,

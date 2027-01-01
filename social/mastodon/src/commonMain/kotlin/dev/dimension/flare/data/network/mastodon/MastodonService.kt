@@ -24,9 +24,11 @@ import dev.dimension.flare.data.network.mastodon.api.createSearchResources
 import dev.dimension.flare.data.network.mastodon.api.createStatusResources
 import dev.dimension.flare.data.network.mastodon.api.createTimelineResources
 import dev.dimension.flare.data.network.mastodon.api.createTrendsResources
+import dev.dimension.flare.data.network.mastodon.api.model.Account
 import dev.dimension.flare.data.network.mastodon.api.model.MastodonPagingConverterFactory
 import dev.dimension.flare.data.network.mastodon.api.model.MediaAttachments
 import dev.dimension.flare.data.network.mastodon.api.model.UploadResponse
+import io.ktor.client.HttpClientConfig
 import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.api.createClientPlugin
@@ -73,12 +75,16 @@ private fun config(
     install(MastodonHeaderPlugin) {
         this.accessTokenFlow = accessTokenFlow
     }
+    installMastodonErrorHandler()
+}
+
+internal fun HttpClientConfig<*>.installMastodonErrorHandler() {
     HttpResponseValidator {
         handleResponseExceptionWithRequest { exception, _ ->
             if (exception is ResponseException) {
                 exception.response
                     .bodyAsText()
-                    .toMastodonExceptionOrNull()
+                    .toMastodonExceptionOrNull(statusCode = exception.response.status.value)
                     ?.let {
                         throw it
                     }
@@ -86,6 +92,76 @@ private fun config(
         }
     }
 }
+
+internal data class MastodonCredentialsUpdate(
+    val displayName: String? = null,
+    val note: String? = null,
+    val locked: Boolean? = null,
+    val bot: Boolean? = null,
+    val discoverable: Boolean? = null,
+    val privacy: String? = null,
+    val sensitive: Boolean? = null,
+    val fields: List<Pair<String, String>>? = null,
+    val avatar: UploadMedia? = null,
+    val header: UploadMedia? = null,
+    val clearAvatar: Boolean = false,
+    val clearHeader: Boolean = false,
+) {
+    val hasChanges: Boolean
+        get() =
+            displayName != null ||
+                note != null ||
+                locked != null ||
+                bot != null ||
+                discoverable != null ||
+                privacy != null ||
+                sensitive != null ||
+                fields != null ||
+                avatar != null ||
+                header != null ||
+                clearAvatar ||
+                clearHeader
+}
+
+internal suspend fun AccountResources.updateCredentialsMultipart(
+    update: MastodonCredentialsUpdate,
+): Account =
+    coroutineScope {
+        val multipart =
+            MultiPartFormDataContent(
+                formData {
+                    update.displayName?.let { append("display_name", it) }
+                    update.note?.let { append("note", it) }
+                    update.locked?.let { append("locked", it.toString()) }
+                    update.bot?.let { append("bot", it.toString()) }
+                    update.discoverable?.let { append("discoverable", it.toString()) }
+                    update.privacy?.let { append("source[privacy]", it) }
+                    update.sensitive?.let { append("source[sensitive]", it.toString()) }
+                    update.fields?.let { fields ->
+                        if (fields.isEmpty()) {
+                            append("fields_attributes[0][name]", "")
+                            append("fields_attributes[0][value]", "")
+                        } else {
+                            fields.forEachIndexed { index, (name, value) ->
+                                append("fields_attributes[$index][name]", name)
+                                append("fields_attributes[$index][value]", value)
+                            }
+                        }
+                    }
+                    if (update.avatar != null) {
+                        appendMedia("avatar", update.avatar, this@coroutineScope)
+                    } else if (update.clearAvatar) {
+                        append("avatar", "")
+                    }
+                    if (update.header != null) {
+                        appendMedia("header", update.header, this@coroutineScope)
+                    } else if (update.clearHeader) {
+                        append("header", "")
+                    }
+                },
+            )
+        updateCredentials(multipart)
+    }
 
 internal class MastodonService(
     baseUrl: String,
@@ -130,4 +206,8 @@ internal class MastodonService(
                 )
             upload(multipart)
         }
+
+    suspend fun updateCredentials(
+        update: MastodonCredentialsUpdate,
+    ): Account = updateCredentialsMultipart(update)
 }

@@ -14,7 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +28,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Switch
@@ -35,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,22 +44,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import compose.icons.FontAwesomeIcons
 import compose.icons.fontawesomeicons.Solid
 import compose.icons.fontawesomeicons.solid.Language
 import dev.dimension.flare.R
+import dev.dimension.flare.data.datastore.model.AgentOpenAIApi
 import dev.dimension.flare.ui.component.BackButton
 import dev.dimension.flare.ui.component.FlareDropdownMenu
 import dev.dimension.flare.ui.component.FlareLargeFlexibleTopAppBar
 import dev.dimension.flare.ui.component.FlareScaffold
 import dev.dimension.flare.ui.component.RichText
+import dev.dimension.flare.ui.component.resolveText
 import dev.dimension.flare.ui.component.status.ListEmptyView
 import dev.dimension.flare.ui.model.UiState
-import dev.dimension.flare.ui.model.onError
 import dev.dimension.flare.ui.model.onLoading
 import dev.dimension.flare.ui.model.onSuccess
 import dev.dimension.flare.ui.presenter.invoke
@@ -112,7 +112,14 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
             states.forEach { state ->
                 val serverTitle = stringResource(id = R.string.settings_ai_config_server)
                 val serverHint = stringResource(id = R.string.settings_ai_config_server_hint)
-                val serverRequirementHint = stringResource(id = R.string.settings_ai_config_server_url_requirement)
+                val serverRequirementHint =
+                    stringResource(
+                        if (state.isAgentConfig) {
+                            R.string.settings_ai_config_agent_server_url_requirement
+                        } else {
+                            R.string.settings_ai_config_server_url_requirement
+                        },
+                    )
                 val apiKeyTitle = stringResource(id = R.string.settings_ai_config_api_key)
                 val apiKeyHint = stringResource(id = R.string.settings_ai_config_api_key_hint)
                 val contextWindowTitle = stringResource(id = R.string.settings_ai_config_context_window)
@@ -127,6 +134,20 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                         is UiState.Error -> true
                         is UiState.Success -> openAIModels.data.isEmpty()
                         is UiState.Loading -> false
+                    }
+                LaunchedEffect(shouldShowManualModelInput) {
+                    if (shouldShowManualModelInput) {
+                        state.setShowModelDropdown(false)
+                    }
+                }
+                val modelLoadError =
+                    (state.openAIModels as? UiState.Error)?.let { error ->
+                        val prefix = stringResource(id = R.string.settings_ai_config_model_error)
+                        val detail =
+                            error.throwable.message
+                                ?.trim()
+                                .orEmpty()
+                        if (detail.isBlank()) prefix else "$prefix: $detail"
                     }
                 Text(
                     stringResource(
@@ -162,11 +183,38 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                     )
                     SegmentedListItem(
                         onClick = { state.setUseSharedConfig(!state.useSharedConfig) },
-                        shapes = ListItemDefaults.last(),
+                        shapes = ListItemDefaults.item(),
                         content = { Text(stringResource(R.string.settings_ai_config_use_shared)) },
                         supportingContent = { Text(stringResource(R.string.settings_ai_config_use_shared_description)) },
                         trailingContent = {
                             Switch(checked = state.useSharedConfig, onCheckedChange = state::setUseSharedConfig)
+                        },
+                    )
+                    var showApiDropdown by remember { mutableStateOf(false) }
+                    SegmentedListItem(
+                        onClick = { showApiDropdown = true },
+                        shapes = ListItemDefaults.last(),
+                        content = { Text(stringResource(R.string.settings_ai_config_agent_api)) },
+                        trailingContent = {
+                            Box {
+                                TextButton(onClick = { showApiDropdown = true }) {
+                                    Text(agentOpenAIApiLabel(state.agentOpenAIApi))
+                                }
+                                FlareDropdownMenu(
+                                    expanded = showApiDropdown,
+                                    onDismissRequest = { showApiDropdown = false },
+                                ) {
+                                    state.supportedAgentOpenAIApis.forEach { api ->
+                                        DropdownMenuItem(
+                                            text = { Text(agentOpenAIApiLabel(api)) },
+                                            onClick = {
+                                                state.setAgentOpenAIApi(api)
+                                                showApiDropdown = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
                         },
                     )
                     Spacer(modifier = Modifier.height(12.dp))
@@ -262,6 +310,9 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                             placeholder = apiKeyHint,
                             onConfirm = state::setOpenAIApiKey,
                         )
+                    }
+                    AnimatedVisibility(visible = state.aiType == AiTypeOption.OpenAI) {
+                        AiConfigHeadersSetting(state.openAIHeaders, ListItemDefaults.item()) { state.setOpenAIHeaders(it) }
                     }
                     AnimatedVisibility(visible = state.aiType == AiTypeOption.OpenAI) {
                         SegmentedListItem(
@@ -412,12 +463,16 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                                         Text(
                                             text =
                                                 state.openAIModel.ifBlank {
-                                                    stringResource(id = R.string.settings_ai_config_model_select)
+                                                    if (state.openAIModels is UiState.Loading) {
+                                                        stringResource(id = R.string.settings_ai_config_model_loading)
+                                                    } else {
+                                                        stringResource(id = R.string.settings_ai_config_model_select)
+                                                    }
                                                 },
                                         )
                                     }
                                     FlareDropdownMenu(
-                                        expanded = state.showModelDropdown,
+                                        expanded = state.showModelDropdown && !shouldShowManualModelInput,
                                         onDismissRequest = {
                                             state.setShowModelDropdown(false)
                                         },
@@ -426,12 +481,6 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                                             .onLoading {
                                                 DropdownMenuItem(
                                                     text = { Text(stringResource(id = R.string.settings_ai_config_model_loading)) },
-                                                    onClick = {},
-                                                    enabled = false,
-                                                )
-                                            }.onError {
-                                                DropdownMenuItem(
-                                                    text = { Text(stringResource(id = R.string.settings_ai_config_model_error)) },
                                                     onClick = {},
                                                     enabled = false,
                                                 )
@@ -465,6 +514,8 @@ internal fun AiConfigScreen(onBack: () -> Unit) {
                             value = state.openAIModel,
                             shapes = ListItemDefaults.last(),
                             placeholder = modelPlaceholder,
+                            errorMessage = modelLoadError,
+                            onRetry = if (modelLoadError != null) state::reloadOpenAIModels else null,
                             onConfirm = state::setOpenAIModel,
                         )
                     }
@@ -594,6 +645,14 @@ private fun presenter(agentConfig: Boolean = false) =
     }
 
 @Composable
+private fun agentOpenAIApiLabel(api: AgentOpenAIApi): String =
+    when (api) {
+        AgentOpenAIApi.Auto -> stringResource(R.string.settings_ai_config_agent_api_auto)
+        AgentOpenAIApi.Responses -> "Responses"
+        AgentOpenAIApi.ChatCompletions -> "Chat Completions"
+    }
+
+@Composable
 private fun openAIReasoningEffortLabel(option: AiReasoningEffortOption): String =
     when (option) {
         AiReasoningEffortOption.Default -> stringResource(id = R.string.settings_ai_config_reasoning_effort_default)
@@ -637,7 +696,9 @@ internal fun TextEditDialog(
     singleLine: Boolean = false,
     isValid: (String) -> Boolean = { true },
 ) {
+    val secretState = remember(value) { TextFieldState(initialText = value) }
     var text by remember(value) { mutableStateOf(value) }
+    val currentText = if (suggestions.isEmpty() && secret) secretState.text.toString() else text
     var showSuggestions by remember(value) { mutableStateOf(false) }
     val filteredSuggestions =
         remember(text, suggestions) {
@@ -653,21 +714,31 @@ internal fun TextEditDialog(
         text = {
             Column {
                 if (suggestions.isEmpty()) {
-                    OutlinedTextField(
-                        value = text,
-                        onValueChange = {
-                            text = it
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = singleLine,
-                        visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
-                        keyboardOptions = if (secret) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
-                        placeholder = {
-                            if (placeholder.isNotBlank()) {
-                                Text(text = placeholder)
-                            }
-                        },
-                    )
+                    if (secret) {
+                        OutlinedSecureTextField(
+                            state = secretState,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = {
+                                if (placeholder.isNotBlank()) {
+                                    Text(text = placeholder)
+                                }
+                            },
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = text,
+                            onValueChange = {
+                                text = it
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = singleLine,
+                            placeholder = {
+                                if (placeholder.isNotBlank()) {
+                                    Text(text = placeholder)
+                                }
+                            },
+                        )
+                    }
                 } else {
                     ExposedDropdownMenuBox(
                         expanded = showSuggestions && filteredSuggestions.isNotEmpty(),
@@ -723,7 +794,7 @@ internal fun TextEditDialog(
             }
         },
         confirmButton = {
-            TextButton(enabled = isValid(text), onClick = { onConfirm(text) }) {
+            TextButton(enabled = isValid(currentText), onClick = { onConfirm(currentText) }) {
                 Text(text = stringResource(id = android.R.string.ok))
             }
         },
@@ -771,7 +842,9 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
             val libreTranslateApiKeyTitle = stringResource(id = R.string.settings_ai_config_translate_provider_libretranslate_api_key)
             val excludedLanguagesTitle = stringResource(id = R.string.settings_translation_auto_excluded_languages)
             val emptyPlaceholder = stringResource(id = R.string.settings_ai_config_value_empty_placeholder)
-            val hasProviderSettings = state.translateProvider != TranslateProviderOption.GoogleWeb
+            val hasProviderSettings =
+                state.translateProvider != TranslateProviderOption.GoogleWeb &&
+                    state.translateProvider != TranslateProviderOption.IndexTranslate
             SegmentedListItem(
                 checked = state.showProviderDropdown,
                 onCheckedChange = { checked ->
@@ -795,7 +868,17 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
                             },
                         ) {
                             Text(
-                                text = translateProviderOptionLabel(state.translateProvider),
+                                text =
+                                    state.pluginTranslateProviders
+                                        .firstOrNull { it.pluginId == state.selectedTranslationPluginId }
+                                        ?.name
+                                        ?.resolveText()
+                                        ?: state.selectedTranslationPluginId?.let {
+                                            "$it (${stringResource(
+                                                R.string.plugin_operation_failed,
+                                            )})"
+                                        }
+                                        ?: translateProviderOptionLabel(state.translateProvider),
                             )
                         }
                         FlareDropdownMenu(
@@ -814,6 +897,12 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
                                         state.selectTranslateProvider(provider)
                                     },
                                 )
+                            }
+                            state.pluginTranslateProviders.forEach { plugin ->
+                                DropdownMenuItem(text = { Text(plugin.name.resolveText()) }, onClick = {
+                                    state.setShowProviderDropdown(false)
+                                    state.selectTranslationPlugin(plugin.pluginId)
+                                })
                             }
                         }
                     }
@@ -1153,7 +1242,7 @@ internal fun TranslationConfigScreen(onBack: () -> Unit) {
                             )
                         }
 
-                        TranslateProviderOption.GoogleWeb -> {}
+                        TranslateProviderOption.GoogleWeb, TranslateProviderOption.Plugin, TranslateProviderOption.IndexTranslate -> {}
                     }
                 }
             }
@@ -1242,7 +1331,9 @@ private enum class TranslationEditField {
 @Composable
 private fun translateProviderOptionLabel(provider: TranslateProviderOption): String =
     when (provider) {
+        TranslateProviderOption.Plugin -> stringResource(R.string.settings_plugins_title)
         TranslateProviderOption.AI -> stringResource(id = R.string.settings_ai_config_translate_provider_ai)
+        TranslateProviderOption.IndexTranslate -> stringResource(id = R.string.settings_ai_config_translate_provider_index_translate)
         TranslateProviderOption.GoogleWeb -> stringResource(id = R.string.settings_ai_config_translate_provider_google_web)
         TranslateProviderOption.DeepL -> stringResource(id = R.string.settings_ai_config_translate_provider_deepl)
         TranslateProviderOption.GoogleCloud -> stringResource(id = R.string.settings_ai_config_translate_provider_google_cloud)

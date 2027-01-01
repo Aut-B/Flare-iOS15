@@ -1,8 +1,15 @@
 
+import dev.dimension.flare.buildlogic.SkikoOs
+import dev.dimension.flare.buildlogic.UnpackSkikoRuntimeAllTask
+import dev.dimension.flare.buildlogic.detectSkikoTargetOrNull
+import dev.dimension.flare.buildlogic.verifyPackagedSkikoRuntime
 import io.github.kdroidfilter.nucleus.desktop.application.dsl.AppImageCategory
 import io.github.kdroidfilter.nucleus.desktop.application.dsl.CompressionLevel
-import java.util.Properties
+import io.github.kdroidfilter.nucleus.desktop.application.dsl.TargetFormat
+import io.github.kdroidfilter.nucleus.desktop.application.tasks.AbstractJPackageTask
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.jetbrains.compose.compose
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -145,9 +152,9 @@ nucleus.application {
         // Higher compression level can cause laggy for linux AppImage
         compressionLevel = CompressionLevel.Store
         targetFormats(
-            io.github.kdroidfilter.nucleus.desktop.application.dsl.TargetFormat.Pkg,
-            io.github.kdroidfilter.nucleus.desktop.application.dsl.TargetFormat.AppImage,
-            io.github.kdroidfilter.nucleus.desktop.application.dsl.TargetFormat.AppX,
+            TargetFormat.Pkg,
+            TargetFormat.AppImage,
+            TargetFormat.AppX,
         )
         packageName = "Flare"
         packageVersion = desktopVersionName
@@ -167,7 +174,7 @@ nucleus.application {
                 "-Dapple.awt.application.appearance=system",
             )
 
-            val resRoot = rootProject.file("compose-ui/src/commonMain/composeResources")
+            val resRoot = rootProject.file("compose-ui/src/strings")
             val locales = resRoot.listFiles()
                 ?.filter { it.isDirectory && it.name.startsWith("values-") }
                 ?.map {
@@ -255,6 +262,85 @@ $localizationsXml
     }
 }
 
+detectSkikoTargetOrNull()?.let { skikoTarget ->
+    val skikoRuntimeClasspathJars =
+        configurations.named("runtimeClasspath").map { configuration ->
+            configuration.incoming
+                .artifactView {
+                    componentFilter { identifier ->
+                        identifier is ModuleComponentIdentifier &&
+                            identifier.group == "org.jetbrains.skiko" &&
+                            identifier.module.startsWith("skiko-awt-runtime")
+                    }
+                }.files
+        }
+
+    fun registerUnpackSkikoTask(
+        name: String,
+        sandboxed: Boolean,
+        outputSubdir: String,
+    ) = tasks.register<UnpackSkikoRuntimeAllTask>(name) {
+        skikoRuntimeJars.from(skikoRuntimeClasspathJars)
+        target.set(skikoTarget)
+        this.sandboxed.set(sandboxed)
+        outputDirectory.set(layout.buildDirectory.dir("generated/skiko-runtime-all/$outputSubdir"))
+    }
+
+    // Temporary workaround until desktopApp is replaced or Nucleus is upgraded past 1.15.7:
+    // Compose Multiplatform 1.13.0 bundles Skiko natives in skiko-awt-runtime-all, which
+    // Nucleus 1.15.7's AbstractJPackageTask does not unpack for -Dskiko.library.path.
+    val unpackSkikoRuntimeAllForSandboxing =
+        registerUnpackSkikoTask(
+            name = "unpackSkikoRuntimeAllForSandboxing",
+            sandboxed = true,
+            outputSubdir = "sandboxed",
+        )
+    val unpackSkikoRuntimeAllForNonSandboxed =
+        registerUnpackSkikoTask(
+            name = "unpackSkikoRuntimeAllForNonSandboxed",
+            sandboxed = false,
+            outputSubdir = "non-sandboxed",
+        )
+    val unpackedNonSandboxedSkikoFiles =
+        fileTree(unpackSkikoRuntimeAllForNonSandboxed.flatMap { it.outputDirectory }) {
+            builtBy(unpackSkikoRuntimeAllForNonSandboxed)
+        }
+
+    afterEvaluate {
+        tasks.withType<Sync>().configureEach {
+            if (name.endsWith("SandboxedAppResources")) {
+                dependsOn(unpackSkikoRuntimeAllForSandboxing)
+                from(unpackSkikoRuntimeAllForSandboxing.flatMap { it.outputDirectory })
+            }
+        }
+
+        tasks.withType<AbstractJPackageTask>().configureEach {
+            if (skikoTarget.os == SkikoOs.WINDOWS && sandboxingEnabled.get()) {
+                // Nucleus moves the AppX DLL from its JAR to the app's resources directory.
+                launcherJvmArgs.add("-Dfr.acinq.secp256k1.lib.path=\$APPDIR/resources")
+            }
+            if (!sandboxingEnabled.get() && !packageFromUberJar.getOrElse(false)) {
+                dependsOn(unpackSkikoRuntimeAllForNonSandboxed)
+                files.from(unpackedNonSandboxedSkikoFiles)
+            }
+            if (targetFormat == TargetFormat.RawAppImage) {
+                val destDir = destinationDir
+                val pkgName = packageName
+                val isSandboxed = sandboxingEnabled
+                val target = skikoTarget
+                doLast {
+                    verifyPackagedSkikoRuntime(
+                        destinationDir = destDir.get().asFile,
+                        packageName = pkgName.get(),
+                        target = target,
+                        sandboxed = isSandboxed.get(),
+                    )
+                }
+            }
+        }
+    }
+}
+
 compose.resources {
     packageOfResClass = "dev.dimension.flare"
 }
@@ -304,6 +390,14 @@ val compileFoundationModelsBridge = tasks.register<Exec>("compileFoundationModel
 }
 
 tasks.test {
+    val isolatedTmpDir = layout.buildDirectory.dir("tmp/test-tmpdir")
+    inputs.property("isolatedTmpDirName", "test-tmpdir")
+    doFirst {
+        val dir = isolatedTmpDir.get().asFile
+        dir.deleteRecursively()
+        dir.mkdirs()
+    }
+    systemProperty("java.io.tmpdir", isolatedTmpDir.get().asFile.absolutePath)
     testLogging.exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
 }
 

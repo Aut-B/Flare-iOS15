@@ -33,6 +33,7 @@ import androidx.navigation3.runtime.rememberDecoratedNavEntries
 import androidx.navigation3.scene.DialogSceneStrategy
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.dimension.flare.ui.component.BottomSheetSceneStrategy
+import dev.dimension.flare.ui.component.rememberIsInMultiWindowMode
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test

@@ -52,4 +52,23 @@ final class MediaViewerPostSummaryStateTests: XCTestCase {
         XCTAssertEqual(summary.height, 133)
         XCTAssertFalse(summary.measure(132.8))
     }
+
+    func testTopPaddingClearsGrabberAcrossAllMediaConfigurations() {
+        XCTAssertEqual(
+            MediaViewerPostSummaryState.topPadding(showsVideoControls: true, showsPageIndicator: false),
+            22
+        )
+        XCTAssertEqual(
+            MediaViewerPostSummaryState.topPadding(showsVideoControls: true, showsPageIndicator: true),
+            22
+        )
+        XCTAssertEqual(
+            MediaViewerPostSummaryState.topPadding(showsVideoControls: false, showsPageIndicator: true),
+            22
+        )
+        XCTAssertEqual(
+            MediaViewerPostSummaryState.topPadding(showsVideoControls: false, showsPageIndicator: false),
+            22
+        )
+    }
 }

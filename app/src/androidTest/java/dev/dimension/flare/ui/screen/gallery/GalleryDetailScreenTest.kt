@@ -105,6 +105,8 @@ class GalleryDetailScreenTest {
                         detail = detail,
                         comments = emptyItems,
                         recommendations = emptyItems,
+                        translationBar = null,
+                        onTranslationBarClick = {},
                         navigate = { error("Bookmark must use the app URI handler") },
                         contentPadding = PaddingValues(),
                         showInfoSheet = showInfoSheet,

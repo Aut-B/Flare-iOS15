@@ -5,3 +5,6 @@ import kotlin.native.HiddenFromObjC
 
 @HiddenFromObjC
 public expect fun createDatabaseDriver(): SQLiteDriver
+
+@HiddenFromObjC
+internal expect fun createCacheDatabaseDriver(): SQLiteDriver

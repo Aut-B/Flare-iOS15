@@ -13,11 +13,20 @@ internal interface AccountDao {
     @Query("SELECT * FROM DbAccount WHERE platform_type IN (:platformIds) ORDER BY last_active DESC LIMIT 1")
     fun activeAccount(platformIds: List<String>): Flow<DbAccount?>
 
+    @Query("SELECT * FROM DbAccount WHERE platform_type IN (:platformIds) ORDER BY last_active DESC LIMIT 1")
+    suspend fun getActiveAccount(platformIds: List<String>): DbAccount?
+
     @Query("SELECT * FROM DbAccount ORDER BY sort_id")
     fun sortedAccounts(): Flow<List<DbAccount>>
 
+    @Query("SELECT * FROM DbAccount ORDER BY sort_id")
+    suspend fun getSortedAccounts(): List<DbAccount>
+
     @Query("SELECT * FROM DbAccount")
     fun allAccounts(): Flow<List<DbAccount>>
+
+    @Query("SELECT * FROM DbAccount")
+    suspend fun getAllAccounts(): List<DbAccount>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(account: DbAccount)
@@ -33,6 +42,9 @@ internal interface AccountDao {
 
     @Query("SELECT * FROM DbAccount WHERE account_key = :accountKey")
     suspend fun getAccount(accountKey: MicroBlogKey): DbAccount?
+
+    @Query("SELECT session_id FROM DbAccount WHERE account_key = :accountKey")
+    suspend fun getSessionId(accountKey: MicroBlogKey): String?
 
     @Query("DELETE FROM DbAccount WHERE account_key = :accountKey")
     suspend fun delete(accountKey: MicroBlogKey)

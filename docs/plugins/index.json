@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "dev.maxlec.zhihu",
+      "name": "知乎",
+      "description": "知乎热榜、推荐、关注动态与回答/文章详情",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Zhihu",
+          "description": "Zhihu hot list, recommendations, following feed, and answer/article details"
+        },
+        "zh-Hans": {
+          "name": "知乎",
+          "description": "知乎热榜、推荐、关注动态与回答/文章详情"
+        }
+      },
+      "repository": "https://github.com/anamaxlec/flare-zhihu-plugin",
+      "icon": "https://raw.githubusercontent.com/anamaxlec/flare-zhihu-plugin/557b6195db413fecc65468195c6646c668b64d64/assets/icon.png",
+      "version": "0.3.0",
+      "updatedAt": "2026-12-12",
+      "commitSha": "491d9f4da7f0015c2b910104ea507492c0b2c9eb"
+    },
+    {
+      "id": "dev.maxlec.tieba",
+      "name": "贴吧",
+      "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Baidu Tieba",
+          "description": "Read-only Baidu Tieba browsing with guest access, forum/post search, and nested comment replies (requires Flare 1.8.1+)"
+        },
+        "zh-Hans": {
+          "name": "贴吧",
+          "description": "百度贴吧只读浏览，支持游客访问、搜吧搜帖与楼中楼阅读（需 Flare 1.8.1+）"
+        }
+      },
+      "repository": "https://github.com/anamaxlec/flare-tieba-plugin",
+      "icon": "https://raw.githubusercontent.com/anamaxlec/flare-tieba-plugin/7d018f7d74acb93a6809b70dbd8a7a7241dd9bb8/assets/icon.png",
+      "version": "0.3.1",
+      "updatedAt": "2026-12-19",
+      "commitSha": "ced5805a1ac83b75613b5ca3d6b618e6992ac966"
+    },
+    {
+      "id": "dev.maxlec.reddit",
+      "name": "Reddit",
+      "description": "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知",
+      "defaultLocale": "en",
+      "localizations": {
+        "en": {
+          "name": "Reddit",
+          "description": "Read-only Reddit browsing: home, popular, subscribed communities, sorted and nested comments, search, profiles, and notifications"
+        },
+        "zh-Hans": {
+          "name": "Reddit",
+          "description": "Reddit 只读浏览：首页、热门、订阅社区、评论排序与楼中楼、搜索、主页与通知"
+        }
+      },
+      "repository": "https://github.com/anamaxlec/flare-reddit-plugin",
+      "icon": "https://raw.githubusercontent.com/anamaxlec/flare-reddit-plugin/9f27b182789d841a67b170730b6f575c25aa58d5/assets/icon.png",
+      "version": "0.2.0",
+      "updatedAt": "2026-12-12",
+      "commitSha": "9f27b182789d841a67b170730b6f575c25aa58d5"
+    },
+    {
+      "id": "dev.maxlec.bilibili",
+      "name": "哔哩哔哩",
+      "description": "哔哩哔哩只读插件，支持关注动态、UP 主空间、视频和评论",
+      "repository": "https://github.com/anamaxlec/flare-bilibili-plugin",
+      "icon": "https://raw.githubusercontent.com/anamaxlec/flare-bilibili-plugin/2ea5827991ef14906a8c68c5de64d6bda24e22a4/assets/icon.png",
+      "version": "0.2.0",
+      "updatedAt": "2026-12-21",
+      "commitSha": "2ea5827991ef14906a8c68c5de64d6bda24e22a4",
+      "defaultLocale": "zh-Hans",
+      "localizations": {
+        "en": {
+          "name": "Bilibili",
+          "description": "Videos, creator updates and comments"
+        },
+        "zh-Hans": {
+          "name": "哔哩哔哩",
+          "description": "看视频、读动态、逛评论区"
+        }
+      }
+    }
+  ]
+}

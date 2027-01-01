@@ -2,6 +2,7 @@
 	import AppBackButton from '$lib/components/AppBackButton.svelte';
 	import AppTopBar from '$lib/components/AppTopBar.svelte';
 	import FaIcon from '$lib/components/FaIcon.svelte';
+	import AiConfigHeadersSetting from '$lib/components/settings/AiConfigHeadersSetting.svelte';
 	import { m } from '$lib/paraglide/messages.js';
 	import {
 		createAiConfigPresenter,
@@ -142,23 +143,43 @@
 									/>
 								</label>
 
-								<label class="form-control">
-									<span class="label-text">{m.settingsAiModel()}</span>
-									<input
-										class="input input-bordered w-full"
-										type="text"
-										list={ai.isAgentConfig ? 'agent-model-suggestions' : 'openai-model-suggestions'}
-										value={ai.openAIModel}
-										onchange={(event) => ai.setOpenAIModel(textValue(event))}
-									/>
-									<datalist id={ai.isAgentConfig ? 'agent-model-suggestions' : 'openai-model-suggestions'}>
-										{#if ai.openAIModels.type === 'Success'}
-											{#each ai.openAIModels.data as model}
-												<option value={model}></option>
-											{/each}
-										{/if}
-									</datalist>
-								</label>
+								<AiConfigHeadersSetting headers={ai.openAIHeaders} onSave={ai.setOpenAIHeaders} />
+
+								<div class="grid gap-1">
+									<label class="form-control">
+										<span class="label-text">{m.settingsAiModel()}</span>
+										<input
+											class="input input-bordered w-full"
+											type="text"
+											list={ai.isAgentConfig ? 'agent-model-suggestions' : 'openai-model-suggestions'}
+											value={ai.openAIModel}
+											onchange={(event) => ai.setOpenAIModel(textValue(event))}
+										/>
+										<datalist id={ai.isAgentConfig ? 'agent-model-suggestions' : 'openai-model-suggestions'}>
+											{#if ai.openAIModels.type === 'Success'}
+												{#each ai.openAIModels.data as model}
+													<option value={model}></option>
+												{/each}
+											{/if}
+										</datalist>
+									</label>
+									{#if ai.openAIModels.type === 'Error'}
+										<div class="flex items-start justify-between gap-2 text-xs text-error" role="alert">
+											<span class="min-w-0 break-words">
+												{ai.openAIModels.message
+													? `${m.settingsAiModelLoadError()}: ${ai.openAIModels.message}`
+													: m.settingsAiModelLoadError()}
+											</span>
+											<button
+												type="button"
+												class="btn btn-xs btn-ghost shrink-0"
+												onclick={() => ai.reloadOpenAIModels()}
+											>
+												{m.actionRetry()}
+											</button>
+										</div>
+									{/if}
+								</div>
 
 								<div class="list-row setting-row title-only-row compact-row">
 									<span class="setting-title">{m.settingsAiReasoningEffort()}</span>

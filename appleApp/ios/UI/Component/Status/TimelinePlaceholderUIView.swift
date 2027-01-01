@@ -1,15 +1,30 @@
 import UIKit
+import FlareAppleUI
 
 /// UIKit port of `TimelinePlaceholderView` + the `UserLoadingView` row inside
 /// it. SwiftUI uses `.redacted(reason: .placeholder)`; we approximate the
 /// effect with flat grey bars so the cell size matches a real row.
 final class TimelinePlaceholderUIView: UIView, TimelineHeightProviding {
-    private static let measuredHeight: CGFloat = 44 + 12 + 96
+    var preferredContentSizeCategory: UIContentSizeCategory? {
+        didSet {
+            guard oldValue != preferredContentSizeCategory else { return }
+            syncAvatarMetrics()
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
+
+    private var avatarWidthConstraint: NSLayoutConstraint?
+    private var avatarHeightConstraint: NSLayoutConstraint?
+
+    private var avatarSize: CGFloat {
+        AvatarScaleRole.post.scaledSize(for: preferredContentSizeCategory ?? traitCollection.preferredContentSizeCategory)
+    }
 
     private let avatar: UIView = {
         let v = UIView()
         v.backgroundColor = .tertiarySystemFill
-        v.layer.cornerRadius = 22
+        v.layer.cornerRadius = AvatarScaleRole.post.baseSize / 2
         v.translatesAutoresizingMaskIntoConstraints = false
         return v
     }()
@@ -38,11 +53,16 @@ final class TimelinePlaceholderUIView: UIView, TimelineHeightProviding {
         addSubview(handleBar)
         addSubview(body)
 
+        let widthConstraint = avatar.widthAnchor.constraint(equalToConstant: AvatarScaleRole.post.baseSize)
+        let heightConstraint = avatar.heightAnchor.constraint(equalToConstant: AvatarScaleRole.post.baseSize)
+        avatarWidthConstraint = widthConstraint
+        avatarHeightConstraint = heightConstraint
+
         NSLayoutConstraint.activate([
             avatar.topAnchor.constraint(equalTo: topAnchor),
             avatar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            avatar.widthAnchor.constraint(equalToConstant: 44),
-            avatar.heightAnchor.constraint(equalToConstant: 44),
+            widthConstraint,
+            heightConstraint,
 
             nameBar.topAnchor.constraint(equalTo: avatar.topAnchor, constant: 4),
             nameBar.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: 8),
@@ -60,11 +80,24 @@ final class TimelinePlaceholderUIView: UIView, TimelineHeightProviding {
             body.bottomAnchor.constraint(equalTo: bottomAnchor),
             body.heightAnchor.constraint(equalToConstant: 96),
         ])
+        syncAvatarMetrics()
+        registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (view: TimelinePlaceholderUIView, _) in
+            view.syncAvatarMetrics()
+            view.invalidateIntrinsicContentSize()
+            view.setNeedsLayout()
+        }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
+    private func syncAvatarMetrics() {
+        let size = avatarSize
+        avatarWidthConstraint?.constant = size
+        avatarHeightConstraint?.constant = size
+        avatar.layer.cornerRadius = size / 2
+    }
+
     func timelineHeight(for width: CGFloat) -> CGFloat? {
-        Self.measuredHeight
+        avatarSize + 12 + 96
     }
 }
 
@@ -73,7 +106,12 @@ func makeTimelinePlaceholderCardUIView() -> AdaptiveTimelineCardUIView {
     card.setContent(
         UIView.padding(
             TimelinePlaceholderUIView(),
-            insets: UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+            insets: UIEdgeInsets(
+                top: StatusPostLayoutMetrics.topPadding,
+                left: TimelineHorizontalInsets.content,
+                bottom: StatusPostLayoutMetrics.bottomPaddingWithoutActions,
+                right: TimelineHorizontalInsets.content
+            )
         )
     )
     return card

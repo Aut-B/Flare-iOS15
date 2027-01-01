@@ -31,7 +31,7 @@ import kotlinx.serialization.Serializable
  * @param urls
  */
 @Serializable
-internal data class InboxConversationTimelineMessageDataEntities(
+internal class InboxConversationTimelineMessageDataEntities(
     @SerialName(value = "hashtags")
     val hashtags: kotlin.collections.List<InboxConversationTimelineMessageDataEntitiesHashtagEntity>? = null,
     @SerialName(value = "symbols")

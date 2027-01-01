@@ -5,11 +5,12 @@
     <string name="changelog_current"><![CDATA[
             <span>Version %1$s:</span>
             <ul>
-                <li>Bildübersetzung hinzugefügt. Nach dem Einrichten eines Übersetzungsdienstes kannst du zwischen Original und Übersetzung wechseln und das Ergebnis speichern oder teilen.</li>
-                <li>Beim Teilen eines Beitrags als Bild kannst du Antworten und Unterantworten auswählen. Auch lange Bilder werden unterstützt.</li>
-                <li>Weibo bietet jetzt Timelines für Gruppen, den Freundeskreis und privat gefolgte Konten sowie Sichtbarkeitseinstellungen für Beiträge und Live-Photo-Wiedergabe. Die IP-Standortanzeige wurde wiederhergestellt.</li>
-                <li>Globale Proxy-Einstellungen und separate Einstellungen pro Konto mit Unterstützung für HTTPS und SOCKS5 hinzugefügt.</li>
-                <li>Einige Fehler beim Laden von Bildern, bei Lesezeichenaktionen in der Galerie und beim Öffnen von FANBOX-Links behoben. Gemischte Timelines, die Übersetzungsanzeige und das Merken der Kontoauswahl verbessert.</li>
+                <li>Bearbeite dein Profil und teile Profile als Bild.</li>
+                <li>Sieh dir Antworten direkt in der Timeline an. Die Beitragsdetails zeigen Antworten, Zitate, Reposts und Likes in eigenen Tabs.</li>
+                <li>Passe den Zeilenabstand an, lasse Medien automatisch anordnen oder blende den Beitragstext in der Galerie aus.</li>
+                <li>Index-Translate hinzugefügt. Auch zitierte Beiträge und die Antwortvorschau lassen sich übersetzen.</li>
+                <li>Wähle beim Erstellen eines Beitrags Medien über die Fotoauswahl des Systems oder den Dateimanager aus.</li>
+                <li>Fehler beim Laden von Bildern und bei Zeilenumbrüchen in einigen RSS-Artikeln sowie bei der Anzeige von Misskey-Umfrageergebnissen behoben.</li>
             </ul>
         ]]></string>
 </resources>

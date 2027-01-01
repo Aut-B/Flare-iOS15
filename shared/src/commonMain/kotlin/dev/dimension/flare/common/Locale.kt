@@ -5,4 +5,6 @@ import kotlin.native.HiddenFromObjC
 @HiddenFromObjC
 public expect object Locale {
     public val language: String
+
+    public fun displayLanguageName(languageTag: String): String?
 }

@@ -173,7 +173,7 @@ class StatusDetailRemoteMediatorTest {
             uri = post.uri,
             depth = depth,
             value =
-                GetPostThreadV2ThreadItemValueUnion.Post(
+                GetPostThreadV2ThreadItemValueUnion.ThreadItemPost(
                     ThreadItemPost(
                         post = post,
                         moreParents = false,
