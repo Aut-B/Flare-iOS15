@@ -55,38 +55,37 @@ public struct TimelineListRenderer {
     public func callAsFunction(_ request: TimelineListRequest) -> AnyView { render(request) }
 }
 
-public extension EnvironmentValues {
-    @Entry var timelineListRenderer: TimelineListRenderer? = nil
+private struct TimelineListRendererKey: EnvironmentKey {
+    static let defaultValue: TimelineListRenderer? = nil
 }
 
-struct TimelineListUserStrip: View {
-    let users: PagingStateSuccess<UiProfile>
+public extension EnvironmentValues {
+    var timelineListRenderer: TimelineListRenderer? {
+        get { self[TimelineListRendererKey.self] }
+        set { self[TimelineListRendererKey.self] = newValue }
+    }
+}
+
+struct SearchResultProfileView: View {
+    let user: UiProfile
     @Environment(\.openURL) private var openURL
-    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 76
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(spacing: 8) {
-                ForEach(0..<Int(users.itemCount), id: \.self) { index in
-                    ListCardView {
-                        Group {
-                            if let user = users.peek(index: Int32(index)) {
-                                UserCompatView(data: user)
-                                    .onTapGesture {
-                                        user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
-                                    }
-                            } else {
-                                UserLoadingView()
-                            }
-                        }
-                        .padding(16)
-                    }
-                    .frame(width: 280)
-                    .onAppear { _ = users.get(index: Int32(index)) }
+        if case .deeplink = onEnum(of: user.clickEvent) {
+            UserCompatView(data: user)
+                .onTapGesture {
+                    user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
                 }
-            }
-            .padding(.horizontal, 16)
+        } else {
+            UserCompatView(data: user)
         }
-        .frame(height: max(rowHeight, 76))
+    }
+}
+
+struct SearchSectionProgress: View {
+    var body: some View {
+        ProgressView()
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
     }
 }

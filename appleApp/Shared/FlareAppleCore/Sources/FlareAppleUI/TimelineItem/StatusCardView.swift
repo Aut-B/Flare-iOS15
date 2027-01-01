@@ -5,7 +5,7 @@ import FlareAppleCore
 struct StatusCardView: View {
     @Environment(\.openURL) private var openURL
     let data: UiCard
-    let cornerRadius: CGFloat
+    let shape: RoundedRectangle
 
     var body: some View {
         VStack(
@@ -34,22 +34,20 @@ struct StatusCardView: View {
                 if let desc = data.description_, !desc.isEmpty {
                     Text(desc)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .font(.caption)
                         .flareSecondaryText()
                         .lineLimit(2)
                 } else {
                     Text(data.url)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .font(.caption)
                         .flareSecondaryText()
                         .lineLimit(2)
                 }
             }
             .padding(8)
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
+            shape
                 .stroke(Color.flareSeparator, lineWidth: 1)
         )
         .onTapGesture {
@@ -63,7 +61,7 @@ struct StatusCardView: View {
 struct StatusCompatCardView: View {
     @Environment(\.openURL) private var openURL
     let data: UiCard
-    let cornerRadius: CGFloat
+    let shape: RoundedRectangle
 
     var body: some View {
         HStack(
@@ -89,22 +87,20 @@ struct StatusCompatCardView: View {
                 if let desc = data.description_, !desc.isEmpty {
                     Text(desc)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .font(.caption)
                         .flareSecondaryText()
                         .lineLimit(1)
                 } else {
                     Text(data.url)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .font(.caption)
                         .flareSecondaryText()
                         .lineLimit(1)
                 }
             }
             .padding(8)
         }
-        .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .clipShape(shape)
         .overlay(
-            RoundedRectangle(cornerRadius: cornerRadius)
+            shape
                 .stroke(Color.flareSeparator, lineWidth: 1)
         )
         .onTapGesture {

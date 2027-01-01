@@ -14,6 +14,11 @@ import AppKit
 // Hoists @ScaledMetric, @Environment reads to a single place
 // instead of duplicating them in every child view instance.
 
+public nonisolated enum StatusActionsRowStyle: Equatable, Sendable {
+    case timeline
+    case centeredPill(spacing: CGFloat = 20)
+}
+
 public struct StatusActionsView: View {
     @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
     @Environment(\.timelineAppearance.showNumbers) private var showNumbers
@@ -21,18 +26,26 @@ public struct StatusActionsView: View {
     @Environment(\.timelineAppearance.postActionFixedWidth) private var postActionFixedWidth
     @Environment(\.openURL) private var openURL
     #if os(macOS)
-    @ScaledMetric(relativeTo: .callout) private var fontSize = 16
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
     #else
-    @ScaledMetric(relativeTo: .footnote) private var fontSize = 13
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = 17
     #endif
     private let data: [ActionMenu]
     private let useText: Bool
     private let allowSpacer: Bool
     private let applyPostActionLayout: Bool
     private let topPadding: CGFloat
+    private let postKey: String?
+    private let rowStyle: StatusActionsRowStyle
+    @Environment(\.displayScale) private var displayScale
 
-    /// 上游签名兼容：新版调用方会传入 isDetail / postKey。
-    /// iOS 15 版本不做逐项动画，仅接受参数以免调用点编译失败。
+    public static func visibleNonDividerActions(from actions: [ActionMenu]) -> [ActionMenu] {
+        actions.filter { action in
+            if case .divider = onEnum(of: action) { return false }
+            return true
+        }
+    }
+
     public init(
         data: [ActionMenu],
         useText: Bool,
@@ -40,36 +53,81 @@ public struct StatusActionsView: View {
         applyPostActionLayout: Bool = true,
         topPadding: CGFloat = 0,
         isDetail: Bool = false,
-        postKey: String? = nil
+        postKey: String? = nil,
+        rowStyle: StatusActionsRowStyle = .timeline
     ) {
         self.data = data
         self.useText = useText
         self.allowSpacer = allowSpacer
         self.applyPostActionLayout = applyPostActionLayout
         self.topPadding = topPadding
+        self.postKey = postKey
+        self.rowStyle = rowStyle
     }
 
     public var body: some View {
-        let actions = resolvedData.filter { action in
-            if case .divider = onEnum(of: action) { return useText }
-            return true
-        }
-        if useText {
-            ForEach(0..<actions.count, id: \.self) { index in
-                StatusActionView(
-                    data: actions[index],
-                    useText: true,
-                    isFixedWidth: false,
-                    fontSize: fontSize,
-                    showNumbers: showNumbers,
-                    openURL: openURL
-                )
+        Group {
+            let metrics = StatusActionLayoutMetrics(fontSize: bodyFontSize, scale: displayScale, isPostAction: !useText)
+            let actions = useText ? resolvedData : Self.visibleNonDividerActions(from: resolvedData)
+            if useText {
+                ForEach(0..<actions.count, id: \.self) { index in
+                    StatusActionView(data: actions[index], useText: true, isFixedWidth: false,
+                                     metrics: metrics, showNumbers: showNumbers, openURL: openURL)
+                }
+            } else if !actions.isEmpty {
+                Group {
+                    if #available(iOS 16.0, macOS 13.0, *) {
+                        switch rowStyle {
+                        case .timeline:
+                            let isStretched = postActionStyle == .stretch && allowSpacer
+                            StatusActionRowLayout(metrics: metrics, style: postActionStyle, allowSpacer: allowSpacer,
+                                                  lastHasNumber: hasTrailingCount(actions)) {
+                                ForEach(0..<actions.count, id: \.self) { index in
+                                    StatusActionView(data: actions[index], useText: false,
+                                                     isFixedWidth: !isStretched && postActionFixedWidth && index != actions.count - 1,
+                                                     metrics: metrics, showNumbers: showNumbers, openURL: openURL,
+                                                     animationIdentity: animationIdentity(for: actions[index], position: index))
+                                }
+                            }
+                        case .centeredPill(let spacing):
+                            StatusActionCenteredPillLayout(spacing: spacing) {
+                                ForEach(0..<actions.count, id: \.self) { index in
+                                    StatusActionView(data: actions[index], useText: false,
+                                                     isFixedWidth: false,
+                                                     metrics: metrics, showNumbers: showNumbers, openURL: openURL,
+                                                     animationIdentity: animationIdentity(for: actions[index], position: index))
+                                }
+                            }
+                        }
+                    } else {
+                        fallbackRow(actions: actions, metrics: metrics)
+                    }
+                }
+                .font(.system(size: metrics.fontSize))
+                .environment(\.flareTextRole, .secondary)
+                .padding(.top, topPadding)
             }
-        } else if !actions.isEmpty {
+        }
+        #if os(iOS)
+        .environment(\.flareTextRole, useText ? .primary : .secondary)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackRow(actions: [ActionMenu], metrics: StatusActionLayoutMetrics) -> some View {
+        switch rowStyle {
+        case .centeredPill(let spacing):
+            HStack(spacing: spacing) {
+                ForEach(0..<actions.count, id: \.self) { index in
+                    StatusActionView(data: actions[index], useText: false,
+                                     isFixedWidth: false,
+                                     metrics: metrics, showNumbers: showNumbers, openURL: openURL,
+                                     animationIdentity: animationIdentity(for: actions[index], position: index))
+                }
+            }
+        case .timeline:
             let isStretched = postActionStyle == .stretch && allowSpacer
-            // iOS 15 回退：AnyLayout / HStackLayout / 自定义 Layout 均为 iOS 16+，
-            // 统一改用 HStack，不再区分 stretch 排布。
-            HStack(spacing: postActionStyle == .stretch ? nil : 4) {
+            HStack(spacing: postActionStyle == .stretch ? nil : StatusActionLayoutMetrics.actionSpacing) {
                 ForEach(0..<actions.count, id: \.self) { index in
                     let item = actions[index]
                     if (index == actions.count - 1 && postActionStyle == .leftAligned) ||
@@ -78,19 +136,13 @@ public struct StatusActionsView: View {
                             Spacer()
                         }
                     }
-                    StatusActionView(
-                        data: item,
-                        useText: useText,
-                        isFixedWidth: !isStretched && postActionFixedWidth && index != actions.count - 1,
-                        fontSize: fontSize,
-                        showNumbers: showNumbers,
-                        openURL: openURL,
-                        isStretched: isStretched
-                    )
+                    StatusActionView(data: item, useText: false,
+                                     isFixedWidth: !isStretched && postActionFixedWidth && index != actions.count - 1,
+                                     metrics: metrics, showNumbers: showNumbers, openURL: openURL,
+                                     animationIdentity: animationIdentity(for: item, position: index),
+                                     isStretched: isStretched)
                 }
             }
-            .labelIconToTitleSpacingIfAvailable(2)
-            .padding(.top, topPadding)
         }
     }
 
@@ -103,14 +155,17 @@ public struct StatusActionsView: View {
         }
     }
 
+    private func animationIdentity(for action: ActionMenu, position: Int) -> StatusActionAnimationState.Identity? {
+        switch onEnum(of: action) {
+        case .item(let item): return .init(postKey: postKey, item: item, position: position)
+        case .group(let group): return .init(postKey: postKey, item: group.displayItem, position: position)
+        case .divider: return nil
+        }
+    }
+
     private var resolvedData: [ActionMenu] {
         guard applyPostActionLayout else { return data }
-        return castActionMenus(
-            PostActionLayoutHelpers.shared.apply(
-                actions: data,
-                config: postActionLayout
-            )
-        )
+        return castActionMenus(PostActionLayoutHelpers.shared.apply(actions: data, config: postActionLayout))
     }
 }
 
@@ -121,28 +176,11 @@ public struct StatusActionView: View {
     private let data: ActionMenu
     private let useText: Bool
     private let isFixedWidth: Bool
-    private let fontSize: CGFloat
+    private let metrics: StatusActionLayoutMetrics
     private let showNumbers: Bool
     private let openURL: OpenURLAction
+    private let animationIdentity: StatusActionAnimationState.Identity?
     private let isStretched: Bool
-
-    public init(
-        data: ActionMenu,
-        useText: Bool,
-        isFixedWidth: Bool,
-        fontSize: CGFloat,
-        showNumbers: Bool,
-        openURL: OpenURLAction,
-        isStretched: Bool = false
-    ) {
-        self.data = data
-        self.useText = useText
-        self.isFixedWidth = isFixedWidth
-        self.fontSize = fontSize
-        self.showNumbers = showNumbers
-        self.openURL = openURL
-        self.isStretched = isStretched
-    }
 
     public init(
         data: ActionMenu,
@@ -150,16 +188,18 @@ public struct StatusActionView: View {
         isFixedWidth: Bool,
         metrics: StatusActionLayoutMetrics,
         showNumbers: Bool,
-        openURL: OpenURLAction
+        openURL: OpenURLAction,
+        animationIdentity: StatusActionAnimationState.Identity? = nil,
+        isStretched: Bool = false
     ) {
-        self.init(
-            data: data,
-            useText: useText,
-            isFixedWidth: isFixedWidth,
-            fontSize: metrics.fontSize,
-            showNumbers: showNumbers,
-            openURL: openURL
-        )
+        self.data = data
+        self.useText = useText
+        self.isFixedWidth = isFixedWidth
+        self.metrics = metrics
+        self.showNumbers = showNumbers
+        self.openURL = openURL
+        self.animationIdentity = animationIdentity
+        self.isStretched = isStretched
     }
 
     public var body: some View {
@@ -169,9 +209,10 @@ public struct StatusActionView: View {
                 data: item,
                 useText: useText,
                 isFixedWidth: isFixedWidth,
-                fontSize: fontSize,
+                metrics: metrics,
                 showNumbers: showNumbers,
                 openURL: openURL,
+                animationIdentity: animationIdentity,
                 isStretched: isStretched
             )
         case .group(let group):
@@ -182,7 +223,7 @@ public struct StatusActionView: View {
                         data: group.actions[index],
                         useText: true,
                         isFixedWidth: false,
-                        fontSize: fontSize,
+                        metrics: metrics,
                         showNumbers: showNumbers,
                         openURL: openURL
                     )
@@ -195,36 +236,32 @@ public struct StatusActionView: View {
                             data: group.actions[index],
                             useText: true,
                             isFixedWidth: false,
-                            fontSize: fontSize,
+                            metrics: metrics,
                             showNumbers: showNumbers,
                             openURL: openURL
                         )
                     }
                 } label: {
                     Group {
-                            if isStretched {
-                                StatusActionStretchedLabel(
-                                    icon: group.displayItem.icon,
-                                    text: showNumbers ? group.displayItem.count.map { Text($0.humanized) } : nil,
-                                    fontSize: fontSize
-                                )
-                            } else if let text = group.displayItem.count?.humanized, showNumbers, !text.isEmpty {
-                                Label {
-                                    Text(text)
-                                        .lineLimit(1)
-                                } icon: {
-                                    StatusActionIcon(icon: group.displayItem.icon)
-                                }
+                        if isStretched {
+                            StatusActionStretchedLabel(
+                                icon: group.displayItem.icon,
+                                text: showNumbers ? group.displayItem.count.map { Text($0.humanized) } : nil,
+                                fontSize: metrics.fontSize
+                            )
+                            .actionBarForeground(group.displayItem.color?.swiftColor)
+                            .padding(StatusActionLayoutMetrics.padding)
+                            .contentShape(Rectangle())
                         } else {
-                            StatusActionIcon(icon: group.displayItem.icon)
-                                .frame(minWidth: StatusActionHitArea.labelContentHeight(fontSize: fontSize))
-                                .contentShape(Rectangle())
+                            StatusActionBarLabel(
+                                state: StatusActionAnimationState(identity: animationIdentity, item: group.displayItem, showNumbers: showNumbers),
+                                metrics: metrics,
+                                reservesNumberWidth: isFixedWidth && group.displayItem.count != nil
+                            )
                         }
                     }
-                    .statusActionContentPadding(isExpanded: true, fontSize: fontSize)
                 }
-                .optionalForegroundStyle(group.displayItem.color?.swiftColor)
-                .buttonStyle(.plain)
+                .buttonStyle(StatusActionButtonStyle())
                 .accessibilityLabel(
                     Text(
                         verbatim: group.displayItem.text?.resolvedString
@@ -234,15 +271,9 @@ public struct StatusActionView: View {
                 .accessibilityValue(
                     Text(verbatim: showNumbers ? (group.displayItem.count?.humanized ?? "") : "")
                 )
-                .macOSStatusActionHoverStyle(isEnabled: true)
-                .statusActionFixedWidthSlot(
-                    icon: group.displayItem.icon,
-                    fontSize: fontSize,
-                    isEnabled: isFixedWidth &&
-                        showNumbers &&
-                        group.displayItem.count != nil &&
-                        group.displayItem.count?.humanized.isEmpty == true
-                )
+                .disabled(!group.displayItem.enabled)
+                .macOSStatusActionHoverStyle(isEnabled: group.displayItem.enabled)
+
             }
         case .divider:
             Divider()
@@ -257,28 +288,11 @@ public struct StatusActionItemView: View {
     private let data: ActionMenu.Item
     private let useText: Bool
     private let isFixedWidth: Bool
-    private let fontSize: CGFloat
+    private let metrics: StatusActionLayoutMetrics
     private let showNumbers: Bool
     private let openURL: OpenURLAction
+    private let animationIdentity: StatusActionAnimationState.Identity?
     private let isStretched: Bool
-
-    public init(
-        data: ActionMenu.Item,
-        useText: Bool,
-        isFixedWidth: Bool,
-        fontSize: CGFloat,
-        showNumbers: Bool,
-        openURL: OpenURLAction,
-        isStretched: Bool = false
-    ) {
-        self.data = data
-        self.useText = useText
-        self.isFixedWidth = isFixedWidth
-        self.fontSize = fontSize
-        self.showNumbers = showNumbers
-        self.openURL = openURL
-        self.isStretched = isStretched
-    }
 
     public init(
         data: ActionMenu.Item,
@@ -286,23 +300,25 @@ public struct StatusActionItemView: View {
         isFixedWidth: Bool,
         metrics: StatusActionLayoutMetrics,
         showNumbers: Bool,
-        openURL: OpenURLAction
+        openURL: OpenURLAction,
+        animationIdentity: StatusActionAnimationState.Identity? = nil,
+        isStretched: Bool = false
     ) {
-        self.init(
-            data: data,
-            useText: useText,
-            isFixedWidth: isFixedWidth,
-            fontSize: metrics.fontSize,
-            showNumbers: showNumbers,
-            openURL: openURL
-        )
+        self.data = data
+        self.useText = useText
+        self.isFixedWidth = isFixedWidth
+        self.metrics = metrics
+        self.showNumbers = showNumbers
+        self.openURL = openURL
+        self.animationIdentity = animationIdentity
+        self.isStretched = isStretched
     }
 
-    private var resolvedText: Text? {
+    private var resolvedTitle: String? {
         if useText, let text = data.text?.resolvedString {
-            return Text(text)
+            return data.menuTitle(label: text, showNumbers: showNumbers)
         } else if showNumbers, let count = data.count?.humanized, !count.isEmpty {
-            return Text(count)
+            return count
         }
         return nil
     }
@@ -317,8 +333,7 @@ public struct StatusActionItemView: View {
 
     public var body: some View {
         actionControl
-            .optionalForegroundStyle(data.color?.swiftColor)
-            .buttonStyle(.plain)
+            .buttonStyle(StatusActionButtonStyle())
             .accessibilityLabel(
                 Text(
                     verbatim: data.text?.resolvedString
@@ -329,17 +344,8 @@ public struct StatusActionItemView: View {
                 Text(verbatim: showNumbers ? (data.count?.humanized ?? "") : "")
             )
             .disabled(!data.enabled)
-            .opacity(data.enabled ? 1 : 0.4)
             .macOSStatusActionHoverStyle(isEnabled: !useText && data.enabled)
-            .statusActionFixedWidthSlot(
-                icon: data.icon,
-                fontSize: fontSize,
-                isEnabled: !useText &&
-                    isFixedWidth &&
-                    showNumbers &&
-                    data.count != nil &&
-                    data.count?.humanized.isEmpty == true
-            )
+
     }
 
     @ViewBuilder
@@ -373,20 +379,31 @@ public struct StatusActionItemView: View {
 
     @ViewBuilder
     private var actionLabel: some View {
-        Group {
-            if isStretched, !useText {
-                StatusActionStretchedLabel(icon: data.icon, text: resolvedText, fontSize: fontSize)
-            } else if let text = resolvedText {
-                Label {
-                    text
-                } icon: {
+        if useText {
+            Group {
+                if let title = resolvedTitle {
+                    Label { Text(title).actionForeground(data.color?.swiftColor) } icon: { StatusActionIcon(icon: data.icon) }
+                } else {
                     StatusActionIcon(icon: data.icon)
                 }
-            } else {
-                StatusActionIcon(icon: data.icon)
             }
+            .optionalForegroundStyle(data.color?.swiftColor)
+        } else if isStretched {
+            StatusActionStretchedLabel(
+                icon: data.icon,
+                text: resolvedTitle.map { Text($0) },
+                fontSize: metrics.fontSize
+            )
+            .actionBarForeground(data.color?.swiftColor)
+            .padding(StatusActionLayoutMetrics.padding)
+            .contentShape(Rectangle())
+        } else {
+            StatusActionBarLabel(
+                state: StatusActionAnimationState(identity: animationIdentity, item: data, showNumbers: showNumbers),
+                metrics: metrics,
+                reservesNumberWidth: isFixedWidth && data.count != nil
+            )
         }
-        .statusActionContentPadding(isExpanded: !useText, fontSize: fontSize)
     }
 
     #if os(macOS)
@@ -448,38 +465,412 @@ private struct StatusActionStretchedLabel: View {
     }
 }
 
-@available(iOS 16.0, *)
-private struct StatusActionStretchLayout: Layout {
-    let iconWidth: CGFloat
-    let trailingNumberWidth: CGFloat
+private struct StatusActionButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
 
-    private func slotWidth(totalWidth: CGFloat, count: Int) -> CGFloat {
-        guard count > 1 else { return totalWidth }
-        // Counts use the space after each icon; only the final count needs a reserved slot.
-        let lastWidth = iconWidth + StatusActionHitArea.horizontalInset * 2 + trailingNumberWidth
-        return max(0, totalWidth - lastWidth) / CGFloat(count - 1)
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.55 : 1) : 0.4)
+    }
+}
+
+private struct StatusActionBarLabel: View {
+    let state: StatusActionAnimationState
+    let metrics: StatusActionLayoutMetrics
+    let reservesNumberWidth: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isVisible = false
+    @State private var motion: StatusActionMotion?
+
+    var body: some View {
+        Group {
+            if #available(iOS 17.0, macOS 14.0, *) {
+                animatedContent
+            } else if #available(iOS 16.0, macOS 13.0, *) {
+                staticContent
+            } else {
+                legacyContent
+            }
+        }
+        .padding(StatusActionLayoutMetrics.padding)
+        .contentShape(Rectangle())
+        .onAppear {
+            resetAnimations()
+            isVisible = true
+        }
+        .onDisappear {
+            isVisible = false
+            resetAnimations()
+        }
+        .backportOnChange(of: reduceMotion) { _, reduced in
+            if reduced { resetAnimations() }
+        }
+        .backportOnChange(of: state) { previous, newState in
+            let effects = newState.effects(from: previous, isVisible: isVisible, reduceMotion: reduceMotion)
+            if effects.icon == .none && effects.number == .none {
+                resetAnimations()
+            } else {
+                // Only real state changes create animation layers; static rows keep their identity.
+                motion = StatusActionMotion(previous: previous, target: newState, effects: effects)
+            }
+        }
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? subviews.reduce(0) { $0 + $1.sizeThatFits(.unspecified).width }
-        let slot = slotWidth(totalWidth: width, count: subviews.count)
-        let height = subviews.enumerated().reduce(CGFloat.zero) { height, entry in
-            let itemWidth = entry.offset == subviews.count - 1 ? width - slot * CGFloat(entry.offset) : slot
-            return max(height, entry.element.sizeThatFits(ProposedViewSize(width: itemWidth, height: proposal.height)).height)
+    @available(iOS 17.0, macOS 14.0, *)
+    @ViewBuilder
+    private var animatedContent: some View {
+        let activeMotion = motion?.target == state ? motion : nil
+        let animateIcon = activeMotion.map { $0.effects.icon != .none } ?? false
+        let animateNumber = activeMotion.map { $0.effects.number != .none } ?? false
+        StatusActionContentLayout(metrics: metrics,
+                                  preferredSize: metrics.size(titleWidth: state.text.map(metrics.textWidth), reservesNumberWidth: reservesNumberWidth, expanded: false)) {
+            Group {
+                #if os(iOS)
+                if let image = metrics.iconImage(state.icon ?? .more) {
+                    StatusActionIcon(icon: state.icon ?? .more)
+                        .scaleEffect(metrics.iconScale(imageWidth: image.size.width))
+                }
+                #else
+                StatusActionIcon(icon: state.icon ?? .more)
+                #endif
+            }
+            .actionBarForeground(state.color?.swiftColor)
+            .opacity(animateIcon ? 0 : 1)
+            .transaction { $0.animation = nil; $0.disablesAnimations = true }
+            .overlay {
+                if let activeMotion, animateIcon {
+                    StatusActionIconMotion(motion: activeMotion)
+                        #if os(iOS)
+                        .scaleEffect(metrics.iconScale(imageWidth: metrics.iconImage(state.icon ?? .more)?.size.width ?? 0))
+                        #endif
+                        .transition(.identity)
+                        .accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                }
+            }
+            .font(.system(size: metrics.iconSize))
+            .frame(width: StatusActionLayoutMetrics.iconWidth, height: metrics.iconHeight)
+            if let text = state.text {
+                Text(text)
+                    .actionBarForeground(state.color?.swiftColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .opacity(animateNumber ? 0 : 1)
+                    .transaction { $0.animation = nil; $0.disablesAnimations = true }
+                    .overlay(alignment: .leading) {
+                        if let activeMotion, animateNumber {
+                            StatusActionNumberMotion(motion: activeMotion)
+                                .transition(.identity)
+                                .accessibilityHidden(true)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            } else if reservesNumberWidth {
+                Color.clear.accessibilityHidden(true)
+            }
         }
-        return CGSize(width: width, height: height)
+    }
+
+    @available(iOS 16.0, macOS 13.0, *)
+    @ViewBuilder
+    private var staticContent: some View {
+        StatusActionContentLayout(metrics: metrics,
+                                  preferredSize: metrics.size(titleWidth: state.text.map(metrics.textWidth), reservesNumberWidth: reservesNumberWidth, expanded: false)) {
+            Group {
+                #if os(iOS)
+                if let image = metrics.iconImage(state.icon ?? .more) {
+                    StatusActionIcon(icon: state.icon ?? .more)
+                        .scaleEffect(metrics.iconScale(imageWidth: image.size.width))
+                }
+                #else
+                StatusActionIcon(icon: state.icon ?? .more)
+                #endif
+            }
+            .actionBarForeground(state.color?.swiftColor)
+            .font(.system(size: metrics.iconSize))
+            .frame(width: StatusActionLayoutMetrics.iconWidth, height: metrics.iconHeight)
+            if let text = state.text {
+                Text(text)
+                    .actionBarForeground(state.color?.swiftColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else if reservesNumberWidth {
+                Color.clear.accessibilityHidden(true)
+            }
+        }
+    }
+
+    private var legacyContent: some View {
+        HStack(spacing: StatusActionLayoutMetrics.labelSpacing) {
+            StatusActionIcon(icon: state.icon ?? .more)
+                .actionBarForeground(state.color?.swiftColor)
+                .font(.system(size: metrics.iconSize))
+                .frame(width: StatusActionLayoutMetrics.iconWidth, height: metrics.iconHeight)
+            if let text = state.text {
+                Text(text)
+                    .actionBarForeground(state.color?.swiftColor)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            } else if reservesNumberWidth {
+                Color.clear.accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func resetAnimations() {
+        if motion != nil { motion = nil }
+    }
+}
+
+private struct StatusActionMotion {
+    let eventID = UUID()
+    let previous: StatusActionAnimationState
+    let target: StatusActionAnimationState
+    let effects: StatusActionAnimationState.Effects
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+private extension FlareSpring {
+    var swiftUISpring: Spring {
+        Spring(mass: mass, stiffness: stiffness, damping: damping)
+    }
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+private struct StatusActionIconMotion: View {
+    let motion: StatusActionMotion
+    @State private var trigger = 0
+
+    var body: some View {
+        let enteringScale = motion.effects.icon == .pop ? StatusActionAnimationTiming.iconStartScale : 1
+        ZStack {
+            StatusActionIcon(icon: motion.previous.icon)
+                .actionBarForeground(motion.previous.color?.swiftColor)
+                .keyframeAnimator(initialValue: StatusActionMotionValues(progress: 1, opacity: 1), trigger: trigger) { content, value in
+                    content.scaleEffect(value.progress).opacity(value.opacity)
+                } keyframes: { _ in
+                    KeyframeTrack(\.progress) {
+                        MoveKeyframe(1)
+                        SpringKeyframe(motion.effects.icon == .pop ? 0 : 1, spring: StatusActionAnimationTiming.fadeSpring.swiftUISpring)
+                    }
+                    KeyframeTrack(\.opacity) {
+                        MoveKeyframe(1)
+                        SpringKeyframe(0, spring: StatusActionAnimationTiming.fadeSpring.swiftUISpring)
+                    }
+                }
+            StatusActionIcon(icon: motion.target.icon)
+                .actionBarForeground(motion.target.color?.swiftColor)
+                .keyframeAnimator(initialValue: StatusActionMotionValues(progress: enteringScale, opacity: 0), trigger: trigger) { content, value in
+                    content.scaleEffect(value.progress).opacity(value.opacity)
+                } keyframes: { _ in
+                    KeyframeTrack(\.progress) {
+                        MoveKeyframe(enteringScale)
+                        SpringKeyframe(1, spring: StatusActionAnimationTiming.iconSpring.swiftUISpring)
+                    }
+                    KeyframeTrack(\.opacity) {
+                        MoveKeyframe(0)
+                        SpringKeyframe(1, spring: StatusActionAnimationTiming.fadeSpring.swiftUISpring)
+                    }
+                }
+        }
+        .onAppear { trigger += 1 }
+        .backportOnChange(of: motion.eventID) { _, _ in trigger += 1 }
+    }
+}
+
+private struct StatusActionMotionValues {
+    var progress: Double
+    var opacity: Double
+}
+
+@available(iOS 17.0, macOS 14.0, *)
+private struct StatusActionNumberMotion: View {
+    let motion: StatusActionMotion
+    @State private var trigger = 0
+
+    var body: some View {
+        let direction: CGFloat = motion.effects.number == .up ? -1 : 1
+        ZStack(alignment: .leading) {
+            if let previous = motion.previous.text {
+                Text(previous)
+                    .actionBarForeground(motion.previous.color?.swiftColor)
+                    .lineLimit(1)
+                    .keyframeAnimator(initialValue: StatusActionMotionValues(progress: 0, opacity: 1), trigger: trigger) { content, value in
+                        content.visualEffect { effect, geometry in
+                            effect.offset(y: geometry.size.height * direction * CGFloat(value.progress))
+                        }
+                        .opacity(value.opacity)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.progress) {
+                            MoveKeyframe(0)
+                            SpringKeyframe(1, spring: StatusActionAnimationTiming.numberSpring.swiftUISpring)
+                        }
+                        KeyframeTrack(\.opacity) {
+                            MoveKeyframe(1)
+                            SpringKeyframe(0, spring: StatusActionAnimationTiming.fadeSpring.swiftUISpring)
+                        }
+                    }
+            }
+            if let target = motion.target.text {
+                Text(target)
+                    .actionBarForeground(motion.target.color?.swiftColor)
+                    .lineLimit(1)
+                    .keyframeAnimator(initialValue: StatusActionMotionValues(progress: 0, opacity: 0), trigger: trigger) { content, value in
+                        content.visualEffect { effect, geometry in
+                            effect.offset(y: -geometry.size.height * direction * CGFloat(1 - value.progress))
+                        }
+                        .opacity(value.opacity)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.progress) {
+                            MoveKeyframe(0)
+                            SpringKeyframe(1, spring: StatusActionAnimationTiming.numberSpring.swiftUISpring)
+                        }
+                        KeyframeTrack(\.opacity) {
+                            MoveKeyframe(0)
+                            SpringKeyframe(1, spring: StatusActionAnimationTiming.fadeSpring.swiftUISpring)
+                        }
+                    }
+            }
+        }
+        .onAppear { trigger += 1 }
+        .backportOnChange(of: motion.eventID) { _, _ in trigger += 1 }
+    }
+}
+
+@available(iOS 16.0, macOS 13.0, *)
+private struct StatusActionContentLayout: Layout {
+    let metrics: StatusActionLayoutMetrics
+    let preferredSize: CGSize
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? preferredSize.width
+        return CGSize(width: width.isFinite ? width : preferredSize.width, height: preferredSize.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let slot = slotWidth(totalWidth: bounds.width, count: subviews.count)
+        let iconWidth = StatusActionLayoutMetrics.iconWidth
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                          proposal: ProposedViewSize(width: iconWidth, height: metrics.iconHeight))
+        if subviews.count > 1 {
+            let titleWidth = max(0, bounds.width - iconWidth - StatusActionLayoutMetrics.labelSpacing)
+            let titleX = bounds.minX + iconWidth + StatusActionLayoutMetrics.labelSpacing
+            subviews[1].place(at: CGPoint(x: titleX, y: bounds.midY), anchor: .leading,
+                              proposal: ProposedViewSize(width: titleWidth, height: metrics.lineHeight))
+        }
+    }
+}
+
+@available(iOS 16.0, macOS 13.0, *)
+private struct StatusActionRowLayout: Layout {
+    let metrics: StatusActionLayoutMetrics
+    let style: PostActionStyle
+    let allowSpacer: Bool
+    let lastHasNumber: Bool
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let naturalWidth = sizes.reduce(CGFloat.zero) { $0 + $1.width } +
+            CGFloat(max(sizes.count - 1, 0)) * StatusActionLayoutMetrics.actionSpacing
+        return CGSize(width: allowSpacer ? (proposal.width ?? naturalWidth) : min(naturalWidth, proposal.width ?? naturalWidth),
+                      height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let frames = metrics.frames(width: bounds.width, sizes: sizes, style: style, allowSpacer: allowSpacer,
+                                    lastHasNumber: lastHasNumber)
         for (index, subview) in subviews.enumerated() {
-            let offset = slot * CGFloat(index)
-            let itemWidth = index == subviews.count - 1 ? bounds.width - offset : slot
-            subview.place(
-                at: CGPoint(x: bounds.minX + offset, y: bounds.midY),
-                anchor: .leading,
-                proposal: ProposedViewSize(width: itemWidth, height: bounds.height)
-            )
+            let frame = frames[index]
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), anchor: .topLeading,
+                          proposal: ProposedViewSize(frame.size))
+        }
+    }
+}
+
+struct StatusActionCenteredPillLayout {
+    let spacing: CGFloat
+
+    static func resolvedFrames(
+        in bounds: CGRect,
+        naturalSizes: [CGSize],
+        spacing: CGFloat
+    ) -> [CGRect] {
+        guard !naturalSizes.isEmpty else { return [] }
+        let gapCount = CGFloat(max(naturalSizes.count - 1, 0))
+        let minIconSlot = StatusActionLayoutMetrics.iconWidth + StatusActionLayoutMetrics.padding * 2
+        let naturalWidths = naturalSizes.map(\.width)
+        let minimumWidths = naturalWidths.map { min($0, minIconSlot) }
+        let naturalSum = naturalWidths.reduce(0, +)
+        let minimumSum = minimumWidths.reduce(0, +)
+        let preferredTotal = naturalSum + gapCount * spacing
+
+        let effectiveSpacing: CGFloat
+        let widths: [CGFloat]
+
+        if preferredTotal <= bounds.width {
+            effectiveSpacing = spacing
+            widths = naturalWidths
+        } else {
+            let minGap: CGFloat = 4
+            if gapCount > 0, naturalSum + minGap * gapCount <= bounds.width {
+                effectiveSpacing = max(minGap, (bounds.width - naturalSum) / gapCount)
+                widths = naturalWidths
+            } else {
+                let candidateGap: CGFloat
+                if gapCount > 0 {
+                    candidateGap = minimumSum + minGap * gapCount <= bounds.width
+                        ? minGap
+                        : max(0, (bounds.width - minimumSum) / gapCount)
+                } else {
+                    candidateGap = 0
+                }
+                effectiveSpacing = candidateGap
+                let available = max(bounds.width - effectiveSpacing * gapCount, 0)
+                if available >= minimumSum {
+                    let flexible = max(naturalSum - minimumSum, 0)
+                    let factor = flexible > 0 ? max(0, min(1, (available - minimumSum) / flexible)) : 0
+                    widths = zip(naturalWidths, minimumWidths).map { $0.1 + ($0.0 - $0.1) * factor }
+                } else {
+                    let scale = minimumSum > 0 ? available / minimumSum : 0
+                    widths = minimumWidths.map { $0 * scale }
+                }
+            }
+        }
+
+        let placedTotal = widths.reduce(0, +) + effectiveSpacing * gapCount
+        var currentX = bounds.minX + max((bounds.width - placedTotal) / 2, 0)
+        return widths.enumerated().map { index, width in
+            let height = naturalSizes[index].height
+            let y = bounds.minY + (bounds.height - height) / 2
+            let frame = CGRect(x: currentX, y: y, width: width, height: height)
+            currentX += width + effectiveSpacing
+            return frame
+        }
+    }
+
+}
+
+@available(iOS 16.0, macOS 13.0, *)
+extension StatusActionCenteredPillLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let gaps = CGFloat(max(sizes.count - 1, 0)) * spacing
+        let naturalWidth = sizes.reduce(CGFloat.zero) { $0 + $1.width } + gaps
+        let height = sizes.map(\.height).max() ?? 0
+        if let proposedWidth = proposal.width, proposedWidth.isFinite {
+            return CGSize(width: min(naturalWidth, proposedWidth), height: height)
+        }
+        return CGSize(width: naturalWidth, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let frames = Self.resolvedFrames(in: bounds, naturalSizes: sizes, spacing: spacing)
+        for (index, subview) in subviews.enumerated() {
+            let frame = frames[index]
+            subview.place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
         }
     }
 }
@@ -507,47 +898,34 @@ private struct StatusActionHoverModifier: ViewModifier {
 }
 #endif
 
+private extension Text {
+    func actionForeground(_ color: Color?) -> Text {
+        if let color { return foregroundColor(color) }
+        return flarePrimaryText()
+    }
+}
+
 private extension View {
     @ViewBuilder
-    func labelIconToTitleSpacingIfAvailable(_ spacing: CGFloat) -> some View {
-        self
+    func actionBarForeground(_ color: Color?) -> some View {
+        if let color {
+            foregroundColor(color)
+        } else if #available(iOS 17.0, macOS 14.0, *) {
+            foregroundStyle(FlarePrimaryTextStyle())
+        } else {
+            #if os(iOS)
+            foregroundStyle(Color(uiColor: .flareLabel))
+            #else
+            foregroundStyle(.primary)
+            #endif
+        }
     }
 
     @ViewBuilder
     func optionalForegroundStyle(_ color: Color?) -> some View {
+        // Apply only to leaf content so animation state stays above this color branch.
         if let color {
-            self.foregroundStyle(color)
-        } else {
-            self
-        }
-    }
-
-    @ViewBuilder
-    func statusActionContentPadding(isExpanded: Bool, fontSize: CGFloat) -> some View {
-        if isExpanded {
-            self
-                .frame(minHeight: StatusActionHitArea.labelContentHeight(fontSize: fontSize))
-                .padding(.horizontal, StatusActionHitArea.horizontalInset)
-                .padding(.vertical, StatusActionHitArea.verticalInset)
-                .contentShape(Rectangle())
-        } else {
-            self.contentShape(Rectangle())
-        }
-    }
-
-    @ViewBuilder
-    func statusActionFixedWidthSlot(
-        icon: UiIcon?,
-        fontSize: CGFloat,
-        isEnabled: Bool
-    ) -> some View {
-        if isEnabled {
-            ZStack(alignment: .leading) {
-                StatusActionFixedWidthPlaceholder(icon: icon, fontSize: fontSize)
-                    .statusActionContentPadding(isExpanded: true, fontSize: fontSize)
-                    .hidden()
-                self
-            }
+            foregroundColor(color)
         } else {
             self
         }
@@ -598,20 +976,6 @@ public struct StatusActionIcon: View {
     }
 }
 
-private struct StatusActionFixedWidthPlaceholder: View {
-    let icon: UiIcon?
-    let fontSize: CGFloat
-
-    var body: some View {
-        Label {
-            Text("")
-                .frame(minWidth: fontSize * 2.5)
-        } icon: {
-            StatusActionIcon(icon: icon)
-        }
-    }
-}
-
 private func castActionMenus(_ value: Any) -> [ActionMenu] {
     if let actions = value as? [ActionMenu] {
         return actions
@@ -647,8 +1011,15 @@ public struct MacStatusShareData {
 
 public typealias MacCrossPostAction = (MacStatusShareData) -> Void
 
+private struct MacCrossPostActionKey: EnvironmentKey {
+    static let defaultValue: MacCrossPostAction? = nil
+}
+
 public extension EnvironmentValues {
-    @Entry var macCrossPostAction: MacCrossPostAction? = nil
+    var macCrossPostAction: MacCrossPostAction? {
+        get { self[MacCrossPostActionKey.self] }
+        set { self[MacCrossPostActionKey.self] = newValue }
+    }
 }
 
 public struct MacStatusShareMenu<LabelContent: View>: View {
@@ -682,7 +1053,7 @@ public struct MacStatusShareMenu<LabelContent: View>: View {
             .disabled(crossPost == nil)
 
             if let shareURL = URL(string: data.shareUrl) {
-                BackportShareLink(item: shareURL) {
+                ShareLink(item: shareURL) {
                     Label("share_link", systemImage: "link")
                 }
             }
@@ -695,14 +1066,14 @@ public struct MacStatusShareMenu<LabelContent: View>: View {
 
             if let fxShareUrl = data.fxShareUrl,
                let fxShareURL = URL(string: fxShareUrl) {
-                BackportShareLink(item: fxShareURL) {
+                ShareLink(item: fxShareURL) {
                     Label("share_via_fxembed", systemImage: "link")
                 }
             }
 
             if let fixvxShareUrl = data.fixvxShareUrl,
                let fixvxShareURL = URL(string: fixvxShareUrl) {
-                BackportShareLink(item: fixvxShareURL) {
+                ShareLink(item: fixvxShareURL) {
                     Label("share_via_fixvx", systemImage: "link")
                 }
             }
@@ -733,32 +1104,26 @@ public struct MacStatusShareMenu<LabelContent: View>: View {
     }
 }
 
-public enum MacStatusSharePurpose {
-    case shareScreenshot
-    case crossPost
-}
-
-private enum MacStatusSharePreviewStyle: Hashable {
-    case card
-    case content
-}
+public typealias MacStatusSharePurpose = MacSharePurpose
 
 public struct MacStatusShareSheet: View {
     private let statusKey: MicroBlogKey
     private let purpose: MacStatusSharePurpose
     private let onCrossPost: ((Data, String) -> Void)?
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.timelineAppearance) private var timelineAppearance
-    @StateObject private var presenter: KotlinPresenter<StatusState>
-    @State private var theme: ColorScheme?
-    @State private var previewStyle: MacStatusSharePreviewStyle = .card
-    @State private var screenshotURL: URL?
-    @State private var isRenderingScreenshot = false
-    @State private var renderRequestID: UUID?
-    @State private var alert: MacStatusShareAlert?
-    @State private var crossPostDispatched = false
+    @Environment(\.translateConfig) private var translateConfig
+    @StateObject private var presenter: KotlinPresenter<StatusSharePresenterState>
+
+    private var previewRevisionKey: String {
+        let statusHash: Int32
+        if case .success(let data) = onEnum(of: presenter.state.status) {
+            statusHash = data.data.renderHash
+        } else {
+            statusHash = 0
+        }
+        return "\(statusHash)-\(Array(presenter.state.selectedReplies).map { $0.renderHash })"
+    }
 
     public init(
         statusKey: MicroBlogKey,
@@ -769,9 +1134,9 @@ public struct MacStatusShareSheet: View {
         self.statusKey = statusKey
         self.purpose = purpose
         self.onCrossPost = onCrossPost
-        _presenter = .init(
-            wrappedValue: .init(
-                presenter: StatusPresenter(
+        _presenter = StateObject(
+            wrappedValue: KotlinPresenter(
+                presenter: StatusSharePresenter(
                     accountType: accountType,
                     statusKey: statusKey
                 )
@@ -780,317 +1145,42 @@ public struct MacStatusShareSheet: View {
     }
 
     public var body: some View {
-        StateView(state: presenter.state.status) { state in
-            VStack(spacing: 0) {
-                ScrollView {
-                    MacStatusSharePreview(
-                        data: state,
-                        statusKey: statusKey,
-                        colorScheme: resolvedColorScheme,
-                        previewStyle: previewStyle,
-                        timelineAppearance: timelineAppearance
-                    )
-                    .allowsHitTesting(false)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                Divider()
-
-                footer
-                .padding(20)
-            }
-            .frame(width: 560, height: 720)
-            .onAppear {
-                renderScreenshot(data: state)
-            }
-            .backportOnChange(of: theme) { _, _ in
-                renderScreenshot(data: state)
-            }
-            .backportOnChange(of: previewStyle) { _, _ in
-                renderScreenshot(data: state)
-            }
-        } errorContent: { error in
-            BackportContentUnavailableView {
-                Label("share_screenshot_failed", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error.message ?? String(localized: "share_screenshot_failed"))
-            } actions: {
-                Button("Cancel") {
-                    dismiss()
+        MacShareSheetScaffold(
+            state: presenter.state.status,
+            purpose: purpose,
+            previewRevisionKey: previewRevisionKey,
+            fileName: "flare-status-\(statusKey.description()).png",
+            directoryPrefix: "flare-status-share",
+            fallbackFileName: "flare-status.png",
+            appliesContentPadding: true,
+            onCrossPost: onCrossPost
+        ) { data in
+            StatusShareContent(
+                data: data,
+                statusKey: statusKey,
+                replies: Array(presenter.state.selectedReplies)
+            )
+        } extraOptions: {
+            Divider()
+            HStack {
+                Text("share_replies_title", bundle: FlareAppleUILocalization.bundle)
+                Spacer()
+                Button { presenter.state.selectReplies() } label: {
+                    Text(String(format: String(localized: "share_replies_count", bundle: FlareAppleUILocalization.bundle), Int(presenter.state.selectedCount)))
                 }
             }
-            .frame(width: 560, height: 720)
         } loadingContent: {
             TimelinePlaceholderView()
-                .frame(width: 560, height: 720)
         }
-        .navigationTitle(navigationTitle)
-        .alert(item: $alert) { alert in
-            Alert(
-                title: Text("share_screenshot_failed"),
-                message: Text(verbatim: alert.message),
-                dismissButton: .default(Text("Ok"))
-            )
-        }
-    }
-
-    private var resolvedColorScheme: ColorScheme {
-        theme ?? colorScheme
-    }
-
-    private var navigationTitle: LocalizedStringKey {
-        switch purpose {
-        case .shareScreenshot:
-            "share_screenshot"
-        case .crossPost:
-            "share_crosspost"
-        }
-    }
-
-    @ViewBuilder
-    private var footer: some View {
-        switch purpose {
-        case .shareScreenshot:
-            VStack(alignment: .leading, spacing: 16) {
-                Text("appearance_layout_group_title")
-                    .font(.headline)
-
-                Picker("appearance_layout_group_title", selection: $previewStyle) {
-                    Text("appearance_timeline_display_mode_card").tag(MacStatusSharePreviewStyle.card)
-                    Text("status_share_sheet_preview_content").tag(MacStatusSharePreviewStyle.content)
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-
-                Text("appearance_theme")
-                    .font(.headline)
-
-                Picker("appearance_theme", selection: $theme) {
-                    Text("appearance_theme_system").tag(nil as ColorScheme?)
-                    Text("appearance_theme_light").tag(Optional(ColorScheme.light))
-                    Text("appearance_theme_dark").tag(Optional(ColorScheme.dark))
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-
-                HStack {
-                    Button("Cancel") {
-                        dismiss()
-                    }
-
-                    Spacer()
-
-                    if let screenshotURL {
-                        BackportShareLink(item: screenshotURL) {
-                            Text("done")
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else {
-                        Button {} label: {
-                            if isRenderingScreenshot {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Text("done")
-                            }
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(true)
-                    }
-                }
-            }
-        case .crossPost:
-            HStack {
-                Button("Cancel") {
-                    dismiss()
-                }
-
-                Spacer()
-
-                ProgressView()
-                    .controlSize(.small)
-                Text("share_crosspost")
-            }
-        }
-    }
-
-    private func renderScreenshot(data: UiTimelineV2) {
-        guard !crossPostDispatched else { return }
-        let requestID = UUID()
-        renderRequestID = requestID
-        screenshotURL = nil
-        isRenderingScreenshot = true
-
-        Task { @MainActor in
-            do {
-                let screenshot = try await MacStatusShareScreenshotRenderer.render(
-                    view: MacStatusSharePreview(
-                        data: data,
-                        statusKey: statusKey,
-                        colorScheme: resolvedColorScheme,
-                        previewStyle: previewStyle,
-                        timelineAppearance: timelineAppearance
-                    ),
-                    fileName: "flare-status-\(statusKey.description()).png"
-                )
-                guard renderRequestID == requestID else { return }
-                switch purpose {
-                case .shareScreenshot:
-                    screenshotURL = screenshot.fileURL
-                case .crossPost:
-                    crossPostDispatched = true
-                    onCrossPost?(screenshot.data, screenshot.fileURL.lastPathComponent)
-                    try? FileManager.default.removeItem(
-                        at: screenshot.fileURL.deletingLastPathComponent()
-                    )
-                }
-            } catch {
-                guard renderRequestID == requestID else { return }
-                alert = MacStatusShareAlert(message: error.localizedDescription)
-            }
-            guard renderRequestID == requestID else { return }
-            isRenderingScreenshot = false
+        .sheet(isPresented: Binding(
+            get: { presenter.state.selecting },
+            set: { if !$0 { presenter.state.cancelSelection() } }
+        )) {
+            StatusShareReplyPicker(state: presenter.state)
+                .environment(\.timelineAppearance, timelineAppearance)
+                .environment(\.translateConfig, translateConfig)
         }
     }
 }
 
-private struct MacStatusShareScreenshot {
-    let data: Data
-    let fileURL: URL
-}
-
-private struct MacStatusSharePreview: View {
-    let data: UiTimelineV2
-    let statusKey: MicroBlogKey
-    let colorScheme: ColorScheme
-    let previewStyle: MacStatusSharePreviewStyle
-    let timelineAppearance: TimelineAppearance
-
-    var body: some View {
-        TimelineView(
-            data: data,
-            detailStatusKey: statusKey,
-            showTranslate: false
-        )
-        .frame(width: 360, alignment: .leading)
-        .padding()
-        .background(Color.flareSecondarySystemGroupedBackground)
-        .if(previewStyle == .card) { view in
-            view
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .contentShape(RoundedRectangle(cornerRadius: 16))
-                .shadow(radius: 8)
-                .padding(64)
-        }
-        .background(Color.flareSystemGroupedBackground)
-        .environment(\.colorScheme, colorScheme)
-        .environment(\.timelineAppearance, timelineAppearance.withSharePreviewDefaults())
-    }
-}
-
-private enum MacStatusShareScreenshotRenderer {
-    @MainActor
-    static func render<Content: View>(
-        view: Content,
-        fileName: String
-    ) async throws -> MacStatusShareScreenshot {
-        let scale: CGFloat = 2
-        let hostingView = NSHostingView(rootView: view.fixedSize(horizontal: false, vertical: true))
-        let fittingSize = hostingView.fittingSize
-        guard fittingSize.width > 0, fittingSize.height > 0 else {
-            throw MacStatusShareError.invalidSnapshotSize
-        }
-
-        hostingView.frame = NSRect(origin: .zero, size: fittingSize)
-        hostingView.wantsLayer = true
-        hostingView.layer?.contentsScale = scale
-        hostingView.layoutSubtreeIfNeeded()
-        try? await Task.sleep(nanoseconds: 100_000_000)
-        hostingView.layoutSubtreeIfNeeded()
-
-        let pixelWidth = max(1, Int((fittingSize.width * scale).rounded(.up)))
-        let pixelHeight = max(1, Int((fittingSize.height * scale).rounded(.up)))
-        guard let representation = NSBitmapImageRep(
-            bitmapDataPlanes: nil,
-            pixelsWide: pixelWidth,
-            pixelsHigh: pixelHeight,
-            bitsPerSample: 8,
-            samplesPerPixel: 4,
-            hasAlpha: true,
-            isPlanar: false,
-            colorSpaceName: .deviceRGB,
-            bytesPerRow: 0,
-            bitsPerPixel: 0
-        ) else {
-            throw MacStatusShareError.snapshotFailed
-        }
-        representation.size = fittingSize
-        hostingView.cacheDisplay(in: hostingView.bounds, to: representation)
-
-        guard let pngData = representation.representation(using: .png, properties: [:]) else {
-            throw MacStatusShareError.pngEncodingFailed
-        }
-
-        let directoryURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("flare-status-share-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-
-        let fileURL = directoryURL.appendingPathComponent(
-            MediaFileNamePolicy.shared.safeLocalFileName(value: fileName, fallback: "flare-status.png")
-        )
-        try pngData.write(to: fileURL, options: .atomic)
-        return MacStatusShareScreenshot(data: pngData, fileURL: fileURL)
-    }
-}
-
-private enum MacStatusShareError: LocalizedError {
-    case invalidSnapshotSize
-    case snapshotFailed
-    case pngEncodingFailed
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidSnapshotSize:
-            String(localized: "share_screenshot_invalid_size")
-        case .snapshotFailed:
-            String(localized: "share_screenshot_failed")
-        case .pngEncodingFailed:
-            String(localized: "share_screenshot_encoding_failed")
-        }
-    }
-}
-
-private struct MacStatusShareAlert: Identifiable {
-    let id = UUID()
-    let message: String
-}
-
-private extension TimelineAppearance {
-    func withSharePreviewDefaults() -> TimelineAppearance {
-        doCopy(
-            avatarShape: avatarShape,
-            showMedia: showMedia,
-            showSensitiveContent: showSensitiveContent,
-            expandContentWarning: true,
-            expandMediaSize: expandMediaSize,
-            mediaLayout: mediaLayout,
-            limitMediaGridToNine: limitMediaGridToNine,
-            videoAutoplay: .never,
-            showLinkPreview: showLinkPreview,
-            compatLinkPreview: compatLinkPreview,
-            showEmojiReactions: showEmojiReactions,
-            showNumbers: showNumbers,
-            postActionStyle: postActionStyle,
-            postActionLayout: postActionLayout,
-            postActionFixedWidth: postActionFixedWidth,
-            fullWidthPost: fullWidthPost,
-            absoluteTimestamp: absoluteTimestamp,
-            showPlatformLogo: showPlatformLogo,
-            timelineDisplayMode: timelineDisplayMode,
-            aiConfig: aiConfig,
-            lineLimit: lineLimit,
-            showTranslateButton: showTranslateButton
-        )
-    }
-}
 #endif

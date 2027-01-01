@@ -28,12 +28,13 @@ struct UserListView: View {
             if let status = data.post {
                 VStack(spacing: 0) {
                     StatusView(data: status, isQuote: true, forceHideActions: true)
-                        .padding(8)
+                        .environment(\.timelineQuoteAttachmentShape, StatusQuoteLayout.attachmentShape)
+                        .padding(StatusQuoteLayout.padding)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .clipShape(StatusQuoteLayout.shape)
                 .overlay(
-                    RoundedRectangle(cornerRadius: 16)
+                    StatusQuoteLayout.shape
                         .stroke(Color.flareSeparator, lineWidth: 1)
                 )
             }

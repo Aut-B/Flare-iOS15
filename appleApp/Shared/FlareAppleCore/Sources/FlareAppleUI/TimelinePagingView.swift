@@ -2,6 +2,21 @@ import SwiftUI
 import KotlinSharedUI
 import FlareAppleCore
 
+#if os(macOS)
+import AppKit
+#endif
+
+private struct TimelineGalleryFallbackKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var timelineGalleryFallback: Bool {
+        get { self[TimelineGalleryFallbackKey.self] }
+        set { self[TimelineGalleryFallbackKey.self] = newValue }
+    }
+}
+
 public struct TimelinePagingContent: View {
     private let data: PagingState<UiTimelineV2>
     private let detailStatusKey: MicroBlogKey?
@@ -87,8 +102,9 @@ public struct TimelinePagingContent: View {
     private func loadingRow(index: Int, totalCount: Int) -> some View {
         AdaptiveTimelineCard(index: index, totalCount: totalCount) {
             TimelinePlaceholderView()
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, TimelineHorizontalInsets.content)
+                .padding(.top, StatusPostLayoutMetrics.topPadding)
+                .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
         }
     }
 
@@ -113,18 +129,15 @@ public struct TimelinePagingListContent: View {
     private let data: PagingState<UiTimelineV2>
     private let detailStatusKey: MicroBlogKey?
     private let loadingCount: Int
-    private let usesDefaultHorizontalPadding: Bool
 
     public init(
         data: PagingState<UiTimelineV2>,
         detailStatusKey: MicroBlogKey? = nil,
-        loadingCount: Int = 5,
-        usesDefaultHorizontalPadding: Bool = false
+        loadingCount: Int = 5
     ) {
         self.data = data
         self.detailStatusKey = detailStatusKey
         self.loadingCount = loadingCount
-        self.usesDefaultHorizontalPadding = usesDefaultHorizontalPadding
     }
 
     public var body: some View {
@@ -133,29 +146,10 @@ public struct TimelinePagingListContent: View {
             detailStatusKey: detailStatusKey,
             loadingCount: loadingCount
         )
-        .modifier(TimelinePagingListRowStyle(usesDefaultHorizontalPadding: usesDefaultHorizontalPadding))
-    }
-}
-
-private struct TimelinePagingListRowStyle: ViewModifier {
-    let usesDefaultHorizontalPadding: Bool
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if usesDefaultHorizontalPadding {
-            content
-                .listRowSeparator(.hidden)
-                .padding(.horizontal)
-                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .flareTextBackground(.flareSystemGroupedBackground)
-                .listRowBackground(Color.clear)
-        } else {
-            content
-                .listRowSeparator(.hidden)
-                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
-                .flareTextBackground(.flareSystemGroupedBackground)
-                .listRowBackground(Color.clear)
-        }
+        .listRowSeparator(.hidden)
+        .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+        .flareTextBackground(.flareSystemGroupedBackground)
+        .listRowBackground(Color.clear)
     }
 }
 
@@ -166,6 +160,8 @@ private struct TimelinePagingRow: Identifiable {
 }
 
 private struct TimelinePagingRowView: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let row: TimelinePagingRow
     let totalCount: Int
     let detailStatusKey: MicroBlogKey?
@@ -174,16 +170,31 @@ private struct TimelinePagingRowView: View {
     var body: some View {
         Group {
             if let item = row.item {
+                let post = item.timelineContentPost
+                let bottomPadding: CGFloat = if let post {
+                    StatusPostLayoutMetrics.bottomPadding(
+                        showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                            actions: Array(post.actions),
+                            postActionStyle: postActionStyle,
+                            postActionLayout: postActionLayout,
+                            isDetail: detailStatusKey == post.statusKey
+                        )
+                    )
+                } else {
+                    8
+                }
                 AdaptiveTimelineCard(index: row.index, totalCount: totalCount) {
                     TimelineView(data: item, detailStatusKey: detailStatusKey)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, TimelineHorizontalInsets.content)
+                        .padding(.top, post == nil ? 8 : StatusPostLayoutMetrics.topPadding)
+                        .padding(.bottom, bottomPadding)
                 }
             } else {
                 AdaptiveTimelineCard(index: row.index, totalCount: totalCount) {
                     TimelinePlaceholderView()
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
+                        .padding(.horizontal, TimelineHorizontalInsets.content)
+                        .padding(.top, StatusPostLayoutMetrics.topPadding)
+                        .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
                 }
             }
         }
@@ -219,13 +230,26 @@ private struct TimelinePagingRows: @MainActor RandomAccessCollection {
 public struct TimelineGalleryItemView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineAppearance.showMedia) private var showMedia
+    @Environment(\.timelineAppearance.galleryContentDisplay) private var galleryContentDisplay
+    @Environment(\.timelineAppearance.expandContentWarning) private var expandContentWarning
     @Environment(\.timelineAppearance.showSensitiveContent) private var showSensitiveContent
+    @Environment(\.timelineAppearance.avatarShape) private var avatarShape
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.timelineMediaOpenAction) private var timelineMediaOpenAction
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    #if os(macOS)
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize = NSFont.preferredFont(forTextStyle: .body).pointSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var bodyFontSize: CGFloat = 17
+    #endif
 
     private let item: UiTimelineV2?
     private let placeholderVariant: Int
     private let onOpenMedia: ((UiTimelineV2.Post, UiMedia) -> Void)?
+
+    private var authorFontSize: CGFloat {
+        max(bodyFontSize - 2, 1)
+    }
 
     public init(
         item: UiTimelineV2?,
@@ -270,14 +294,18 @@ public struct TimelineGalleryItemView: View {
 
     @ViewBuilder
     private func postTile(_ post: UiTimelineV2.Post) -> some View {
-        let contents: [UiRichText] = if post.translationDisplayState == .translated,
-                                        let translation = post.content.translation {
-            translateConfig.showOriginalWithTranslation ? [post.content.original, translation] : [translation]
-        } else {
-            [post.content.original]
-        }
+        let hasMedia = showMedia && post.images.first != nil
+        let showText = !hasMedia || galleryContentDisplay.resolve(preferred: post.preferredShowGalleryContent)
+        let contents = showText
+            ? resolveGalleryPostTextContent(
+                post: post,
+                showOriginalWithTranslation: translateConfig.showOriginalWithTranslation,
+                expandContentWarning: expandContentWarning
+            )
+            : []
+        let isBilingual = contents.count > 1
         VStack(alignment: .leading, spacing: 0) {
-            if showMedia, let media = post.images.first {
+            if hasMedia, let media = post.images.first {
                 MediaView(data: media, allowsAutoplay: !post.sensitive || showSensitiveContent)
                     .aspectRatio(CGFloat(max(media.aspectRatio ?? 1, 0.3)), contentMode: .fit)
                     .clipped()
@@ -286,25 +314,39 @@ public struct TimelineGalleryItemView: View {
                             handleMediaTap(post: post, media: media)
                         }
                     )
-            } else if contents.contains(where: { !$0.isEmpty }) {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(Array(contents.enumerated()), id: \.offset) { _, content in
-                        if !content.isEmpty {
-                            RichText(text: content)
-                                .font(.subheadline)
-                                .lineLimit(5)
+            }
+            if showText && !contents.isEmpty {
+                VStack(alignment: .leading, spacing: isBilingual ? BilingualStyleMetrics.spacing : 4) {
+                    ForEach(Array(contents.enumerated()), id: \.offset) { index, content in
+                        let isOriginalInBilingual = isBilingual && index == 0
+                        RichText(text: content)
+                            #if os(iOS)
+                            .postRichTextLineSpacing()
+                            #else
+                            .lineSpacing(1)
+                            #endif
+                            .lineLimit(hasMedia ? 2 : 5)
+                            .if(isOriginalInBilingual) { view in
+                                view.bilingualOriginalStyle()
+                            }
+                        if isOriginalInBilingual {
+                            BilingualDividerView()
                         }
                     }
                 }
-                .padding(8)
+                .padding(.top, 8)
+                .padding(.horizontal, 8)
+                .padding(.bottom, hasMedia ? 4 : 8)
             }
 
             if let user = post.user {
+                let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
                 HStack(spacing: 6) {
                     AvatarView(data: user.avatar)
-                        .frame(width: 24, height: 24)
-                    RichText(text: user.name)
-                        .font(.caption)
+                        .frame(width: avatarSize, height: avatarSize)
+                    RichText(text: user.name, usesDisplayNameFont: false, inlineImageHeight: authorFontSize)
+                        .font(.system(size: authorFontSize))
+                        .flareSecondaryText()
                         .lineLimit(1)
                 }
                 .padding(.horizontal, 8)
@@ -312,6 +354,8 @@ public struct TimelineGalleryItemView: View {
                 .padding(.bottom, 8)
             }
         }
+        .font(.body)
+        .environment(\.isPostContent, true)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu {
             StatusActionsView(data: post.actions, useText: true, allowSpacer: false)
@@ -337,37 +381,60 @@ public struct TimelineGalleryItemView: View {
 
     @ViewBuilder
     private func feedTile(_ feed: UiTimelineV2.Feed) -> some View {
+        let hasMedia = showMedia && feed.media != nil
+        let showText = !hasMedia || galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
+        let titleParts = feed.visibleTitleParts(showOriginal: translateConfig.showOriginalWithTranslation)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let description = feed.visibleDescription(showOriginal: translateConfig.showOriginalWithTranslation)
+        let hasDescription = !(description?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        let iconSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
         VStack(alignment: .leading, spacing: 0) {
-            if showMedia, let media = feed.media {
+            if hasMedia, let media = feed.media {
                 NetworkImage(data: media)
                     .aspectRatio(CGFloat(max(media.aspectRatio, 0.3)), contentMode: .fit)
                     .clipped()
-            } else {
-                VStack(alignment: .leading, spacing: 4) {
-                    if let title = feed.title, !title.isEmpty {
-                        Text(title)
-                            .flarePrimaryText()
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(3)
-                    }
-                    if let description = feed.description_, !description.isEmpty {
-                        Text(description)
-                            .font(.caption)
-                            .flareSecondaryText()
-                            .lineLimit(4)
-                    }
+            }
+            if hasMedia && showText {
+                if !titleParts.isEmpty {
+                    feedTitleView(parts: titleParts, lineLimit: 2)
+                        .padding(.top, 8)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
+                } else if hasDescription, let description {
+                    Text(description)
+                        .font(.caption)
+                        .flareSecondaryText()
+                        .lineLimit(2)
+                        .padding(.top, 8)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 4)
                 }
-                .padding(8)
+            } else if !hasMedia {
+                if !titleParts.isEmpty || hasDescription {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !titleParts.isEmpty {
+                            feedTitleView(parts: titleParts, lineLimit: 3)
+                        }
+                        if hasDescription, let description {
+                            Text(description)
+                                .font(.caption)
+                                .flareSecondaryText()
+                                .lineLimit(4)
+                        }
+                    }
+                    .padding(8)
+                }
             }
 
             HStack(spacing: 6) {
                 if let icon = feed.source.media {
                     NetworkImage(data: icon)
-                        .frame(width: 20, height: 20)
+                        .frame(width: iconSize, height: iconSize)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
                 Text(feed.source.name)
-                    .font(.caption)
+                    .font(.system(size: authorFontSize))
+                    .flareSecondaryText()
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
@@ -380,20 +447,87 @@ public struct TimelineGalleryItemView: View {
         }
     }
 
+    @ViewBuilder
+    private func feedTitleView(parts: [String], lineLimit: Int) -> some View {
+        if parts.count > 1 {
+            VStack(alignment: .leading, spacing: BilingualStyleMetrics.spacing) {
+                Text(parts[0])
+                    .bilingualOriginalStyle()
+                    .lineLimit(lineLimit)
+                BilingualDividerView()
+                Text(parts[1])
+                    .font(.body)
+                    .flarePrimaryText()
+                    .lineLimit(lineLimit)
+            }
+        } else if let title = parts.first {
+            Text(title)
+                .font(.body)
+                .flarePrimaryText()
+                .lineLimit(lineLimit)
+        }
+    }
+
     private func fallbackTile(_ item: UiTimelineV2) -> some View {
         TimelineView(data: item, detailStatusKey: nil)
+            .environment(\.timelineGalleryFallback, true)
             .padding(8)
     }
 
     private var placeholderTile: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Rectangle()
-                .fill(.flarePlaceholder)
-                .aspectRatio(placeholderVariant.isMultiple(of: 2) ? 0.75 : 1.2, contentMode: .fit)
-            UserLoadingView()
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: dynamicTypeSize)
+        let avatarCornerRadius: CGFloat = avatarShape == .circle ? avatarSize / 2 : 8
+        let aspectRatio = GalleryPlaceholderMetrics.aspectRatio(for: placeholderVariant)
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: showMedia,
+            galleryContentDisplay: galleryContentDisplay
+        )
+        let captionLines = GalleryPlaceholderMetrics.captionLineCount(
+            for: placeholderVariant,
+            showMedia: showMedia
+        )
+        let authorSamples = ["Author", "Gallery", "CreatorName", "Artist", "Photographer", "Studio", "Illustrator", "Maker"]
+        let authorSample = authorSamples[((placeholderVariant % authorSamples.count) + authorSamples.count) % authorSamples.count]
+        return VStack(alignment: .leading, spacing: 0) {
+            if showMedia {
+                Rectangle()
+                    .fill(.flarePlaceholder)
+                    .aspectRatio(aspectRatio, contentMode: .fit)
+            }
+            if showCaption {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(verbatim: "Placeholder gallery content line")
+                        .font(.body)
+                        .lineLimit(1)
+                    if captionLines > 1 {
+                        Text(verbatim: captionLines > 2 ? "Placeholder second caption line" : "Second line preview")
+                            .font(.body)
+                            .lineLimit(1)
+                    }
+                    if captionLines > 2 {
+                        Text(verbatim: "Short summary line")
+                            .font(.body)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.top, 8)
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
+                .padding(.bottom, showMedia ? 4 : 8)
+            }
+            HStack(spacing: 6) {
+                RoundedRectangle(cornerRadius: avatarCornerRadius, style: .continuous)
+                    .fill(.flarePlaceholder)
+                    .frame(width: avatarSize, height: avatarSize)
+                Text(verbatim: authorSample)
+                    .font(.system(size: authorFontSize))
+                    .flareSecondaryText()
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 8)
+            .padding(.top, 4)
+            .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .redacted(reason: .placeholder)
     }
 }
