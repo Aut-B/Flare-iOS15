@@ -15,6 +15,7 @@ import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.StatusPic
 import dev.dimension.flare.data.network.vvo.model.User
 import dev.dimension.flare.model.MicroBlogKey
+import dev.dimension.flare.model.vvoHostLong
 import dev.dimension.flare.model.vvoHostShort
 import dev.dimension.flare.ui.humanizer.PlatformFormatter
 import dev.dimension.flare.ui.model.ClickEvent
@@ -29,6 +30,7 @@ import dev.dimension.flare.ui.route.DeeplinkRoute
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import org.koin.core.annotation.Module
 import org.koin.core.annotation.Single
 import org.koin.core.context.startKoin
@@ -131,13 +133,21 @@ class VVORenderTest {
         val renderedComment = assertIs<UiTimelineV2.TimelinePostItem>(comment.render(accountKey))
         assertEquals("发布于 北京", renderedComment.contentPostOrNull()?.authorSubtitle)
         assertNull(renderedComment.contentPostOrNull()?.ipLocation)
+        assertTrue(renderedComment.presentation.quotes.isEmpty())
         assertEquals(
             "发布于 上海",
-            renderedComment.presentation.quotes
+            assertNotNull(renderedComment.presentation.replyPreview)
+                .items
                 .single()
                 .authorSubtitle,
         )
-        assertEquals("广东", renderedComment.presentation.quotes.single().ipLocation)
+        assertEquals(
+            "广东",
+            assertNotNull(renderedComment.presentation.replyPreview)
+                .items
+                .single()
+                .ipLocation,
+        )
     }
 
     @Test
@@ -190,6 +200,7 @@ class VVORenderTest {
         assertEquals(800f, image.height)
 
         val video = assertIs<UiMedia.Video>(rendered.images[1])
+        assertEquals(UiMedia.Video.Kind.Video, video.kind)
         assertEquals("https://video.weibo.com/stream.mp4", video.url)
         assertEquals("https://wx1.sinaimg.cn/video-thumb.jpg", video.thumbnailUrl)
         assertEquals(1920f, video.width)
@@ -212,7 +223,7 @@ class VVORenderTest {
                             "type": "livephoto",
                             "url": "https://media.example.test/live-preview.jpg",
                             "large": {
-                                "url": "https://media.example.test/live-original.jpg",
+                                "url": "https://media.example.test/mw2000/live-original.jpg",
                                 "geo": {"width": 600, "height": 800}
                             },
                             "videoSrc": "$playbackUrl"
@@ -233,13 +244,20 @@ class VVORenderTest {
         assertEquals(4, post.images.size)
         assertEquals("https://media.example.test/first.jpg", assertIs<UiMedia.Image>(post.images[0]).url)
         val livePhoto = assertIs<UiMedia.Video>(post.images[1])
+        assertEquals(UiMedia.Video.Kind.LivePhoto, livePhoto.kind)
         assertEquals(playbackUrl, livePhoto.url)
         assertEquals("https://media.example.test/live-preview.jpg", livePhoto.thumbnailUrl)
+        assertEquals(
+            JsonPrimitive("https://media.example.test/large/live-original.jpg"),
+            JSON.encodeToJsonElement(UiMedia.serializer(), livePhoto).jsonObject["livePhotoCoverUrl"],
+        )
         assertEquals(600f, livePhoto.width)
         assertEquals(800f, livePhoto.height)
         assertEquals(ProxyRef.Account(accountKey), livePhoto.proxy)
+        assertEquals(ProxyRef.Account(accountKey), livePhoto.livePhotoCover?.proxy)
         assertEquals("https://media.example.test/last.jpg", assertIs<UiMedia.Image>(post.images[2]).url)
         assertEquals(signedUrl, assertIs<UiMedia.Video>(post.images[3]).url)
+        assertEquals(UiMedia.Video.Kind.LivePhoto, assertIs<UiMedia.Video>(post.images[3]).kind)
 
         val repost =
             createStatus("repost", createUser(1L, "reposter"), "repost", retweetedStatus = status)
@@ -413,6 +431,249 @@ class VVORenderTest {
         val post = assertNotNull(comment.render(accountKey).contentPostOrNull())
 
         assertTrue(post.actions.none { it is ActionMenu.Item && it.actionFamily == PostActionFamily.Quote })
+    }
+
+    @Test
+    fun userRenderPopulatesCanonicalProfileUrl() {
+        val withId = createUser(123456L, "vvo_user").render(accountKey)
+        val withoutId = User(id = null, screenName = "anonymous").render(accountKey)
+
+        assertEquals("https://$vvoHostLong/u/123456", withId.url)
+        assertNull(withoutId.url)
+    }
+
+    @Test
+    fun statusAndCommentClicksUseGenericDetailAndTimelinePageRoutes() {
+        val user = createUser(1L, "author")
+        val status =
+            JSON
+                .decodeFromString<Status>("""{"id":"51001","bid":"51001","title":{"text":"热搜"},"text":"正文"}""")
+                .copy(user = user)
+        val renderedStatus = assertIs<UiTimelineV2.TimelinePostItem>(status.render(accountKey))
+        val expectedDetail =
+            DeeplinkRoute.Status.Detail(
+                statusKey = MicroBlogKey("51001", accountKey.host),
+                accountType =
+                    dev.dimension.flare.model.AccountType
+                        .Specific(accountKey),
+            )
+        assertEquals(
+            expectedDetail,
+            DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(renderedStatus.post.clickEvent).url),
+        )
+        assertEquals(
+            expectedDetail,
+            DeeplinkRoute.parse(
+                assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(
+                    requireNotNull(renderedStatus.presentation.message).clickEvent,
+                ).url,
+            ),
+        )
+
+        for (href in listOf("98765", "/status/98765")) {
+            val text = renderVVOText("""<a href="$href">查看微博</a>""", accountKey)
+            val block = assertIs<RenderContent.Text>(text.renderRuns.single())
+            val run = assertIs<RenderRun.Text>(block.runs.single())
+            val linkRoute = assertIs<DeeplinkRoute.Status.Detail>(DeeplinkRoute.parse(requireNotNull(run.style.link)))
+            assertEquals(MicroBlogKey("98765", accountKey.host), linkRoute.statusKey)
+        }
+
+        val notificationComment =
+            JSON.decodeFromString<Comment>(
+                """{"id":"701","status":{"id":"51001","mid":"51001","bid":"51001","text":"原博"}}""",
+            )
+        val notificationItem = assertIs<UiTimelineV2.TimelinePostItem>(notificationComment.render(accountKey))
+        val notificationPost = notificationItem.post
+        assertEquals(
+            "51001",
+            notificationItem.presentation.quotes
+                .single()
+                .statusKey.id,
+        )
+        assertNull(notificationItem.presentation.replyPreview)
+        assertEquals(
+            expectedDetail,
+            DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(notificationPost.clickEvent).url),
+        )
+
+        val floorComment =
+            JSON.decodeFromString<Comment>(
+                """{"id":"801","total_number":4,"comments":[{"id":"802","text":"子回复","status":{"id":"51001","mid":"51001"}}]}""",
+            )
+        val renderedFloor = assertIs<UiTimelineV2.TimelinePostItem>(floorComment.render(accountKey, rootStatusId = "51001"))
+        val expectedPage =
+            DeeplinkRoute.Timeline.Page(
+                accountType =
+                    dev.dimension.flare.model.AccountType
+                        .Specific(accountKey),
+                pluginId = "VVo",
+                platformId = "VVo",
+                packageHash = "",
+                pageId = "comment_replies",
+                title =
+                    dev.dimension.flare.ui.model.UiStrings.Comments
+                        .let {
+                            dev.dimension.flare.ui.model.UiText
+                                .Localized(it)
+                        },
+                parameters = mapOf("commentId" to "801", "rootStatusId" to "51001"),
+                detailStatusKey = MicroBlogKey("801", accountKey.host),
+            )
+        assertEquals(
+            expectedPage,
+            DeeplinkRoute.parse(assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(renderedFloor.post.clickEvent).url),
+        )
+        val preview = assertNotNull(renderedFloor.presentation.replyPreview)
+        val reply = preview.items.single()
+        assertEquals(4L, preview.totalCount)
+        assertEquals(Instant.DISTANT_PAST, reply.createdAt.value)
+        assertTrue(renderedFloor.post.references.isEmpty())
+        assertEquals(renderedFloor.post.clickEvent, preview.target)
+        assertEquals(
+            expectedPage,
+            DeeplinkRoute.parse(
+                assertIs<dev.dimension.flare.ui.model.ClickEvent.Deeplink>(
+                    reply.clickEvent,
+                ).url,
+            ),
+        )
+    }
+
+    @Test
+    fun webCommentExtractsImagesFromUrlStructAndDirectPicInfos() {
+        val urlStructComment =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "910",
+                  "text": "带图评论",
+                  "text_raw": "带图评论 http://t.cn/A6pic1",
+                  "pic_num": 1,
+                  "url_struct": [
+                    {
+                      "short_url": "http://t.cn/A6pic1",
+                      "url_title": "查看图片",
+                      "url_type": 39,
+                      "pic_ids": ["pid1"],
+                      "pic_infos": {
+                        "pid1": {
+                          "thumbnail": {"url": "//wx4.sinaimg.cn/thumbnail/pid1.jpg"},
+                          "bmiddle": {"url": "http://wx4.sinaimg.cn/bmiddle/pid1.jpg"},
+                          "large": {"url": "https://wx4.sinaimg.cn/large/pid1.jpg"},
+                          "woriginal": {"url": "https://wx4.sinaimg.cn/woriginal/pid1.jpg"}
+                        }
+                      }
+                    }
+                  ]
+                }
+                """.trimIndent(),
+            )
+        val renderedUrlStruct = assertIs<UiTimelineV2.Post>(urlStructComment.render(accountKey, rootStatusId = "51001"))
+        val image = assertIs<UiMedia.Image>(renderedUrlStruct.images.single())
+        assertEquals("https://wx4.sinaimg.cn/large/pid1.jpg", image.url)
+        assertEquals("https://wx4.sinaimg.cn/bmiddle/pid1.jpg", image.previewUrl)
+        assertEquals(ProxyRef.Account(accountKey), image.proxy)
+
+        val directPicInfosComment =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "911",
+                  "text": "多图评论",
+                  "pic_num": 2,
+                  "pic_ids": ["second", "first"],
+                  "pic_infos": {
+                    "first": {
+                      "bmiddle": {"url": "https://wx1.sinaimg.cn/bmiddle/first.jpg", "width": 440, "height": 330},
+                      "large": {"url": "https://wx1.sinaimg.cn/large/first.jpg", "width": 1200, "height": 900}
+                    },
+                    "second": {
+                      "original": {"url": "https://wx2.sinaimg.cn/original/second.jpg", "width": 800, "height": 600}
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+        val renderedDirect = assertIs<UiTimelineV2.Post>(directPicInfosComment.render(accountKey, rootStatusId = "51001"))
+        assertEquals(2, renderedDirect.images.size)
+        val firstOrdered = assertIs<UiMedia.Image>(renderedDirect.images[0])
+        assertEquals("https://wx2.sinaimg.cn/original/second.jpg", firstOrdered.url)
+        assertEquals(800f, firstOrdered.width)
+        assertEquals(600f, firstOrdered.height)
+        val secondOrdered = assertIs<UiMedia.Image>(renderedDirect.images[1])
+        assertEquals("https://wx1.sinaimg.cn/large/first.jpg", secondOrdered.url)
+        assertEquals("https://wx1.sinaimg.cn/bmiddle/first.jpg", secondOrdered.previewUrl)
+        assertEquals(1200f, secondOrdered.width)
+        assertEquals(900f, secondOrdered.height)
+
+        val emptyArraysComment =
+            JSON.decodeFromString<Comment>("""{"id":"912","text":"纯文本","pic_infos":[],"url_struct":[]}""")
+        assertTrue(assertIs<UiTimelineV2.Post>(emptyArraysComment.render(accountKey)).images.isEmpty())
+    }
+
+    @Test
+    fun webReplyDoesNotInheritParentCommentImageFromUrlStruct() {
+        val parentPicEntry =
+            """
+            {
+              "short_url": "http://t.cn/parentPic",
+              "url_title": "查看图片",
+              "url_type": 39,
+              "pic_ids": ["parentPid"],
+              "pic_infos": {
+                "parentPid": {
+                  "bmiddle": {"url": "https://wx1.sinaimg.cn/bmiddle/parentPid.jpg"},
+                  "large": {"url": "https://wx1.sinaimg.cn/large/parentPid.jpg"}
+                }
+              }
+            }
+            """.trimIndent()
+        val ownPicEntry =
+            """
+            {
+              "short_url": "http://t.cn/ownPic",
+              "url_title": "查看图片",
+              "url_type": 39,
+              "pic_ids": ["ownPid"],
+              "pic_infos": {
+                "ownPid": {
+                  "bmiddle": {"url": "https://wx2.sinaimg.cn/bmiddle/ownPid.jpg"},
+                  "large": {"url": "https://wx2.sinaimg.cn/large/ownPid.jpg"}
+                }
+              }
+            }
+            """.trimIndent()
+
+        val textOnlyReply =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "920",
+                  "text": "回复@楼上: 哈哈",
+                  "text_raw": "回复@楼上: 哈哈",
+                  "pic_num": 0,
+                  "url_struct": [$parentPicEntry]
+                }
+                """.trimIndent(),
+            )
+        assertTrue(assertIs<UiTimelineV2.Post>(textOnlyReply.render(accountKey, rootStatusId = "51001")).images.isEmpty())
+
+        val replyWithOwnPic =
+            JSON.decodeFromString<Comment>(
+                """
+                {
+                  "id": "921",
+                  "text": "回复@楼上: 看我的图",
+                  "text_raw": "回复@楼上: 看我的图 http://t.cn/ownPic",
+                  "pic_num": 1,
+                  "url_struct": [$parentPicEntry, $ownPicEntry]
+                }
+                """.trimIndent(),
+            )
+        val renderedReply = assertIs<UiTimelineV2.Post>(replyWithOwnPic.render(accountKey, rootStatusId = "51001"))
+        val ownImage = assertIs<UiMedia.Image>(renderedReply.images.single())
+        assertEquals("https://wx2.sinaimg.cn/large/ownPid.jpg", ownImage.url)
+        assertEquals("https://wx2.sinaimg.cn/bmiddle/ownPid.jpg", ownImage.previewUrl)
     }
 
     private fun createStatus(

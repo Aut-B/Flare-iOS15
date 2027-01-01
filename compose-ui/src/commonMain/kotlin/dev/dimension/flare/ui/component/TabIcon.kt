@@ -7,83 +7,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import dev.dimension.flare.compose.ui.Res
-import dev.dimension.flare.compose.ui.all_rss_feeds_title
-import dev.dimension.flare.compose.ui.antenna_title
-import dev.dimension.flare.compose.ui.bluesky_login_auth_factor_token_hint
-import dev.dimension.flare.compose.ui.bluesky_login_fix_delegation_scopes_button
-import dev.dimension.flare.compose.ui.bluesky_login_oauth_button
-import dev.dimension.flare.compose.ui.bluesky_login_password_hint
-import dev.dimension.flare.compose.ui.bluesky_login_use_password_button
-import dev.dimension.flare.compose.ui.bluesky_login_username_hint
-import dev.dimension.flare.compose.ui.cancel_button
-import dev.dimension.flare.compose.ui.channel_title
-import dev.dimension.flare.compose.ui.dm_list_title
-import dev.dimension.flare.compose.ui.fanbox_recommended_creators_title
-import dev.dimension.flare.compose.ui.fanbox_supported_title
-import dev.dimension.flare.compose.ui.home_tab_bookmarks_title
-import dev.dimension.flare.compose.ui.home_tab_discover_title
-import dev.dimension.flare.compose.ui.home_tab_favorite_title
-import dev.dimension.flare.compose.ui.home_tab_featured_title
-import dev.dimension.flare.compose.ui.home_tab_feeds_title
-import dev.dimension.flare.compose.ui.home_tab_following_title
-import dev.dimension.flare.compose.ui.home_tab_for_you_title
-import dev.dimension.flare.compose.ui.home_tab_home_title
-import dev.dimension.flare.compose.ui.home_tab_list_title
-import dev.dimension.flare.compose.ui.home_tab_me_title
-import dev.dimension.flare.compose.ui.home_tab_notifications_title
-import dev.dimension.flare.compose.ui.home_tab_popular_title
-import dev.dimension.flare.compose.ui.illustrations_title
-import dev.dimension.flare.compose.ui.liked_title
-import dev.dimension.flare.compose.ui.login_button
-import dev.dimension.flare.compose.ui.manga_title
-import dev.dimension.flare.compose.ui.mastodon_tab_local_title
-import dev.dimension.flare.compose.ui.mastodon_tab_public_title
-import dev.dimension.flare.compose.ui.media_title
-import dev.dimension.flare.compose.ui.mixed_timeline_title
-import dev.dimension.flare.compose.ui.nostr_login_account_hint
-import dev.dimension.flare.compose.ui.nostr_login_amber_button
-import dev.dimension.flare.compose.ui.nostr_login_qr_button
-import dev.dimension.flare.compose.ui.nostr_login_title
-import dev.dimension.flare.compose.ui.pixiv_private_favourites_title
-import dev.dimension.flare.compose.ui.pixiv_private_following_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_day_female_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_day_male_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_day_manga_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_month_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_week_original_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_week_rookie_title
-import dev.dimension.flare.compose.ui.pixiv_ranking_week_title
-import dev.dimension.flare.compose.ui.posts_title
-import dev.dimension.flare.compose.ui.posts_with_replies_title
-import dev.dimension.flare.compose.ui.profile_tab_articles
-import dev.dimension.flare.compose.ui.profile_tab_highlights
-import dev.dimension.flare.compose.ui.rss_title
-import dev.dimension.flare.compose.ui.service_select_next_button
-import dev.dimension.flare.compose.ui.settings_title
-import dev.dimension.flare.compose.ui.social_title
-import dev.dimension.flare.compose.ui.tab_settings_default
-import dev.dimension.flare.compose.ui.tab_settings_filter_repost
-import dev.dimension.flare.compose.ui.weibo_friends_circle_title
-import dev.dimension.flare.compose.ui.weibo_private_following_title
+import coil3.compose.AsyncImage
+import coil3.request.NullRequestData
 import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.UiTimelineTabItem
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.ui.component.platform.PlatformText
 import dev.dimension.flare.ui.component.platform.PlatformTextStyle
+import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.onLoading
@@ -92,11 +41,11 @@ import dev.dimension.flare.ui.model.toUiImage
 import dev.dimension.flare.ui.presenter.home.FavIconPresenter
 import dev.dimension.flare.ui.presenter.home.UserPresenter
 import dev.dimension.flare.ui.presenter.invoke
+import dev.dimension.flare.ui.strings.ComposeUiString
+import dev.dimension.flare.ui.strings.composeString
 import dev.dimension.flare.ui.theme.PlatformContentColor
 import dev.dimension.flare.ui.theme.PlatformTheme
 import moe.tlaster.precompose.molecule.producePresenter
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 
 private val FavIconShape = RoundedCornerShape(4.dp)
 
@@ -106,7 +55,7 @@ public val LocalExternalTextResolver: androidx.compose.runtime.ProvidableComposi
 @Composable
 public fun UiText.resolveText(): String =
     when (this) {
-        is UiText.Localized -> stringResource(string.res)
+        is UiText.Localized -> composeString(string.res)
         is UiText.Raw -> string
         is UiText.ExternalRef -> LocalExternalTextResolver.current(this)
     }
@@ -170,6 +119,7 @@ public fun TabIcon(
     iconOnly: Boolean = false,
     color: Color = PlatformContentColor.current,
     size: Dp = 24.dp,
+    fitHeight: Boolean = false,
 ) {
     when (icon) {
         is IconType.Avatar -> {
@@ -190,25 +140,25 @@ public fun TabIcon(
         }
 
         is IconType.Material -> {
-            FAIcon(
-                imageVector = icon.icon.toImageVector(),
+            TabMaterialIcon(
+                icon = icon.icon,
                 contentDescription = contentDescription,
-                modifier =
-                    modifier
-                        .size(size),
-                tint = color,
+                size = size,
+                fitHeight = fitHeight,
+                color = color,
+                modifier = modifier,
             )
         }
 
         is IconType.Mixed -> {
             if (iconOnly) {
-                FAIcon(
-                    imageVector = icon.icon.toImageVector(),
+                TabMaterialIcon(
+                    icon = icon.icon,
                     contentDescription = contentDescription,
-                    modifier =
-                        modifier
-                            .size(size),
-                    tint = color,
+                    size = size,
+                    fitHeight = fitHeight,
+                    color = color,
+                    modifier = modifier,
                 )
             } else {
                 val userState by producePresenter(key = "avatar:${icon.accountKey}") {
@@ -247,20 +197,91 @@ public fun TabIcon(
         }
 
         is IconType.Url -> {
-            NetworkImage(
-                remember(icon.url) { icon.url.toUiImage(proxy = ProxyRef.Global) },
-                contentDescription = contentDescription,
-                modifier =
-                    modifier
-                        .size(size)
-                        .clip(FavIconShape),
-                contentScale = ContentScale.Fit,
-            )
+            val media =
+                if (icon.pluginId == null) {
+                    remember(icon) { icon.image }
+                } else {
+                    key(icon) { remember { icon.observeImage() }.collectAsState(initial = null).value }
+                }
+            val fallback = icon.fallback
+            if (fallback == null) {
+                NetworkImage(
+                    media,
+                    contentDescription = contentDescription,
+                    modifier =
+                        modifier
+                            .size(size)
+                            .clip(FavIconShape),
+                    contentScale = ContentScale.Fit,
+                )
+            } else {
+                val allowHardware = LocalNetworkImageAllowHardware.current
+                val shareObserver = shareImageObserver(media?.url)
+                val placeholderColor = PlatformTheme.colorScheme.outline
+                val request = rememberMediaImageRequest(media, crossfade = allowHardware && shareObserver == null)
+                var failed by remember(icon.url, request) { mutableStateOf(false) }
+                if (failed || media == null) {
+                    TabMaterialIcon(
+                        icon = fallback,
+                        contentDescription = contentDescription,
+                        size = size,
+                        fitHeight = fitHeight,
+                        color = color,
+                        modifier = modifier,
+                    )
+                } else {
+                    AsyncImage(
+                        onLoading = shareObserver,
+                        onSuccess = shareObserver,
+                        onError = { state ->
+                            if (state.result.request.data != NullRequestData) {
+                                failed = true
+                            }
+                            shareObserver?.invoke(state)
+                        },
+                        model = request,
+                        contentDescription = contentDescription,
+                        contentScale = ContentScale.Crop,
+                        placeholder = remember(placeholderColor) { ColorPainter(placeholderColor) },
+                        modifier =
+                            modifier
+                                .size(size)
+                                .clip(FavIconShape),
+                    )
+                }
+            }
         }
 
         is IconType.FavIcon -> {
             FavIcon(icon.host, modifier, contentDescription?.let(UiText::Raw), size)
         }
+    }
+}
+
+@Composable
+private fun TabMaterialIcon(
+    icon: UiIcon,
+    contentDescription: String?,
+    size: Dp,
+    fitHeight: Boolean,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    if (fitHeight) {
+        FAIcon(
+            imageVector = icon.toImageVector(),
+            contentDescription = contentDescription,
+            height = size,
+            modifier = modifier,
+            tint = color,
+        )
+    } else {
+        FAIcon(
+            imageVector = icon.toImageVector(),
+            contentDescription = contentDescription,
+            modifier = modifier.size(size),
+            tint = color,
+        )
     }
 }
 
@@ -301,129 +322,302 @@ public fun FavIcon(
         }
 }
 
-internal val UiStrings.res: StringResource
+internal val UiStrings.res: ComposeUiString
     get() =
         when (this) {
-            UiStrings.Default -> Res.string.tab_settings_default
+            UiStrings.Default -> ComposeUiString.tab_settings_default
 
-            UiStrings.Home -> Res.string.home_tab_home_title
+            UiStrings.Home -> ComposeUiString.home_tab_home_title
 
-            UiStrings.Notifications -> Res.string.home_tab_notifications_title
+            UiStrings.Notifications -> ComposeUiString.home_tab_notifications_title
 
-            UiStrings.Discover -> Res.string.home_tab_discover_title
+            UiStrings.Discover -> ComposeUiString.home_tab_discover_title
 
-            UiStrings.Me -> Res.string.home_tab_me_title
+            UiStrings.Me -> ComposeUiString.home_tab_me_title
 
-            UiStrings.Settings -> Res.string.settings_title
+            UiStrings.Settings -> ComposeUiString.settings_title
 
-            UiStrings.MastodonLocal -> Res.string.mastodon_tab_local_title
+            UiStrings.MastodonLocal -> ComposeUiString.mastodon_tab_local_title
 
-            UiStrings.MastodonPublic -> Res.string.mastodon_tab_public_title
+            UiStrings.MastodonPublic -> ComposeUiString.mastodon_tab_public_title
 
-            UiStrings.Featured -> Res.string.home_tab_featured_title
+            UiStrings.Featured -> ComposeUiString.home_tab_featured_title
 
-            UiStrings.ForYou -> Res.string.home_tab_for_you_title
+            UiStrings.ForYou -> ComposeUiString.home_tab_for_you_title
 
-            UiStrings.Popular -> Res.string.home_tab_popular_title
+            UiStrings.Popular -> ComposeUiString.home_tab_popular_title
 
-            UiStrings.Bookmark -> Res.string.home_tab_bookmarks_title
+            UiStrings.Bookmark -> ComposeUiString.home_tab_bookmarks_title
 
-            UiStrings.Favourite -> Res.string.home_tab_favorite_title
+            UiStrings.Favourite -> ComposeUiString.home_tab_favorite_title
 
-            UiStrings.Following -> Res.string.home_tab_following_title
+            UiStrings.Following -> ComposeUiString.home_tab_following_title
 
-            UiStrings.List -> Res.string.home_tab_list_title
+            UiStrings.List -> ComposeUiString.home_tab_list_title
 
-            UiStrings.Feeds -> Res.string.home_tab_feeds_title
+            UiStrings.Feeds -> ComposeUiString.home_tab_feeds_title
 
-            UiStrings.DirectMessage -> Res.string.dm_list_title
+            UiStrings.DirectMessage -> ComposeUiString.dm_list_title
 
-            UiStrings.Rss -> Res.string.rss_title
+            UiStrings.Rss -> ComposeUiString.rss_title
 
-            UiStrings.Social -> Res.string.social_title
+            UiStrings.Social -> ComposeUiString.social_title
 
-            UiStrings.Antenna -> Res.string.antenna_title
+            UiStrings.Antenna -> ComposeUiString.antenna_title
 
-            UiStrings.MixedTimeline -> Res.string.mixed_timeline_title
+            UiStrings.MixedTimeline -> ComposeUiString.mixed_timeline_title
 
-            UiStrings.Liked -> Res.string.liked_title
+            UiStrings.Liked -> ComposeUiString.liked_title
 
-            UiStrings.AllRssFeeds -> Res.string.all_rss_feeds_title
+            UiStrings.AllRssFeeds -> ComposeUiString.all_rss_feeds_title
 
-            UiStrings.Posts -> Res.string.posts_title
+            UiStrings.Posts -> ComposeUiString.posts_title
 
-            UiStrings.PostsWithReplies -> Res.string.posts_with_replies_title
+            UiStrings.PostsWithReplies -> ComposeUiString.posts_with_replies_title
 
-            UiStrings.Highlights -> Res.string.profile_tab_highlights
+            UiStrings.Highlights -> ComposeUiString.profile_tab_highlights
 
-            UiStrings.Reposts -> Res.string.tab_settings_filter_repost
+            UiStrings.Reposts -> ComposeUiString.tab_settings_filter_repost
 
-            UiStrings.Articles -> Res.string.profile_tab_articles
-            UiStrings.WeiboFriendsCircle -> Res.string.weibo_friends_circle_title
-            UiStrings.WeiboPrivateFollowing -> Res.string.weibo_private_following_title
+            UiStrings.Comments -> ComposeUiString.status_detail_comments
 
-            UiStrings.WeiboFriendsCircle -> Res.string.weibo_friends_circle_title
-            UiStrings.WeiboPrivateFollowing -> Res.string.weibo_private_following_title
+            UiStrings.ByPopularity -> ComposeUiString.status_detail_by_popularity
 
-            UiStrings.Media -> Res.string.media_title
+            UiStrings.ByTime -> ComposeUiString.status_detail_by_time
 
-            UiStrings.Channel -> Res.string.channel_title
+            UiStrings.Replies -> ComposeUiString.status_detail_replies
 
-            UiStrings.Login -> Res.string.login_button
+            UiStrings.Quotes -> ComposeUiString.status_detail_quotes
 
-            UiStrings.Verify -> Res.string.login_button
+            UiStrings.Relevance -> ComposeUiString.status_detail_relevance
 
-            UiStrings.Cancel -> Res.string.cancel_button
+            UiStrings.Recency -> ComposeUiString.status_detail_recency
 
-            UiStrings.Next -> Res.string.service_select_next_button
+            UiStrings.Likes -> ComposeUiString.status_detail_likes
 
-            UiStrings.Username -> Res.string.bluesky_login_username_hint
+            UiStrings.Oldest -> ComposeUiString.status_detail_oldest
 
-            UiStrings.Password -> Res.string.bluesky_login_password_hint
+            UiStrings.RepostedBy -> ComposeUiString.status_detail_reposted_by
 
-            UiStrings.Otp -> Res.string.bluesky_login_auth_factor_token_hint
+            UiStrings.LikedBy -> ComposeUiString.status_detail_liked_by
 
-            UiStrings.OAuthLogin -> Res.string.bluesky_login_oauth_button
+            UiStrings.Reactions -> ComposeUiString.status_detail_reactions
 
-            UiStrings.PasswordLogin -> Res.string.bluesky_login_use_password_button
+            UiStrings.AllReactions -> ComposeUiString.status_detail_all_reactions
 
-            UiStrings.QrConnect -> Res.string.nostr_login_qr_button
+            UiStrings.Users -> ComposeUiString.search_tab_users
 
-            UiStrings.CredentialImport -> Res.string.nostr_login_title
+            UiStrings.Hashtags -> ComposeUiString.search_tab_hashtags
 
-            UiStrings.ExternalSigner -> Res.string.nostr_login_amber_button
+            UiStrings.Top -> ComposeUiString.search_filter_top
 
-            UiStrings.WebCookieLogin -> Res.string.login_button
+            UiStrings.Latest -> ComposeUiString.search_filter_latest
 
-            UiStrings.NostrLoginAccount -> Res.string.nostr_login_account_hint
+            UiStrings.Creators -> ComposeUiString.search_tab_creators
 
-            UiStrings.PixivRankingWeek -> Res.string.pixiv_ranking_week_title
+            UiStrings.Realtime -> ComposeUiString.search_filter_realtime
 
-            UiStrings.PixivRankingMonth -> Res.string.pixiv_ranking_month_title
+            UiStrings.Articles -> ComposeUiString.profile_tab_articles
 
-            UiStrings.PixivRankingDayMale -> Res.string.pixiv_ranking_day_male_title
+            UiStrings.WeiboFriendsCircle -> ComposeUiString.weibo_friends_circle_title
 
-            UiStrings.PixivRankingDayFemale -> Res.string.pixiv_ranking_day_female_title
+            UiStrings.WeiboPrivateFollowing -> ComposeUiString.weibo_private_following_title
 
-            UiStrings.PixivRankingWeekOriginal -> Res.string.pixiv_ranking_week_original_title
+            UiStrings.Media -> ComposeUiString.media_title
 
-            UiStrings.PixivRankingWeekRookie -> Res.string.pixiv_ranking_week_rookie_title
+            UiStrings.Channel -> ComposeUiString.channel_title
 
-            UiStrings.PixivRankingDayManga -> Res.string.pixiv_ranking_day_manga_title
+            UiStrings.Login -> ComposeUiString.login_button
 
-            UiStrings.Illustrations -> Res.string.illustrations_title
+            UiStrings.Verify -> ComposeUiString.login_button
 
-            UiStrings.Manga -> Res.string.manga_title
+            UiStrings.Cancel -> ComposeUiString.cancel_button
 
-            UiStrings.FanboxSupported -> Res.string.fanbox_supported_title
+            UiStrings.Next -> ComposeUiString.service_select_next_button
 
-            UiStrings.FanboxRecommendedCreators -> Res.string.fanbox_recommended_creators_title
+            UiStrings.Username -> ComposeUiString.bluesky_login_username_hint
 
-            UiStrings.PixivPrivateFollowing -> Res.string.pixiv_private_following_title
+            UiStrings.Password -> ComposeUiString.bluesky_login_password_hint
+
+            UiStrings.Otp -> ComposeUiString.bluesky_login_auth_factor_token_hint
+
+            UiStrings.OAuthLogin -> ComposeUiString.bluesky_login_oauth_button
+
+            UiStrings.PasswordLogin -> ComposeUiString.bluesky_login_use_password_button
+
+            UiStrings.QrConnect -> ComposeUiString.nostr_login_qr_button
+
+            UiStrings.QrLoginNewCode -> ComposeUiString.plugin_login_qr_new_code
+
+            UiStrings.QrLoginRetrySave -> ComposeUiString.plugin_login_qr_retry_save
+
+            UiStrings.CredentialImport -> ComposeUiString.nostr_login_title
+
+            UiStrings.ExternalSigner -> ComposeUiString.nostr_login_amber_button
+
+            UiStrings.WebCookieLogin -> ComposeUiString.login_button
+
+            UiStrings.NostrLoginAccount -> ComposeUiString.nostr_login_account_hint
+
+            UiStrings.PixivRankingWeek -> ComposeUiString.pixiv_ranking_week_title
+
+            UiStrings.PixivRankingMonth -> ComposeUiString.pixiv_ranking_month_title
+
+            UiStrings.PixivRankingDayMale -> ComposeUiString.pixiv_ranking_day_male_title
+
+            UiStrings.PixivRankingDayFemale -> ComposeUiString.pixiv_ranking_day_female_title
+
+            UiStrings.PixivRankingWeekOriginal -> ComposeUiString.pixiv_ranking_week_original_title
+
+            UiStrings.PixivRankingWeekRookie -> ComposeUiString.pixiv_ranking_week_rookie_title
+
+            UiStrings.PixivRankingDayManga -> ComposeUiString.pixiv_ranking_day_manga_title
+
+            UiStrings.PixivRankingDayAi -> ComposeUiString.pixiv_ranking_day_ai_title
+
+            UiStrings.PixivRankingDayR18 -> ComposeUiString.pixiv_ranking_day_r18_title
+
+            UiStrings.PixivRankingWeekR18 -> ComposeUiString.pixiv_ranking_week_r18_title
+
+            UiStrings.PixivRankingDayR18Ai -> ComposeUiString.pixiv_ranking_day_r18_ai_title
+
+            UiStrings.Illustrations -> ComposeUiString.illustrations_title
+
+            UiStrings.Manga -> ComposeUiString.manga_title
+
+            UiStrings.FanboxSupported -> ComposeUiString.fanbox_supported_title
+
+            UiStrings.FanboxRecommendedCreators -> ComposeUiString.fanbox_recommended_creators_title
+
+            UiStrings.PixivPrivateFollowing -> ComposeUiString.pixiv_private_following_title
 
             UiStrings.PixivPrivateBookmarks,
             UiStrings.PixivPrivateFavourites,
-            -> Res.string.pixiv_private_favourites_title
+            -> ComposeUiString.pixiv_private_favourites_title
 
-            UiStrings.BlueskyFixDelegationScopes -> Res.string.bluesky_login_fix_delegation_scopes_button
+            UiStrings.BlueskyFixDelegationScopes -> ComposeUiString.bluesky_login_fix_delegation_scopes_button
+
+            UiStrings.AccountEditTitle -> ComposeUiString.account_edit_title
+
+            UiStrings.AccountSettingsTitle -> ComposeUiString.account_settings_title
+
+            UiStrings.AccountEditProfile -> ComposeUiString.account_edit_profile
+
+            UiStrings.AccountEditSave -> ComposeUiString.account_edit_save
+
+            UiStrings.AccountEditDiscardTitle -> ComposeUiString.account_edit_discard_title
+
+            UiStrings.AccountEditDiscardMessage -> ComposeUiString.account_edit_discard_message
+
+            UiStrings.AccountEditDiscardConfirm -> ComposeUiString.account_edit_discard_confirm
+
+            UiStrings.AccountEditDisplayName -> ComposeUiString.account_edit_display_name
+
+            UiStrings.AccountEditBio -> ComposeUiString.account_edit_bio
+
+            UiStrings.AccountEditAvatar -> ComposeUiString.account_edit_avatar
+
+            UiStrings.AccountEditBanner -> ComposeUiString.account_edit_banner
+
+            UiStrings.AccountEditChooseImage -> ComposeUiString.account_edit_choose_image
+
+            UiStrings.AccountEditEnterImageUrl -> ComposeUiString.account_edit_enter_image_url
+
+            UiStrings.AccountEditRemoveImage -> ComposeUiString.account_edit_remove_image
+
+            UiStrings.AccountEditSectionProfileInfo -> ComposeUiString.account_edit_section_profile_info
+
+            UiStrings.AccountEditSectionProfileFields -> ComposeUiString.account_edit_section_profile_fields
+
+            UiStrings.AccountEditSectionIdentityLinks -> ComposeUiString.account_edit_section_identity_links
+
+            UiStrings.AccountEditSectionAccountOptions -> ComposeUiString.account_edit_section_account_options
+
+            UiStrings.AccountEditSectionPostingDefaults -> ComposeUiString.account_edit_section_posting_defaults
+
+            UiStrings.AccountEditSectionPrivacy -> ComposeUiString.account_edit_section_privacy
+
+            UiStrings.AccountEditSectionAccountSettings -> ComposeUiString.account_edit_section_account_settings
+
+            UiStrings.AccountEditFieldLocation -> ComposeUiString.account_edit_field_location
+
+            UiStrings.AccountEditFieldWebsite -> ComposeUiString.account_edit_field_website
+
+            UiStrings.AccountEditFieldBirthday -> ComposeUiString.account_edit_field_birthday
+
+            UiStrings.AccountEditFieldName -> ComposeUiString.account_edit_field_name
+
+            UiStrings.AccountEditFieldNip05 -> ComposeUiString.account_edit_field_nip05
+
+            UiStrings.AccountEditFieldLud16 -> ComposeUiString.account_edit_field_lud16
+
+            UiStrings.AccountEditFieldPronouns -> ComposeUiString.account_edit_field_pronouns
+
+            UiStrings.AccountEditFieldLocked -> ComposeUiString.account_edit_field_locked
+
+            UiStrings.AccountEditFieldBot -> ComposeUiString.account_edit_field_bot
+
+            UiStrings.AccountEditFieldCat -> ComposeUiString.account_edit_field_cat
+
+            UiStrings.AccountEditFieldDiscoverable -> ComposeUiString.account_edit_field_discoverable
+
+            UiStrings.AccountEditFieldExplorable -> ComposeUiString.account_edit_field_explorable
+
+            UiStrings.AccountEditFieldHideOnlineStatus -> ComposeUiString.account_edit_field_hide_online_status
+
+            UiStrings.AccountEditFieldAlwaysMarkNsfw -> ComposeUiString.account_edit_field_always_mark_nsfw
+
+            UiStrings.AccountEditFieldDefaultPrivacy -> ComposeUiString.account_edit_field_default_privacy
+
+            UiStrings.AccountEditFieldDefaultSensitive -> ComposeUiString.account_edit_field_default_sensitive
+
+            UiStrings.AccountEditFieldProtected -> ComposeUiString.account_edit_field_protected
+
+            UiStrings.AccountEditFieldCustomFields -> ComposeUiString.account_edit_field_custom_fields
+
+            UiStrings.AccountEditFieldKeyPlaceholder -> ComposeUiString.account_edit_field_key_placeholder
+
+            UiStrings.AccountEditFieldValuePlaceholder -> ComposeUiString.account_edit_field_value_placeholder
+
+            UiStrings.AccountEditAddField -> ComposeUiString.account_edit_add_field
+
+            UiStrings.AccountEditPrivacyPublic -> ComposeUiString.account_edit_privacy_public
+
+            UiStrings.AccountEditPrivacyUnlisted -> ComposeUiString.account_edit_privacy_unlisted
+
+            UiStrings.AccountEditPrivacyPrivate -> ComposeUiString.account_edit_privacy_private
+
+            UiStrings.NostrManageRelays -> ComposeUiString.nostr_manage_relays
+
+            UiStrings.AccountEditErrorTooLong -> ComposeUiString.account_edit_error_too_long
+
+            UiStrings.AccountEditErrorBlank -> ComposeUiString.account_edit_error_blank
+
+            UiStrings.AccountEditErrorInvalidUrl -> ComposeUiString.account_edit_error_invalid_url
+
+            UiStrings.AccountEditErrorInvalidDate -> ComposeUiString.account_edit_error_invalid_date
+
+            UiStrings.AccountEditReset -> ComposeUiString.account_edit_reset
+
+            UiStrings.AccountEditNone -> ComposeUiString.account_edit_none
+
+            UiStrings.AccountEditRetry -> ComposeUiString.account_edit_retry
+
+            UiStrings.AccountEditSaveFailed -> ComposeUiString.account_edit_save_failed
+
+            UiStrings.Videos -> ComposeUiString.profile_tab_videos
+
+            UiStrings.Original -> ComposeUiString.profile_tab_original
+
+            UiStrings.Gallery -> ComposeUiString.profile_tab_gallery
+
+            UiStrings.Novels -> ComposeUiString.profile_tab_novels
+
+            UiStrings.StarterPacks -> ComposeUiString.profile_tab_starter_packs
+
+            UiStrings.Clips -> ComposeUiString.profile_tab_clips
+
+            UiStrings.Pages -> ComposeUiString.profile_tab_pages
+
+            UiStrings.Plans -> ComposeUiString.profile_tab_plans
         }

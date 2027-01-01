@@ -7,6 +7,7 @@ import dev.dimension.flare.data.datasource.microblog.PostActionFamily
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.network.vvo.model.Attitude
 import dev.dimension.flare.data.network.vvo.model.Comment
+import dev.dimension.flare.data.network.vvo.model.CommentPicInfo
 import dev.dimension.flare.data.network.vvo.model.Status
 import dev.dimension.flare.data.network.vvo.model.User
 import dev.dimension.flare.data.platform.VVO_PLATFORM_ID
@@ -22,12 +23,14 @@ import dev.dimension.flare.ui.model.UiIcon
 import dev.dimension.flare.ui.model.UiMedia
 import dev.dimension.flare.ui.model.UiNumber
 import dev.dimension.flare.ui.model.UiProfile
+import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiTimelineV2
 import dev.dimension.flare.ui.model.UiTimelineV2.Message
 import dev.dimension.flare.ui.model.UiTimelineV2.Post
 import dev.dimension.flare.ui.model.UiTimelineV2.TimelinePostItem
 import dev.dimension.flare.ui.model.UiTimelineV2.UserList
 import dev.dimension.flare.ui.model.UiTranslatableText
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.asType
 import dev.dimension.flare.ui.model.bindMediaProxy
 import dev.dimension.flare.ui.model.contentPostOrNull
@@ -40,19 +43,82 @@ import dev.dimension.flare.ui.render.toUiPlainText
 import dev.dimension.flare.ui.route.DeeplinkRoute
 import dev.dimension.flare.ui.route.toUri
 import io.ktor.http.decodeURLPart
+import io.ktor.http.encodeURLParameter
+import io.ktor.http.encodeURLPathPart
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlin.time.Clock
+import kotlin.time.Instant
+
+internal const val VVO_COMMENT_REPLIES_PAGE_ID: String = "comment_replies"
+internal const val VVO_COMMENT_ID_PARAM: String = "commentId"
+internal const val VVO_ROOT_STATUS_ID_PARAM: String = "rootStatusId"
 
 internal fun Status.render(accountKey: MicroBlogKey): UiTimelineV2 = renderStatusV2(accountKey)
 
 internal fun Comment.render(
     accountKey: MicroBlogKey,
+    rootStatusId: String? = null,
+    parentCommentKey: MicroBlogKey? = null,
+    cachedClickEvent: ClickEvent? = null,
     // 评论列表属于哪条微博。评论 JSON 里不一定带 status，靠这个才能保证
     // 「转发评论」发出去的是原微博的 id，而不是评论自己的 mid。
     parentStatusKey: MicroBlogKey? = null,
-): UiTimelineV2 = renderStatusV2(accountKey, parentStatusKey)
+): UiTimelineV2 = renderStatusV2(accountKey, rootStatusId, parentCommentKey, cachedClickEvent, parentStatusKey)
+
+internal fun Comment.extractStatusMid(rootStatusId: String? = null): String? =
+    rootStatusId ?: status?.mid ?: analysis_extra
+        ?.split('|')
+        ?.mapNotNull {
+            val pair = it.split(':')
+            if (pair.size == 2) pair[0] to pair[1] else null
+        }?.toMap()
+        ?.get("mid")
+
+private fun vvoCommentRepliesRoute(
+    accountKey: MicroBlogKey,
+    commentKey: MicroBlogKey,
+    rootStatusId: String?,
+): DeeplinkRoute.Timeline.Page =
+    DeeplinkRoute.Timeline.Page(
+        accountType = AccountType.Specific(accountKey),
+        pluginId = VVO_PLATFORM_ID,
+        platformId = VVO_PLATFORM_ID,
+        packageHash = "",
+        pageId = VVO_COMMENT_REPLIES_PAGE_ID,
+        title = UiStrings.Comments.asText(),
+        parameters =
+            buildMap {
+                put(VVO_COMMENT_ID_PARAM, commentKey.id)
+                if (!rootStatusId.isNullOrBlank()) {
+                    put(VVO_ROOT_STATUS_ID_PARAM, rootStatusId)
+                }
+            },
+        detailStatusKey = commentKey,
+    )
+
+internal fun UiTimelineV2.withVvoExtendedText(originalContent: UiRichText): UiTimelineV2 =
+    when (this) {
+        is Post -> {
+            copy(content = content.copy(original = originalContent))
+        }
+
+        is TimelinePostItem -> {
+            val repost = presentation.repost
+            if (repost != null) {
+                copy(presentation = presentation.copy(repost = repost.copy(content = repost.content.copy(original = originalContent))))
+            } else {
+                copy(post = post.copy(content = post.content.copy(original = originalContent)))
+            }
+        }
+
+        else -> {
+            this
+        }
+    }
 
 internal fun Attitude.render(accountKey: MicroBlogKey): UiTimelineV2 {
     val content = status?.renderStatusV2(accountKey)?.contentPostOrNull()
@@ -91,9 +157,10 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
     val media =
         picsList.orEmpty().mapNotNull {
             val url = it.large?.url ?: it.url
+            val isLivePhoto = it.type == "livephoto"
             if (url.isNullOrEmpty()) {
                 null
-            } else if ((it.type == "video" || it.type == "livephoto") && !it.videoSrc.isNullOrBlank()) {
+            } else if ((it.type == "video" || isLivePhoto) && !it.videoSrc.isNullOrBlank()) {
                 UiMedia.Video(
                     url = it.videoSrc,
                     thumbnailUrl = it.url ?: url,
@@ -105,6 +172,8 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
                         "Referer" to "https://m.weibo.cn/",
                         "User-Agent" to dev.dimension.flare.data.network.vvo.api.VVO_MOBILE_UA,
                     ),
+                    kind = if (isLivePhoto) UiMedia.Video.Kind.LivePhoto else UiMedia.Video.Kind.Video,
+                    livePhotoCoverUrl = if (isLivePhoto) it.large?.url?.replace("/mw2000/", "/large/") else null,
                 )
             } else {
                 UiMedia.Image(
@@ -203,7 +272,7 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
                 createdAt = createdAt?.toUi() ?: Clock.System.now().toUi(),
                 clickEvent =
                     ClickEvent.Deeplink(
-                        DeeplinkRoute.Status.VVOStatus(
+                        DeeplinkRoute.Status.Detail(
                             statusKey = statusKey,
                             accountType = AccountType.Specific(accountKey),
                         ),
@@ -331,7 +400,7 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
             createdAt = createdAt?.toUi() ?: Clock.System.now().toUi(),
             clickEvent =
                 ClickEvent.Deeplink(
-                    DeeplinkRoute.Status.VVOStatus(
+                    DeeplinkRoute.Status.Detail(
                         statusKey = statusKey,
                         accountType = AccountType.Specific(accountKey),
                     ),
@@ -362,61 +431,52 @@ private fun Status.renderStatusV2(accountKey: MicroBlogKey): UiTimelineV2 {
 
 private fun Comment.renderStatusV2(
     accountKey: MicroBlogKey,
+    rootStatusId: String? = null,
+    parentCommentKey: MicroBlogKey? = null,
+    cachedClickEvent: ClickEvent? = null,
     parentStatusKey: MicroBlogKey? = null,
 ): UiTimelineV2 {
     val statusKey = MicroBlogKey(id = id, host = accountKey.host)
-    val statusMid =
-        status?.mid ?: analysis_extra
-            ?.split('|')
-            ?.mapNotNull {
-                val pair = it.split(':')
-                if (pair.size == 2) pair[0] to pair[1] else null
-            }?.toMap()
-            ?.get("mid")
+    val statusMid = extractStatusMid(rootStatusId)
+    val publishedAt = createdAt ?: if (parentCommentKey == null) Clock.System.now() else Instant.DISTANT_PAST
     val user = this.user?.render(accountKey)
     val isFromMe = user?.key == accountKey
     val url =
-        buildString {
-            append("https://$vvoHostLong/")
-            append(this@renderStatusV2.user?.id)
-            append('/')
-            append(bid)
+        if (rootStatusId != null) {
+            "https://$vvoHostLong/detail/${rootStatusId.encodeURLPathPart()}?cid=${id.encodeURLParameter()}"
+        } else {
+            "https://$vvoHostLong/${this.user?.id}/$bid"
         }
-    val media =
-        listOfNotNull(
-            pic?.let {
-                val imageUrl = it.large?.url ?: it.url
-                val previewUrl = it.url ?: imageUrl
-                if (!imageUrl.isNullOrEmpty() && !previewUrl.isNullOrEmpty()) {
-                    UiMedia.Image(
-                        url = imageUrl,
-                        width = it.large?.geoValue?.widthValue ?: it.geoValue?.widthValue ?: 0f,
-                        height = it.large?.geoValue?.heightValue ?: it.geoValue?.heightValue ?: 0f,
-                        previewUrl = previewUrl.replace("orj360", "mw600"),
-                        description = null,
-                        sensitive = false,
-                    )
-                } else {
-                    null
-                }
-            },
-        )
+    val media = renderMedia()
 
-    val quote =
-        commentList
-            ?.map {
-                it.renderStatusV2(accountKey).contentPostOrNull()?.copy(
-                    clickEvent =
-                        ClickEvent.Deeplink(
-                            DeeplinkRoute.Status.VVOComment(
-                                commentKey = statusKey,
-                                accountType = AccountType.Specific(accountKey),
-                            ),
-                        ),
+    val childComments = commentList
+    val quotes =
+        if (childComments == null) {
+            listOfNotNull(status?.renderStatusV2(accountKey)?.contentPostOrNull()).toImmutableList()
+        } else {
+            persistentListOf()
+        }
+    val replyPreview =
+        if (parentCommentKey == null) {
+            val replies =
+                childComments
+                    .orEmpty()
+                    .mapNotNull { it.renderStatusV2(accountKey, statusMid, parentCommentKey = statusKey).contentPostOrNull() }
+                    .distinctBy { it.statusKey }
+                    .toImmutableList()
+            val totalCount = totalNumber?.takeIf { it > 0 && it >= replies.size }
+            if (replies.isNotEmpty() || totalCount != null) {
+                UiTimelineV2.ReplyPreview(
+                    items = replies,
+                    target = ClickEvent.Deeplink(vvoCommentRepliesRoute(accountKey, statusKey, statusMid)),
+                    totalCount = totalCount,
                 )
-            }?.filterNotNull()
-            ?.toImmutableList()
-            ?: listOfNotNull(status?.renderStatusV2(accountKey)?.contentPostOrNull()).toImmutableList()
+            } else {
+                null
+            }
+        } else {
+            null
+        }
 
     // 评论正文只渲染一次：内容展示和「转发评论」的预填文案共用。
     val commentRichText =
@@ -460,13 +520,10 @@ private fun Comment.renderStatusV2(
             user = user,
             authorSubtitleInternal = regionName ?: source,
             references =
-                quote
-                    .map {
-                        UiTimelineV2.Post.Reference(
-                            statusKey = it.statusKey,
-                            type = ReferenceType.Quote,
-                        )
-                    }.toImmutableList(),
+                buildList {
+                    parentCommentKey?.let { add(UiTimelineV2.Post.Reference(it, ReferenceType.Reply)) }
+                    quotes.forEach { add(UiTimelineV2.Post.Reference(it.statusKey, ReferenceType.Quote)) }
+                }.toImmutableList(),
             content =
                 UiTranslatableText(
                     original = commentRichText,
@@ -509,7 +566,7 @@ private fun Comment.renderStatusV2(
                     },
                     ActionMenu.vvoLikeComment(
                         statusKey = statusKey,
-                        liked = liked == true,
+                        liked = liked?.booleanOrNull ?: (liked?.longOrNull == 1L),
                         count = likeCount ?: 0,
                         accountKey = accountKey,
                     ),
@@ -557,34 +614,129 @@ private fun Comment.renderStatusV2(
             poll = null,
             statusKey = statusKey,
             card = null,
-            createdAt = createdAt?.toUi() ?: Clock.System.now().toUi(),
+            createdAt = publishedAt.toUi(),
             clickEvent =
-                ClickEvent.Deeplink(
-                    if (status != null) {
-                        DeeplinkRoute.Status.VVOStatus(
-                            statusKey = status.renderStatusV2(accountKey).statusKey,
+                cachedClickEvent ?: ClickEvent.Deeplink(
+                    if (parentCommentKey == null && status != null) {
+                        DeeplinkRoute.Status.Detail(
+                            statusKey = MicroBlogKey(status.id, accountKey.host),
                             accountType = AccountType.Specific(accountKey),
                         )
                     } else {
-                        DeeplinkRoute.Status.VVOComment(
-                            commentKey = statusKey,
-                            accountType = AccountType.Specific(accountKey),
+                        vvoCommentRepliesRoute(
+                            accountKey = accountKey,
+                            commentKey = parentCommentKey ?: statusKey,
+                            rootStatusId = statusMid,
                         )
                     },
                 ),
             accountType = AccountType.Specific(accountKey),
             ipLocation = source?.let(::formatVvoCommentIpLocation),
         ).bindMediaProxy()
-    return if (quote.isNotEmpty()) {
+    return if (quotes.isNotEmpty() || replyPreview != null) {
         TimelinePostItem(
             post = post,
             presentation =
                 UiTimelineV2.PostPresentation(
-                    quotes = quote,
+                    quotes = quotes,
+                    replyPreview = replyPreview,
                 ),
         ).bindMediaProxy()
     } else {
         post
+    }
+}
+
+private fun Comment.renderMedia(): List<UiMedia.Image> {
+    val result = mutableListOf<UiMedia.Image>()
+    val seenUrls = mutableSetOf<String>()
+
+    fun addImage(image: UiMedia.Image?) {
+        if (image != null && seenUrls.add(image.url)) {
+            result += image
+        }
+    }
+
+    pic?.let {
+        val imageUrl = (it.large?.url ?: it.url)?.normalizeWeiboImageUrl()
+        val previewUrl = (it.url ?: imageUrl)?.normalizeWeiboImageUrl()
+        if (!imageUrl.isNullOrEmpty() && !previewUrl.isNullOrEmpty()) {
+            addImage(
+                UiMedia.Image(
+                    url = imageUrl,
+                    width = it.large?.geoValue?.widthValue ?: it.geoValue?.widthValue ?: 0f,
+                    height = it.large?.geoValue?.heightValue ?: it.geoValue?.heightValue ?: 0f,
+                    previewUrl = previewUrl.replace("orj360", "mw600"),
+                    description = null,
+                    sensitive = false,
+                ),
+            )
+        }
+    }
+
+    // weibo.com/ajax/statuses/buildComments returns comment pictures in url_struct[].pic_infos
+    // (or pic_infos) instead of m.weibo.cn's `pic`. Replies to a picture comment inherit the
+    // parent's url_struct entry with pic_num == 0 and without its short_url in text_raw.
+    if (picNum != 0L) {
+        picInfoList.forEach { addImage(it.toUiImage()) }
+
+        val entriesWithPics = urlStructList.filter { it.picInfoList.isNotEmpty() }
+        if (entriesWithPics.isNotEmpty()) {
+            val raw = textRaw
+            val selectedEntries =
+                if (!raw.isNullOrBlank()) {
+                    val linked =
+                        entriesWithPics.filter { entry ->
+                            val shortUrl = entry.shortUrl
+                            !shortUrl.isNullOrBlank() && raw.contains(shortUrl)
+                        }
+                    when {
+                        linked.isNotEmpty() -> linked
+                        (picNum ?: 0L) > 0L || entriesWithPics.all { it.shortUrl.isNullOrBlank() } -> entriesWithPics
+                        else -> emptyList()
+                    }
+                } else {
+                    entriesWithPics
+                }
+            selectedEntries.forEach { entry ->
+                entry.picInfoList.forEach { addImage(it.toUiImage()) }
+            }
+        }
+    }
+
+    return result
+}
+
+private fun CommentPicInfo.toUiImage(): UiMedia.Image? {
+    val fullVariant =
+        listOfNotNull(large, original, largest, mw2000, woriginal, bmiddle, thumbnail)
+            .firstOrNull { it.url?.normalizeWeiboImageUrl() != null }
+            ?: return null
+    val imageUrl = fullVariant.url?.normalizeWeiboImageUrl() ?: return null
+    val previewVariant =
+        listOfNotNull(bmiddle, large, thumbnail, original, mw2000, largest, woriginal)
+            .firstOrNull { it.url?.normalizeWeiboImageUrl() != null }
+    val previewUrl = (previewVariant?.url?.normalizeWeiboImageUrl() ?: imageUrl).replace("orj360", "mw600")
+    val sizedVariant =
+        listOfNotNull(fullVariant, largest, original, large, mw2000, woriginal, bmiddle, thumbnail)
+            .firstOrNull { it.widthValue > 0f && it.heightValue > 0f }
+    return UiMedia.Image(
+        url = imageUrl,
+        width = sizedVariant?.widthValue ?: 0f,
+        height = sizedVariant?.heightValue ?: 0f,
+        previewUrl = previewUrl,
+        description = null,
+        sensitive = false,
+    )
+}
+
+private fun String.normalizeWeiboImageUrl(): String? {
+    val trimmed = trim()
+    return when {
+        trimmed.startsWith("//") -> "https:$trimmed"
+        trimmed.startsWith("http://") -> "https://${trimmed.removePrefix("http://")}"
+        trimmed.startsWith("https://") -> trimmed
+        else -> null
     }
 }
 
@@ -596,7 +748,7 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
         )
     return UiProfile(
         key = userKey,
-        avatar = (avatarHD ?: profileImageURL).toUiImage(),
+        avatar = avatarHD.toUiImage() ?: profileImageURL.toUiImage() ?: avatarLarge.toUiImage(),
         handle =
             UiHandle(
                 raw = screenName.orEmpty(),
@@ -636,6 +788,7 @@ internal fun User.render(accountKey: MicroBlogKey): UiProfile {
                 },
         platformId = VVO_PLATFORM_ID,
         platformIcon = UiIcon.Weibo.asType(),
+        url = id?.let { "https://$vvoHostLong/u/$it" },
         clickEvent =
             ClickEvent.Deeplink(
                 DeeplinkRoute.Profile.User(
@@ -712,7 +865,7 @@ private fun replaceMentionAndHashtag(
                 node.attributes().put(
                     "href",
                     DeeplinkRoute.Status
-                        .VVOStatus(
+                        .Detail(
                             statusKey = MicroBlogKey(statusId, accountKey.host),
                             accountType = AccountType.Specific(accountKey),
                         ).toUri(),
@@ -747,7 +900,7 @@ private fun replaceMentionAndHashtag(
                 node.attributes().put(
                     "href",
                     DeeplinkRoute.Status
-                        .VVOStatus(
+                        .Detail(
                             statusKey = MicroBlogKey(href.removePrefix("/status/"), accountKey.host),
                             accountType = AccountType.Specific(accountKey),
                         ).toUri(),

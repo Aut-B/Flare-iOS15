@@ -1,12 +1,14 @@
 package dev.dimension.flare.data.datasource.misskey
 
 import androidx.paging.ExperimentalPagingApi
+import androidx.paging.LoadState
 import androidx.paging.Pager
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import androidx.paging.map
 import de.cketti.codepoints.codePointCount
 import dev.dimension.flare.data.datasource.microblog.AuthenticatedMicroblogDataSource
+import dev.dimension.flare.data.datasource.microblog.CachedProfileTab
 import dev.dimension.flare.data.datasource.microblog.ComposeConfig
 import dev.dimension.flare.data.datasource.microblog.ComposeData
 import dev.dimension.flare.data.datasource.microblog.ComposeDataSource
@@ -14,14 +16,23 @@ import dev.dimension.flare.data.datasource.microblog.ComposeType
 import dev.dimension.flare.data.datasource.microblog.DatabaseUpdater
 import dev.dimension.flare.data.datasource.microblog.NotificationFilter
 import dev.dimension.flare.data.datasource.microblog.NotificationTimelineDataSource
+import dev.dimension.flare.data.datasource.microblog.PostDetailFilter
+import dev.dimension.flare.data.datasource.microblog.PostDetailFilterOption
+import dev.dimension.flare.data.datasource.microblog.PostDetailTab
+import dev.dimension.flare.data.datasource.microblog.PostDetailTabs
 import dev.dimension.flare.data.datasource.microblog.PostEvent
 import dev.dimension.flare.data.datasource.microblog.ProfileTab
 import dev.dimension.flare.data.datasource.microblog.ReactionDataSource
+import dev.dimension.flare.data.datasource.microblog.SearchTab
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsCapability
+import dev.dimension.flare.data.datasource.microblog.account.AccountSettingsDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.DynamicProfileTabsDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.ListDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.PinnableTimelineTabSection
 import dev.dimension.flare.data.datasource.microblog.datasource.PostDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.RelationDataSource
+import dev.dimension.flare.data.datasource.microblog.datasource.TimelinePageDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.TimelineTabConfigurationDataSource
 import dev.dimension.flare.data.datasource.microblog.datasource.UserDataSource
 import dev.dimension.flare.data.datasource.microblog.handler.EmojiHandler
@@ -43,16 +54,24 @@ import dev.dimension.flare.data.model.IconType
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.data.model.tab.ShortcutSpec
 import dev.dimension.flare.data.model.tab.TimelineSpec
+import dev.dimension.flare.data.network.misskey.MisskeyService
+import dev.dimension.flare.data.network.misskey.api.AccountApi
+import dev.dimension.flare.data.network.misskey.api.UsersApi
 import dev.dimension.flare.data.network.misskey.api.model.AdminAccountsDeleteRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsFeaturedRequest
 import dev.dimension.flare.data.network.misskey.api.model.ChannelsFollowRequest
 import dev.dimension.flare.data.network.misskey.api.model.IPinRequest
 import dev.dimension.flare.data.network.misskey.api.model.MetaRequest
+import dev.dimension.flare.data.network.misskey.api.model.MisskeyException
 import dev.dimension.flare.data.network.misskey.api.model.NotesCreateRequest
 import dev.dimension.flare.data.network.misskey.api.model.NotesCreateRequestPoll
 import dev.dimension.flare.data.network.misskey.api.model.NotesPollsVoteRequest
 import dev.dimension.flare.data.network.misskey.api.model.NotesReactionsCreateRequest
+import dev.dimension.flare.data.network.misskey.api.model.NotesSearchRequest
+import dev.dimension.flare.data.network.misskey.api.model.UsersClipsRequest
+import dev.dimension.flare.data.network.misskey.api.model.UsersShowRequest
 import dev.dimension.flare.data.platform.CommonTimelineSpecs
+import dev.dimension.flare.data.platform.MISSKEY_PLATFORM_ID
 import dev.dimension.flare.data.platform.MisskeyCredential
 import dev.dimension.flare.data.platform.MisskeyPlatformSpec
 import dev.dimension.flare.data.platform.toTimelineCandidate
@@ -70,22 +89,31 @@ import dev.dimension.flare.ui.model.UiProfile
 import dev.dimension.flare.ui.model.UiStrings
 import dev.dimension.flare.ui.model.UiText
 import dev.dimension.flare.ui.model.UiTimelineV2
+import dev.dimension.flare.ui.model.asText
 import dev.dimension.flare.ui.model.mapper.render
 import dev.dimension.flare.ui.presenter.compose.ComposeStatus
 import dev.dimension.flare.ui.route.DeeplinkRoute
+import io.ktor.client.plugins.ResponseException
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+
+private val UNSUPPORTED_PROFILE_TAB_HTTP_STATUSES = setOf(400, 403, 404, 405, 501)
 
 private val MEDIA_COMPRESSION =
     ComposeConfig.Media.Compression(
@@ -98,43 +126,71 @@ private val MEDIA_COMPRESSION =
 @OptIn(ExperimentalPagingApi::class)
 internal class MisskeyDataSource(
     override val accountKey: MicroBlogKey,
-    private val host: String,
-    private val credentialFlow: Flow<MisskeyCredential>,
+    serviceProvider: Lazy<MisskeyService>,
+    private val suppliedUsersApi: UsersApi? = null,
+    private val suppliedAccountApi: AccountApi? = null,
 ) : AuthenticatedMicroblogDataSource,
     NotificationTimelineDataSource,
     ComposeDataSource,
     UserDataSource,
+    DynamicProfileTabsDataSource,
     PostDataSource,
     ListDataSource,
     PinnableTimelineTabDataSource,
+    TimelinePageDataSource,
     TimelineTabConfigurationDataSource,
     ReactionDataSource,
     RelationDataSource,
+    AccountSettingsDataSource,
     PostEventHandler.Handler,
     dev.dimension.flare.data.datasource.microblog.ReblogByUrlCapable {
+    override val pluginId: String = MISSKEY_PLATFORM_ID
+    override val packageHash: String = ""
+    override val revision: StateFlow<Long> = MutableStateFlow(0L)
+
+    constructor(
+        accountKey: MicroBlogKey,
+        host: String,
+        credentialFlow: Flow<MisskeyCredential>,
+    ) : this(
+        accountKey,
+        lazy {
+            MisskeyService(
+                baseUrl = "https://$host/api/",
+                accountKey = accountKey,
+                accessTokenFlow = credentialFlow.map { it.accessToken },
+            )
+        },
+    )
+
     private val imageCompressor: ImageCompressor by koinInject()
-    private val service by lazy {
-        dev.dimension.flare.data.network.misskey.MisskeyService(
-            baseUrl = "https://$host/api/",
-            accountKey = accountKey,
-            accessTokenFlow = credentialFlow.map { it.accessToken },
-        )
-    }
+    private val service by serviceProvider
+    private val profileUsersApi: UsersApi
+        get() = suppliedUsersApi ?: service
+    private val profileAccountApi: AccountApi
+        get() = suppliedAccountApi ?: service
 
     override suspend fun reblogByUrl(
         url: String,
         reblogged: Boolean,
     ) {
-        val shown =
-            service.apShow(
-                dev.dimension.flare.data.network.misskey.api.model.ApGetRequest(uri = url),
-            )
-        val noteId = shown.`object`.id
         if (reblogged) {
             // Misskey 没有“反 renote”接口，取消需删掉你自己那条 renote（要扫自己 notes 定位），本批先明确不支持。
             throw IllegalStateException("Misskey 暂不支持在此取消转发（需定位你自己那条 renote）")
         }
-        service.notesCreate(NotesCreateRequest(renoteId = noteId))
+        val note =
+            url
+                .substringAfter("/notes/", missingDelimiterValue = "")
+                .substringBefore('/')
+                .substringBefore('?')
+                .substringBefore('#')
+                .takeIf { it.isNotBlank() }
+                ?.let { service.notesShow(IPinRequest(noteId = it)) }
+                ?: service
+                    .notesSearch(NotesSearchRequest(query = url, limit = 10))
+                    .firstOrNull { it.uri == url || it.url == url }
+                ?: throw IllegalStateException("无法从链接解析 Misskey 帖子：$url")
+        service.notesCreate(NotesCreateRequest(renoteId = note.id))
     }
 
     private val textLimitMutex = Mutex()
@@ -180,6 +236,29 @@ internal class MisskeyDataSource(
             proxy = ProxyRef.forAccount(accountKey),
             host = accountKey.host,
             loader = loader,
+        )
+    }
+
+    override val accountSettingsCapability: AccountSettingsCapability by lazy {
+        MisskeyAccountSettingsCapability(
+            profileEditorFactory = {
+                MisskeyAccountProfileEditor(
+                    accountKey = accountKey,
+                    accountApi = service,
+                    uploadDriveFile = { media -> service.upload(media) },
+                    imageCompressor = imageCompressor,
+                    onProfileUpdated = {
+                        val state =
+                            userHandler
+                                .userById(accountKey.id)
+                                .refreshState
+                                .first { it !is LoadState.Loading }
+                        if (state is LoadState.Error && state.error is CancellationException) {
+                            throw state.error
+                        }
+                    },
+                )
+            },
         )
     }
 
@@ -322,14 +401,63 @@ internal class MisskeyDataSource(
             }
 
             is PostEvent.Misskey.Vote -> {
-                event.options.forEach {
-                    service.notesPollsVote(
-                        notesPollsVoteRequest =
-                            NotesPollsVoteRequest(
-                                noteId = event.postKey.id,
-                                choice = it,
-                            ),
-                    )
+                val choices = event.options.distinct()
+                if (choices.isEmpty()) {
+                    return
+                }
+                val succeededChoices = mutableListOf<Int>()
+                var voteError: Exception? = null
+                for (choice in choices) {
+                    try {
+                        service.notesPollsVote(
+                            notesPollsVoteRequest =
+                                NotesPollsVoteRequest(
+                                    noteId = event.postKey.id,
+                                    choice = choice,
+                                ),
+                        )
+                        succeededChoices += choice
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        voteError = error
+                        break
+                    }
+                }
+                if (succeededChoices.isEmpty()) {
+                    throw checkNotNull(voteError)
+                }
+                val failedChoices = choices.filterNot { it in succeededChoices }
+                val refreshedPoll =
+                    try {
+                        service
+                            .notesShow(IPinRequest(noteId = event.postKey.id))
+                            .render(accountKey)
+                            .let { rendered ->
+                                (rendered as? UiTimelineV2.TimelinePostItem)?.post ?: rendered as? UiTimelineV2.Post
+                            }?.poll
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        null
+                    }
+                if (refreshedPoll != null) {
+                    updater.updateCache(event.postKey) { current ->
+                        if (current is UiTimelineV2.Post) {
+                            current.copy(poll = refreshedPoll.withOwnVotesMerged(succeededChoices))
+                        } else {
+                            current
+                        }
+                    }
+                } else if (failedChoices.isNotEmpty()) {
+                    updater.updateCache(event.postKey) { current ->
+                        val currentPoll = (current as? UiTimelineV2.Post)?.poll
+                        if (currentPoll != null) {
+                            current.copy(poll = currentPoll.withoutVotesApplied(failedChoices))
+                        } else {
+                            current
+                        }
+                    }
                 }
             }
 
@@ -471,7 +599,7 @@ internal class MisskeyDataSource(
         mediaOnly: Boolean,
     ) = UserTimelineRemoteMediator(
         accountKey,
-        service,
+        profileUsersApi,
         userKey,
         onlyMedia = mediaOnly,
     )
@@ -483,6 +611,69 @@ internal class MisskeyDataSource(
             service,
             statusOnly = false,
         )
+
+    override suspend fun postDetailTabs(statusKey: MicroBlogKey): PostDetailTabs {
+        val note =
+            try {
+                service.notesShow(IPinRequest(noteId = statusKey.id))
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+        val replies =
+            StatusDetailRemoteMediator(
+                statusKey = statusKey,
+                accountKey = accountKey,
+                service = service,
+                statusOnly = false,
+                repliesOnly = true,
+                initialNote = note,
+            )
+        val all = "all"
+        val emojiFilters =
+            note
+                ?.reactions
+                .orEmpty()
+                .entries
+                .filter { (type, count) -> type != all && count > 0 }
+                .sortedByDescending { it.value }
+                .map { (type, _) -> PostDetailFilterOption(type, UiText.Raw(type)) }
+        return PostDetailTabs(
+            tabs =
+                listOf(
+                    PostDetailTab(
+                        id = "replies",
+                        title = UiStrings.Replies.asText(),
+                        includesPostContext = true,
+                        loader = { replies },
+                    ),
+                    PostDetailTab(
+                        id = "quotes",
+                        title = UiStrings.Quotes.asText(),
+                        loader = { RenotesLoader(statusKey, accountKey, service, quotes = true) },
+                    ),
+                    PostDetailTab(
+                        id = "reposts",
+                        title = UiStrings.Reposts.asText(),
+                        loader = { RenotesLoader(statusKey, accountKey, service, quotes = false) },
+                    ),
+                    PostDetailTab(
+                        id = "reactions",
+                        title = UiStrings.Reactions.asText(),
+                        filter =
+                            emojiFilters.takeIf { it.isNotEmpty() }?.let {
+                                PostDetailFilter(
+                                    options = listOf(PostDetailFilterOption(all, UiStrings.AllReactions.asText())) + it,
+                                    defaultOptionId = all,
+                                )
+                            },
+                        loader = { type -> ReactionsLoader(statusKey, accountKey, service, type?.takeUnless { it == all }) },
+                    ),
+                ),
+            replyTabId = "replies",
+        )
+    }
 
     override suspend fun publish(
         data: ComposeData,
@@ -605,6 +796,18 @@ internal class MisskeyDataSource(
         }
     }
 
+    override fun searchTabs(query: String): ImmutableList<SearchTab> =
+        persistentListOf(
+            SearchTab.timeline(
+                id = "posts",
+                title = UiStrings.Posts.asText(),
+            ) { searchStatus(query) },
+            SearchTab.users(
+                id = "users",
+                title = UiStrings.Users.asText(),
+            ) { searchUser(query) },
+        )
+
     override fun searchStatus(query: String) =
         SearchStatusRemoteMediator(
             service,
@@ -707,13 +910,136 @@ internal class MisskeyDataSource(
         )
 
     override suspend fun profileTabs(userKey: MicroBlogKey): ImmutableList<ProfileTab> =
+        coroutineScope {
+            val includeReactionsDeferred =
+                async {
+                    if (userKey == accountKey) {
+                        true
+                    } else {
+                        profileUsersApi
+                            .usersShow(
+                                UsersShowRequest(userId = userKey.id),
+                            ).publicReactions
+                    }
+                }
+            val includeGalleryDeferred =
+                async {
+                    probeOptionalProfileTab {
+                        profileUsersApi
+                            .usersGalleryPosts(
+                                UsersClipsRequest(
+                                    userId = userKey.id,
+                                    limit = 1,
+                                ),
+                            ).isNotEmpty()
+                    }
+                }
+            val includeClipsDeferred =
+                async {
+                    probeOptionalProfileTab {
+                        profileUsersApi
+                            .usersClips(
+                                UsersClipsRequest(
+                                    userId = userKey.id,
+                                    limit = 1,
+                                ),
+                            ).isNotEmpty()
+                    }
+                }
+            val includePagesDeferred =
+                async {
+                    probeOptionalProfileTab {
+                        profileUsersApi
+                            .usersPages(
+                                UsersClipsRequest(
+                                    userId = userKey.id,
+                                    limit = 1,
+                                ),
+                            ).isNotEmpty()
+                    }
+                }
+            buildProfileTabs(
+                userKey = userKey,
+                includeReactions = includeReactionsDeferred.await(),
+                includeGallery = includeGalleryDeferred.await(),
+                includeClips = includeClipsDeferred.await(),
+                includePages = includePagesDeferred.await(),
+            )
+        }
+
+    override fun profileTabLoader(
+        userKey: MicroBlogKey,
+        tab: CachedProfileTab,
+    ): RemoteLoader<UiTimelineV2>? =
+        buildProfileTabs(
+            userKey = userKey,
+            includeReactions = true,
+            includeGallery = true,
+            includeClips = true,
+            includePages = true,
+        ).firstOrNull { it.toCached() == tab }?.loader
+
+    override fun isValidCachedProfileTabs(
+        userKey: MicroBlogKey,
+        cached: List<CachedProfileTab>,
+    ): Boolean {
+        val cachedIds = cached.mapTo(mutableSetOf()) { it.id }
+        return buildProfileTabs(
+            userKey = userKey,
+            includeReactions = userKey == accountKey,
+            includeGallery = false,
+            includeClips = false,
+            includePages = false,
+        ).all { it.id in cachedIds }
+    }
+
+    override fun timelinePage(
+        pageId: String,
+        parameters: Map<String, String>,
+    ): RemoteLoader<UiTimelineV2> {
+        require(pageId == MISSKEY_CLIP_PAGE_ID) { "Unknown Misskey timeline page: $pageId" }
+        val clipId =
+            parameters[MISSKEY_CLIP_ID_PARAM]?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("Missing $MISSKEY_CLIP_ID_PARAM parameter")
+        return ClipNotesTimelineRemoteMediator(
+            accountKey = accountKey,
+            accountApi = profileAccountApi,
+            clipId = clipId,
+        )
+    }
+
+    private suspend inline fun probeOptionalProfileTab(block: () -> Boolean): Boolean =
+        try {
+            block()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: MisskeyException) {
+            if (error.error?.kind.equals("server", ignoreCase = true)) {
+                throw error
+            }
+            false
+        } catch (error: ResponseException) {
+            if (error.response.status.value in UNSUPPORTED_PROFILE_TAB_HTTP_STATUSES) {
+                false
+            } else {
+                throw error
+            }
+        }
+
+    private fun buildProfileTabs(
+        userKey: MicroBlogKey,
+        includeReactions: Boolean,
+        includeGallery: Boolean,
+        includeClips: Boolean,
+        includePages: Boolean,
+    ): ImmutableList<ProfileTab> =
         listOfNotNull(
             ProfileTab(
                 name = UiStrings.Posts,
                 loader =
                     UserTimelineRemoteMediator(
                         accountKey = accountKey,
-                        service = service,
+                        service = profileUsersApi,
                         userKey = userKey,
                         withPinned = true,
                     ),
@@ -722,7 +1048,7 @@ internal class MisskeyDataSource(
                 name = UiStrings.PostsWithReplies,
                 loader =
                     UserTimelineRemoteMediator(
-                        service = service,
+                        service = profileUsersApi,
                         accountKey = accountKey,
                         userKey = userKey,
                         withReplies = true,
@@ -733,11 +1059,72 @@ internal class MisskeyDataSource(
                 displayType = ProfileTab.DisplayType.Gallery,
                 loader = userTimeline(userKey, mediaOnly = true),
             ),
+            if (includeGallery) {
+                ProfileTab(
+                    name = UiStrings.Gallery,
+                    displayType = ProfileTab.DisplayType.Gallery,
+                    loader =
+                        UserGalleryTimelineRemoteMediator(
+                            accountKey = accountKey,
+                            usersApi = profileUsersApi,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeClips) {
+                ProfileTab(
+                    name = UiStrings.Clips,
+                    loader =
+                        UserClipsTimelineRemoteMediator(
+                            accountKey = accountKey,
+                            usersApi = profileUsersApi,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includePages) {
+                ProfileTab(
+                    name = UiStrings.Pages,
+                    loader =
+                        UserPagesTimelineRemoteMediator(
+                            accountKey = accountKey,
+                            usersApi = profileUsersApi,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (includeReactions) {
+                ProfileTab(
+                    name = UiStrings.Reactions,
+                    loader =
+                        UserReactionsTimelineRemoteMediator(
+                            accountKey = accountKey,
+                            usersApi = profileUsersApi,
+                            userKey = userKey,
+                        ),
+                )
+            } else {
+                null
+            },
+            if (userKey == accountKey) {
+                ProfileTab(
+                    name = UiStrings.Favourite,
+                    loader = favouriteTimelineLoader(),
+                )
+            } else {
+                null
+            },
         ).toPersistentList()
 
     fun favouriteTimelineLoader() =
         FavouriteTimelineRemoteMediator(
-            service = service,
+            service = profileAccountApi,
             accountKey = accountKey,
         )
 

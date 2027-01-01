@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import dev.dimension.flare.common.SerializableImmutableList
 import dev.dimension.flare.data.datasource.microblog.ActionMenu
 import dev.dimension.flare.data.model.IconType
+import dev.dimension.flare.data.model.PostMediaLayout
 import dev.dimension.flare.data.model.ProxyRef
 import dev.dimension.flare.model.AccountType
 import dev.dimension.flare.model.MicroBlogKey
@@ -18,6 +19,14 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlin.time.Instant
+
+@Serializable
+@Immutable
+public data class UiCommunityNote(
+    val title: String,
+    val url: String?,
+    val body: UiRichText,
+)
 
 @Serializable
 @Immutable
@@ -62,6 +71,7 @@ public sealed class UiTimelineV2 {
             when (val account = accountType) {
                 AccountType.Guest -> listOf("guest")
                 is AccountType.GuestHost -> listOf("guest_host", account.host)
+                is AccountType.GuestPlugin -> listOf("guest_plugin", account.platformId, account.host)
                 is AccountType.Specific -> listOf("specific", account.accountKey.id, account.accountKey.host)
             }
         val identity = notificationKey ?: statusKey
@@ -195,7 +205,51 @@ public sealed class UiTimelineV2 {
         @Transient
         override val itemKey: String? = null,
         val pluginId: String? = null,
+        val preferredShowGalleryContent: Boolean = false,
+        @Transient
+        public val translationBar: TranslationBarState? = null,
+        @Transient
+        public val translatedTitle: String? = null,
+        @Transient
+        public val translatedDescription: String? = null,
     ) : UiTimelineV2() {
+        public fun visibleTitle(showOriginal: Boolean): String? =
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: title
+
+        public fun visibleTitleParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = title, translated = translatedTitle, showOriginal = showOriginal)
+
+        public fun visibleDescription(showOriginal: Boolean): String? =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+                .takeIf { it.isNotEmpty() }
+                ?.joinToString("\n")
+                ?: description
+
+        public fun visibleDescriptionParts(showOriginal: Boolean): List<String> =
+            visibleParts(original = description, translated = translatedDescription, showOriginal = showOriginal)
+
+        private fun visibleParts(
+            original: String?,
+            translated: String?,
+            showOriginal: Boolean,
+        ): List<String> =
+            when {
+                translationDisplayState != TranslationDisplayState.Translated || translated.isNullOrBlank() -> {
+                    listOfNotNull(original?.takeIf { it.isNotEmpty() })
+                }
+
+                showOriginal && !original.isNullOrBlank() && original != translated -> {
+                    listOf(original, translated)
+                }
+
+                else -> {
+                    listOf(translated)
+                }
+            }
+
         val actualCreatedAt: UiDateTime? by lazy {
             if (createdAt.value == Instant.fromEpochMilliseconds(0L)) {
                 null
@@ -230,11 +284,15 @@ public sealed class UiTimelineV2 {
                 .add(url)
                 .add(sourceLanguages)
                 .add(translationDisplayState)
+                .add(translationBar)
+                .add(translatedTitle)
+                .add(translatedDescription)
                 .add(createdAt.value.toEpochMilliseconds())
                 .add(source.name)
                 .add(source.icon)
                 .add(media?.renderSummaryHash())
                 .add(accountType)
+                .add(preferredShowGalleryContent)
                 .build()
         }
 
@@ -275,6 +333,10 @@ public sealed class UiTimelineV2 {
                     append(" ")
                     append(quote.searchText)
                 }
+                presentation.replyPreview?.items?.forEach { reply ->
+                    append(" ")
+                    append(reply.searchText)
+                }
                 presentation.repost?.let { repost ->
                     append(" ")
                     append(repost.searchText)
@@ -301,7 +363,36 @@ public sealed class UiTimelineV2 {
         val quotes: SerializableImmutableList<Post> = persistentListOf(),
         val repost: Post? = null,
         val notificationKey: MicroBlogKey? = null,
-    )
+        val replyPreview: ReplyPreview? = null,
+    ) {
+        public constructor(
+            message: Message?,
+            inlineParents: SerializableImmutableList<TimelinePostItem>,
+            quotes: SerializableImmutableList<Post>,
+            repost: Post?,
+            notificationKey: MicroBlogKey?,
+        ) : this(message, inlineParents, quotes, repost, notificationKey, replyPreview = null)
+    }
+
+    @Serializable
+    @Immutable
+    public data class ReplyPreview public constructor(
+        val items: SerializableImmutableList<Post>,
+        val target: ClickEvent? = null,
+        val totalCount: Long? = null,
+    ) {
+        val collapsedItemCount: Int get() = 2
+        val canExpandInline: Boolean get() = target !is ClickEvent.Deeplink && items.size > collapsedItemCount
+        val actionCount: Long? get() = totalCount?.takeIf { it > 0 && (target is ClickEvent.Deeplink || it == items.size.toLong()) }
+
+        val renderHash: Int by lazy {
+            renderHashBuilder()
+                .add(items.renderSummaryHash { it.renderHash })
+                .add(target)
+                .add(totalCount)
+                .build()
+        }
+    }
 
     @Serializable
     @Immutable
@@ -334,11 +425,89 @@ public sealed class UiTimelineV2 {
         override val itemKey: String? = null,
         val pluginId: String? = null,
         internal val authorSubtitleInternal: String? = null,
+        @WebExport val communityNote: UiCommunityNote? = null,
+        val preferredMediaLayout: PostMediaLayout = PostMediaLayout.Grid,
+        val preferredShowGalleryContent: Boolean = false,
+        @Transient
+        public val pluginWidgets: SerializableImmutableList<UiPluginWidgetCard> = persistentListOf(),
+        @Transient
+        public val translationBar: TranslationBarState? = null,
+        @Transient
+        public val detectedSourceLanguage: String? = null,
+        @Transient
+        public val translationSuppressed: Boolean = false,
+        @Transient
+        public val canTriggerTranslation: Boolean = true,
         val ipLocation: String? = null,
     ) : UiTimelineV2() {
+        public constructor(
+            platformId: String,
+            images: SerializableImmutableList<UiMedia>,
+            sensitive: Boolean,
+            contentWarning: UiTranslatableText?,
+            user: UiProfile?,
+            platformIcon: IconType,
+            sourceLanguages: SerializableImmutableList<String>,
+            translationDisplayState: TranslationDisplayState,
+            content: UiTranslatableText,
+            actions: SerializableImmutableList<ActionMenu>,
+            poll: UiPoll?,
+            statusKey: MicroBlogKey,
+            card: UiCard?,
+            createdAt: UiDateTime,
+            emojiReactions: SerializableImmutableList<EmojiReaction>,
+            sourceChannel: SourceChannel?,
+            visibility: Visibility?,
+            replyToHandle: String?,
+            references: SerializableImmutableList<Reference>,
+            clickEvent: ClickEvent,
+            mediaClickPolicy: MediaClickPolicy,
+            accountType: AccountType,
+            itemKey: String?,
+            pluginId: String?,
+            authorSubtitleInternal: String?,
+            communityNote: UiCommunityNote?,
+        ) : this(
+            platformId = platformId,
+            images = images,
+            sensitive = sensitive,
+            contentWarning = contentWarning,
+            user = user,
+            platformIcon = platformIcon,
+            sourceLanguages = sourceLanguages,
+            translationDisplayState = translationDisplayState,
+            content = content,
+            actions = actions,
+            poll = poll,
+            statusKey = statusKey,
+            card = card,
+            createdAt = createdAt,
+            emojiReactions = emojiReactions,
+            sourceChannel = sourceChannel,
+            visibility = visibility,
+            replyToHandle = replyToHandle,
+            references = references,
+            clickEvent = clickEvent,
+            mediaClickPolicy = mediaClickPolicy,
+            accountType = accountType,
+            itemKey = itemKey,
+            pluginId = pluginId,
+            authorSubtitleInternal = authorSubtitleInternal,
+            communityNote = communityNote,
+            preferredMediaLayout = PostMediaLayout.Grid,
+            preferredShowGalleryContent = false,
+            pluginWidgets = persistentListOf(),
+            translationBar = null,
+            detectedSourceLanguage = null,
+            translationSuppressed = false,
+            canTriggerTranslation = true,
+        )
+
         @WebExport
         val authorSubtitle: String
             get() = authorSubtitleInternal ?: user?.handle?.display.orEmpty()
+
+        internal val pluginPostInput: ExtractedPluginPostInput by lazy { buildPluginPostInput() }
 
         @Transient
         override val stableItemKey: String = calculateStableItemKey()
@@ -367,6 +536,7 @@ public sealed class UiTimelineV2 {
                 .add(itemKey)
                 .add(platformId)
                 .add(platformIcon)
+                .add(user?.renderSummaryHash())
                 .add(authorSubtitle)
                 .add(images.renderSummaryHash { it.renderSummaryHash() })
                 .add(sensitive)
@@ -374,8 +544,16 @@ public sealed class UiTimelineV2 {
                 .add(contentWarning?.translation?.renderSummaryHash())
                 .add(sourceLanguages)
                 .add(translationDisplayState)
+                .add(translationBar)
+                .add(detectedSourceLanguage)
+                .add(translationSuppressed)
+                .add(canTriggerTranslation)
                 .add(content.original.renderSummaryHash())
                 .add(content.translation?.renderSummaryHash())
+                .add(communityNote)
+                .add(preferredMediaLayout)
+                .add(preferredShowGalleryContent)
+                .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
                 .add(actions.renderSummaryHash { it.renderSummaryHash() })
                 .add(poll?.renderSummaryHash())
                 .add(statusKey)
@@ -579,6 +757,10 @@ private fun UiTimelineV2.Post.renderSummaryHash(): Int =
         .add(contentWarning?.translation?.renderSummaryHash())
         .add(content.original.renderSummaryHash())
         .add(content.translation?.renderSummaryHash())
+        .add(communityNote)
+        .add(preferredMediaLayout)
+        .add(preferredShowGalleryContent)
+        .add(pluginWidgets.renderSummaryHash { it.renderSummaryHash() })
         .add(images.renderSummaryHash { it.renderSummaryHash() })
         .add(sensitive)
         .add(poll?.renderSummaryHash())
@@ -590,6 +772,8 @@ private fun UiTimelineV2.Post.renderSummaryHash(): Int =
         .add(ipLocation)
         .add(visibility)
         .add(translationDisplayState)
+        .add(translationBar)
+        .add(detectedSourceLanguage)
         .add(actions.renderSummaryHash { it.renderSummaryHash() })
         .add(clickEvent)
         .add(mediaClickPolicy)
@@ -603,6 +787,7 @@ private fun UiTimelineV2.PostPresentation.renderSummaryHash(): Int =
         .add(inlineParents.renderSummaryHash { it.renderHash })
         .add(quotes.renderSummaryHash { it.renderSummaryHash() })
         .add(repost?.renderSummaryHash())
+        .add(replyPreview?.renderHash)
         .build()
 
 private fun UiProfile.renderSummaryHash(): Int =
@@ -612,12 +797,15 @@ private fun UiProfile.renderSummaryHash(): Int =
         .add(handle.host)
         .add(handle.display)
         .add(avatar?.renderSummaryHash())
-        .add(name.raw)
+        .add(name)
         .add(platformId)
         .add(platformIcon)
+        .add(clickEvent)
         .add(banner?.renderSummaryHash())
         .add(description?.renderSummaryHash())
+        .add(descriptionTranslation?.renderSummaryHash())
         .add(translationDisplayState)
+        .add(translationBar)
         .add(matrices.fansCount)
         .add(matrices.followsCount)
         .add(matrices.statusesCount)
@@ -714,6 +902,7 @@ private fun UiMedia.renderSummaryHash(): Int =
         is UiMedia.Video -> {
             renderHashBuilder()
                 .add(url)
+                .add(kind.ordinal)
                 .add(downloadUrl)
                 .add(thumbnailUrl)
                 .add(description)

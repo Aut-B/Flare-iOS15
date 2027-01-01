@@ -1,4 +1,8 @@
 import co.touchlab.skie.configuration.DefaultArgumentInterop
+import co.touchlab.skie.configuration.EnumInterop
+import co.touchlab.skie.configuration.FlowInterop
+import co.touchlab.skie.configuration.SealedInterop
+import co.touchlab.skie.configuration.SuspendInterop
 import dev.dimension.flare.buildlogic.FlarePlatform
 import dev.dimension.flare.buildlogic.flare
 import org.jetbrains.kotlin.gradle.plugin.mpp.KotlinNativeTarget
@@ -24,14 +28,11 @@ kotlin {
         listOf(
             projects.shared,
             projects.social.bluesky,
-            projects.social.fanbox,
             projects.social.instagram,
             projects.social.xiaohongshu,
             projects.social.weread,
             projects.social.mastodon,
             projects.social.misskey,
-            projects.social.pixiv,
-            projects.social.vvo,
             projects.social.xqt,
             projects.feature.loginApi,
             projects.feature.login,
@@ -68,14 +69,14 @@ kotlin {
             dependencies {
                 api(projects.shared)
                 api(projects.social.bluesky)
-                api(projects.social.fanbox)
+                implementation(projects.social.fanbox)
                 api(projects.social.instagram)
                 api(projects.social.xiaohongshu)
                 api(projects.social.weread)
                 api(projects.social.mastodon)
                 api(projects.social.misskey)
-                api(projects.social.pixiv)
-                api(projects.social.vvo)
+                implementation(projects.social.pixiv)
+                implementation(projects.social.vvo)
                 api(projects.social.xqt)
                 api(projects.feature.loginApi)
                 api(projects.feature.login)
@@ -118,6 +119,28 @@ skie {
     features {
         group {
             DefaultArgumentInterop.Enabled(false)
+        }
+        listOf(
+            "kotlinx.serialization",
+            "dev.dimension.flare.feature.plugin.abi",
+            "dev.dimension.flare.feature.plugin.adapter",
+            "dev.dimension.flare.feature.plugin.authoring",
+            "dev.dimension.flare.feature.plugin.development",
+            "dev.dimension.flare.feature.plugin.github",
+            "dev.dimension.flare.feature.plugin.host",
+            "dev.dimension.flare.feature.plugin.lifecycle",
+            "dev.dimension.flare.feature.plugin.login",
+            "dev.dimension.flare.feature.plugin.manifest",
+            "dev.dimension.flare.feature.plugin.runtime",
+            "dev.dimension.flare.feature.plugin.storage",
+            "dev.dimension.flare.feature.plugin.wire",
+        ).forEach { packageName ->
+            group(packageName) {
+                EnumInterop.Enabled(false)
+                SealedInterop.Enabled(false)
+                SuspendInterop.Enabled(false)
+                FlowInterop.Enabled(false)
+            }
         }
         enableFlowCombineConvertorPreview = true
     }
