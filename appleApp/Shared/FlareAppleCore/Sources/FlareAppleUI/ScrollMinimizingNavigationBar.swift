@@ -1,11 +1,24 @@
+import KotlinSharedUI
 import SwiftUI
 
 public struct ScrollMinimizingNavigationBar: ViewModifier {
+    @Environment(\.globalAppearance) private var globalAppearance
+
     public init() {}
 
     @ViewBuilder
     public func body(content: Content) -> some View {
-        // toolbarMinimizationBehavior 属于 iOS 27 SDK，Xcode 26.6 的 SDK 里尚不存在，直接透传。
+        #if os(iOS)
+        if #available(iOS 27.0, *) {
+            content.toolbarMinimizationBehavior(
+                globalAppearance.bottomBarBehavior.minimizesBarsOnScroll ? .onScrollDown : .never,
+                for: .navigationBar
+            )
+        } else {
+            content
+        }
+        #else
         content
+        #endif
     }
 }

@@ -1,18 +1,37 @@
 import AVFoundation
 import Combine
 import FlareAppleCore
+import Perception
 import SwiftUI
 @preconcurrency import KotlinSharedUI
 #if os(iOS)
 import GSPlayer
 #endif
 
-public enum VideoState {
+public enum VideoState: Equatable {
     case idle
     case loading
     case playing(Double)
     case paused(Double)
     case error(any Error)
+
+    public nonisolated static func == (lhs: VideoState, rhs: VideoState) -> Bool {
+        switch (lhs, rhs) {
+        case (.idle, .idle), (.loading, .loading):
+            return true
+        case (.playing(let lhsDuration), .playing(let rhsDuration)),
+             (.paused(let lhsDuration), .paused(let rhsDuration)):
+            return (lhsDuration.isNaN && rhsDuration.isNaN) || lhsDuration == rhsDuration
+        case (.error(let lhsError), .error(let rhsError)):
+            let lhsNS = lhsError as NSError
+            let rhsNS = rhsError as NSError
+            return lhsNS.domain == rhsNS.domain
+                && lhsNS.code == rhsNS.code
+                && lhsNS.localizedDescription == rhsNS.localizedDescription
+        default:
+            return false
+        }
+    }
 }
 
 private func playbackFailure(_ error: any Error) -> NSError {
@@ -174,6 +193,9 @@ final class SharedVideoPlayer {
         item = AVPlayerItem(url: url)
         #endif
         VideoPlaybackQuality.configure(item)
+        #if os(iOS)
+        item.audioTimePitchAlgorithm = .timeDomain
+        #endif
         return item
     }
 
@@ -496,7 +518,11 @@ public final class VideoPlaybackSession {
         let nextRequest = PlaybackRequest(media: media, position: position, muted: muted, rate: rate, playing: playing)
         request = nextRequest
         if mediaIdentity == identity, player != nil {
-            setPlaying(playing, rate: rate)
+            if playing, media.isRemote, case .error = state {
+                reloadInvalidatedSource()
+            } else {
+                setPlaying(playing, rate: rate)
+            }
             return
         }
         mediaIdentity = identity
@@ -524,7 +550,7 @@ public final class VideoPlaybackSession {
         guard let request, let identity = mediaIdentity else { return }
         let position = player == nil ? request.position : SharedVideoPlayer.shared.position(self)
         loadTask?.cancel()
-        if player == nil { state = .loading }
+        if player == nil, state != .loading { state = .loading }
         loadTask = Task { @MainActor [weak self] in
             do {
                 #if os(iOS)
@@ -608,26 +634,30 @@ public final class VideoPlaybackSession {
         guard let player else { return }
         defer { updateSubject.send() }
         if let error = SharedVideoPlayer.shared.error(self) ?? player.currentItem?.error {
-            state = .error(playbackFailure(error))
+            let nextState = VideoState.error(playbackFailure(error))
+            if state != nextState { state = nextState }
             if player.timeControlStatus != .paused { player.pause() }
             return
         }
         guard let item = player.currentItem else { return }
         SharedVideoPlayer.shared.refresh(self)
-        position = SharedVideoPlayer.shared.position(self)
+        let nextPosition = SharedVideoPlayer.shared.position(self)
+        if position != nextPosition { position = nextPosition }
         let duration = item.duration.seconds
+        let nextState: VideoState
         if item.status == .readyToPlay, duration.isFinite {
-            if !isRestoringPosition { hasRestoredPosition = true }
+            if !isRestoringPosition, !hasRestoredPosition { hasRestoredPosition = true }
             if player.timeControlStatus == .playing {
-                state = .playing(duration)
+                nextState = .playing(duration)
             } else if player.timeControlStatus == .paused, !isRestoringPosition {
-                state = .paused(duration)
+                nextState = .paused(duration)
             } else {
-                state = SharedVideoPlayer.shared.isPlaybackRequested(self) ? .loading : .paused(duration)
+                nextState = SharedVideoPlayer.shared.isPlaybackRequested(self) ? .loading : .paused(duration)
             }
         } else {
-            state = .loading
+            nextState = .loading
         }
+        if state != nextState { state = nextState }
     }
 
     public func detach() {
@@ -808,7 +838,6 @@ public extension View {
 
 #if os(iOS)
 import UIKit
-import Perception
 import FlareAppleCore
 
 public final class VideoPlaybackSurfaceView: UIView {

@@ -13,8 +13,8 @@ public struct ProfileTabPicker: View {
 
     public var body: some View {
         Picker(selection: $selectedTab) {
-            ForEach(0..<tabs.count, id: \.self) { index in
-                Text(profileTabTitle(for: tabs[index]))
+            ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
+                Text(profileTabTitle(for: tab))
                     .tag(index)
             }
         } label: {
@@ -26,6 +26,7 @@ public struct ProfileTabPicker: View {
 public struct ProfileTabBar: View {
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.isMultipleColumn) private var isMultipleColumn
+    @Environment(\.profileUsesPlainStyle) private var profileUsesPlainStyle
     private let tabs: [ProfileState.Tab]
     @Binding private var selectedTab: Int
     private let selectionProgress: CGFloat?
@@ -41,14 +42,15 @@ public struct ProfileTabBar: View {
     }
 
     public var body: some View {
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
         ZStack(alignment: .bottom) {
-            if timelineDisplayMode == .plain && !isMultipleColumn {
+            if style.showsDivider && (profileUsesPlainStyle || !isMultipleColumn) {
                 Divider()
             }
 
             ScrollView(.horizontal) {
-                HStack {
-                    ForEach(0..<tabs.count, id: \.self) { index in
+                HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : nil) {
+                    ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                         Button {
                             if selectionProgress == nil {
                                 withAnimation(.interactiveSpring(response: 0.25, dampingFraction: 0.85)) {
@@ -58,8 +60,8 @@ public struct ProfileTabBar: View {
                                 selectedTab = index
                             }
                         } label: {
-                            let title = profileTabTitle(for: tabs[index])
-                            Text(title)
+                            let title = profileTabTitle(for: tab)
+                            let label = Text(title)
                                 .foregroundStyle(Color.secondary)
                                 .overlay {
                                     Text(title)
@@ -71,33 +73,51 @@ public struct ProfileTabBar: View {
                                         .opacity(tabEmphasis(at: index))
                                         .accessibilityHidden(true)
                                 }
-                                .padding(.vertical, 12)
+                                .modifier(ProfileTabLabelPadding(style: style))
                                 .anchorPreference(
                                     key: ProfileTabFramePreferenceKey.self,
                                     value: .bounds
                                 ) { anchor in
                                     [index: anchor]
                                 }
-                                .padding(.horizontal, 8)
+                            if style == .pill {
+                                label.flarePillTabRowItem()
+                            } else {
+                                label.padding(.horizontal, 8)
+                            }
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(selectedTab == index ? [.isSelected] : [])
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, style == .pill ? FlarePillTabMetrics.edgeInset : 8)
             }
         }
         .frame(maxWidth: .infinity)
-        .overlayPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
-            GeometryReader { proxy in
-                if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
-                    Capsule()
-                        .fill(Color.accentColor)
-                        .frame(width: frame.width, height: 3)
-                        .position(x: frame.midX, y: proxy.size.height - 1.5)
+        .backgroundPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
+            if style == .pill {
+                GeometryReader { proxy in
+                    if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
+                        FlarePillTabIndicator()
+                            .frame(width: frame.width, height: frame.height)
+                            .position(x: frame.midX, y: frame.midY)
+                    }
                 }
+                .allowsHitTesting(false)
             }
-            .allowsHitTesting(false)
+        }
+        .overlayPreferenceValue(ProfileTabFramePreferenceKey.self) { anchors in
+            if style == .underline {
+                GeometryReader { proxy in
+                    if let frame = indicatorFrame(anchors: anchors, proxy: proxy) {
+                        Capsule()
+                            .fill(Color.accentColor)
+                            .frame(width: frame.width, height: 3)
+                            .position(x: frame.midX, y: proxy.size.height - 1.5)
+                    }
+                }
+                .allowsHitTesting(false)
+            }
         }
         .clipped()
     }
@@ -138,6 +158,19 @@ public struct ProfileTabBar: View {
     }
 }
 
+private struct ProfileTabLabelPadding: ViewModifier {
+    let style: FlareTabBarStyle
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .underline:
+            content.padding(.vertical, 12)
+        case .pill:
+            content.flarePillTabLabel()
+        }
+    }
+}
+
 private struct ProfileTabFramePreferenceKey: PreferenceKey {
     static let defaultValue: [Int: Anchor<CGRect>] = [:]
 
@@ -152,6 +185,7 @@ private struct ProfileTabFramePreferenceKey: PreferenceKey {
 public struct ProfileTabsLoadingPlaceholder: View {
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
     @Environment(\.isMultipleColumn) private var isMultipleColumn
+    @Environment(\.profileUsesPlainStyle) private var profileUsesPlainStyle
 
     private let placeholderTitles = [
         "Posts",
@@ -164,28 +198,42 @@ public struct ProfileTabsLoadingPlaceholder: View {
     public init() {}
 
     public var body: some View {
+        let style = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode)
         ZStack(alignment: .bottom) {
-            if timelineDisplayMode == .plain && !isMultipleColumn {
+            if style.showsDivider && (profileUsesPlainStyle || !isMultipleColumn) {
                 Divider()
             }
 
             ScrollView(.horizontal) {
-                HStack {
+                HStack(spacing: style == .pill ? FlarePillTabMetrics.spacing : nil) {
                     ForEach(placeholderTitles.indices, id: \.self) { index in
-                        Text(verbatim: placeholderTitles[index])
-                            .flareSecondaryText()
-                            .padding(.vertical, 12)
-                            .overlay(alignment: .bottom) {
-                                if index == 0 {
-                                    Capsule()
-                                        .fill(.flarePlaceholder)
-                                        .frame(height: 3)
+                        switch style {
+                        case .underline:
+                            Text(verbatim: placeholderTitles[index])
+                                .flareSecondaryText()
+                                .padding(.vertical, 12)
+                                .overlay(alignment: .bottom) {
+                                    if index == 0 {
+                                        Capsule()
+                                            .fill(.flarePlaceholder)
+                                            .frame(height: 3)
+                                    }
                                 }
-                            }
-                            .padding(.horizontal, 8)
+                                .padding(.horizontal, 8)
+                        case .pill:
+                            Text(verbatim: placeholderTitles[index])
+                                .flareSecondaryText()
+                                .flarePillTabLabel()
+                                .background {
+                                    if index == 0 {
+                                        FlarePillTabIndicator(isPlaceholder: true)
+                                    }
+                                }
+                                .flarePillTabRowItem()
+                        }
                     }
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, style == .pill ? FlarePillTabMetrics.edgeInset : 8)
             }
         }
         .frame(maxWidth: .infinity)
@@ -205,7 +253,7 @@ public struct ProfileTimelineLoadingPlaceholder: View {
             ForEach(0..<count, id: \.self) { index in
                 AdaptiveTimelineCard(index: index, totalCount: count) {
                     TimelinePlaceholderView()
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, TimelineHorizontalInsets.content)
                         .padding(.vertical, 8)
                 }
             }

@@ -16,11 +16,14 @@ public struct ComposeReferenceStatusPreview: View {
             showMedia: false,
             forceHideActions: true
         )
-            .padding()
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .overlay(
-                RoundedRectangle(cornerRadius: 16)
-                    .stroke(Color.flareSeparator, lineWidth: 1)
-            )
+        .padding(14)
+        .background(
+            Color.flareSecondarySystemBackground.opacity(0.72),
+            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.flareSeparator.opacity(0.32), lineWidth: 0.5)
+        )
     }
 }

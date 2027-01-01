@@ -15,6 +15,7 @@ public struct NetworkImage: View {
     private let onImageSize: ((CGSize) -> Void)?
     private let onImageFailure: (() -> Void)?
     private var downsamplingEnabled = true
+    private var fadeDisabled = false
     private let keepsCurrentImage: Bool
     @State private var prepared: PreparedMediaImage?
     @State private var preparedIdentity: String?
@@ -52,14 +53,16 @@ public struct NetworkImage: View {
     public var body: some View {
         let identity = "\(String(describing: data?.proxy))|\(data?.cacheKey ?? "")"
         let taskIdentity = "\(identity)|\(ProxyMediaImages.shared.revision)"
+        let url = data.flatMap { URL(string: $0.url) }
         Group {
             if let prepared, preparedIdentity == identity || keepsCurrentImage {
                 ResolvedNetworkImage(source: prepared.source, downloader: prepared.downloader, redirectHandler: prepared.redirectHandler,
-                    mediaPlaceholder: placeholder, data: data.flatMap { URL(string: $0.url) },
-                    customHeader: data?.customHeaders, contentMode: contentMode,
+                    mediaPlaceholder: placeholder, data: url, isGIF: data is UiMediaGif || AppleMediaFileExtension.isGIF(url: url),
+                    requestModifier: prepared.requestModifier, contentMode: contentMode,
                     usesCrossfade: usesCrossfade && !keepsCurrentImage, onProgress: onProgress, onImageSize: onImageSize,
                     onImageFailure: preparedIdentity == identity ? onImageFailure : nil,
-                    downsamplingEnabled: downsamplingEnabled, shareImageID: shareImageID, keepsCurrentImage: keepsCurrentImage)
+                    downsamplingEnabled: downsamplingEnabled, fadeDisabled: fadeDisabled,
+                    shareImageID: shareImageID, keepsCurrentImage: keepsCurrentImage)
                     .id(keepsCurrentImage ? shareImageID.uuidString : prepared.key)
             } else {
                 Rectangle().fill(Color.secondary.opacity(0.15)).redacted(reason: .placeholder)
@@ -94,13 +97,15 @@ private struct ResolvedNetworkImage: View {
     let redirectHandler: AnyRedirectHandler
     let mediaPlaceholder: UiMedia?
     let data: URL?
-    let customHeader: [String: String]?
+    let isGIF: Bool
+    let requestModifier: AnyModifier
     let contentMode: SwiftUI.ContentMode
     let usesCrossfade: Bool
     let onProgress: ((Double?) -> Void)?
     let onImageSize: ((CGSize) -> Void)?
     var onImageFailure: (() -> Void)? = nil
     let downsamplingEnabled: Bool
+    let fadeDisabled: Bool
     let shareImageID: UUID
     let keepsCurrentImage: Bool
     @Environment(\.shareImageLoading) private var shareImageLoading
@@ -111,7 +116,7 @@ private struct ResolvedNetworkImage: View {
 
     public var body: some View {
         FlareImageBoundsClamp {
-            if AppleMediaFileExtension.isGIF(url: data) {
+            if isGIF {
                 KFAnimatedImage(source: source)
                     .downloader(downloader)
                     .cacheMemoryOnly(data.map(ImageTranslationExportFile.isOwned) == true)
@@ -124,10 +129,8 @@ private struct ResolvedNetworkImage: View {
                     }
                     .flareAsyncCacheTypeCheck()
                     .loadDiskFileSynchronously(false)
-                    .fade(duration: keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
-                    .requestModifier { request in
-                        customHeader?.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-                    }
+                    .fade(duration: fadeDisabled || keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
+                    .requestModifier(requestModifier)
                     .onProgress { receivedSize, totalSize in
                         reportProgress(receivedSize: receivedSize, totalSize: totalSize)
                     }
@@ -149,7 +152,7 @@ private struct ResolvedNetworkImage: View {
             } else if usesCrossfade && shareImageLoading == nil {
                 CrossfadeNetworkImage(
                     source: source, downloader: downloader, redirectHandler: redirectHandler,
-                    mediaPlaceholder: mediaPlaceholder, data: data, customHeader: customHeader,
+                    mediaPlaceholder: mediaPlaceholder, data: data, requestModifier: requestModifier,
                     contentMode: contentMode, onProgress: onProgress, onImageSize: onImageSize, onImageFailure: onImageFailure,
                     processor: processor, displayScale: displayScale
                 )
@@ -165,10 +168,8 @@ private struct ResolvedNetworkImage: View {
                     .flareBackgroundDecodeIfSupported()
                     .loadDiskFileSynchronously(false)
                     .resizable()
-                    .fade(duration: keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
-                    .requestModifier { request in
-                        customHeader?.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-                    }
+                    .fade(duration: fadeDisabled || keepsCurrentImage ? 0 : (shareImageLoading == nil ? 0.25 : 0))
+                    .requestModifier(requestModifier)
                     .onProgress { receivedSize, totalSize in
                         reportProgress(receivedSize: receivedSize, totalSize: totalSize)
                     }
@@ -271,7 +272,7 @@ private struct CrossfadeNetworkImage: View {
     let redirectHandler: AnyRedirectHandler
     let mediaPlaceholder: UiMedia?
     let data: URL?
-    let customHeader: [String: String]?
+    let requestModifier: AnyModifier
     let contentMode: SwiftUI.ContentMode
     let onProgress: ((Double?) -> Void)?
     let onImageSize: ((CGSize) -> Void)?
@@ -304,13 +305,7 @@ private struct CrossfadeNetworkImage: View {
                 .flareBackgroundDecodeIfSupported()
                 .loadDiskFileSynchronously(false)
                 .resizable()
-                .requestModifier { request in
-                    if let customHeader {
-                        for (key, value) in customHeader {
-                            request.setValue(value, forHTTPHeaderField: key)
-                        }
-                    }
-                }
+                .requestModifier(requestModifier)
                 .cancelOnDisappear(true)
                 .onProgress { receivedSize, totalSize in
                     reportProgress(receivedSize: receivedSize, totalSize: totalSize)
@@ -427,6 +422,13 @@ public extension NetworkImage {
     func originalImage() -> Self {
         var result = self
         result.downsamplingEnabled = false
+        return result
+    }
+
+    /// Disable the default image fade-in transition.
+    func noFade() -> Self {
+        var result = self
+        result.fadeDisabled = true
         return result
     }
 }

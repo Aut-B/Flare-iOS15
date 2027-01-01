@@ -5,8 +5,6 @@ import Combine
 import SwiftUI
 
 public struct DiscoverContentScreen<AskAiOverlay: View>: View {
-    @Environment(\.timelineListRenderer) private var listRenderer
-    @State private var listScope = UUID().uuidString
     @Environment(\.openURL) private var openURL
     @Environment(\.timelineAppearance.aiConfig.agent) private var agentEnabled
     @StateObject private var presenter: KotlinPresenter<DiscoverState>
@@ -14,11 +12,12 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
     // 所以用 @State 存，再把 objectWillChange 手动转成一次视图失效。
     @State private var searchPresenter: KotlinPresenter<SearchState>
     @State private var searchPresenterTick = 0
-    @StateObject private var searchHistoryPresenter = KotlinPresenter(presenter: SearchHistoryPresenter())
+    @StateObject private var searchSuggestionsPresenter: KotlinPresenter<SearchSuggestionsState>
     @State private var searchText = ""
     @State private var committedSearchText = ""
     @State private var isSearchPresented = false
     @State private var isMacAccountPopoverPresented = false
+    @State private var hasInitializedSearchPresenter = false
 
     private let onAskAi: (String?) -> Void
     private let askAiOverlay: (Bool, @escaping () -> Void) -> AskAiOverlay
@@ -32,143 +31,128 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
         _presenter = .init(wrappedValue: .init(presenter: DiscoverPresenter()))
         _searchPresenter = .init(
             wrappedValue: .init(
-                presenter: SearchPresenter(accountType: AccountType.Guest.shared, initialQuery: "")
+                presenter: SearchPresenter(
+                    accountType: AccountType.Guest.shared,
+                    initialQuery: "",
+                    initialTabId: nil,
+                    initialFilterId: nil
+                )
+            )
+        )
+        _searchSuggestionsPresenter = .init(
+            wrappedValue: .init(
+                presenter: SearchSuggestionsPresenter(initialAccountType: AccountType.Guest.shared)
             )
         )
     }
 
     public var body: some View {
-        scrollingContent
-        .onReceive(searchPresenter.objectWillChange) { _ in searchPresenterTick += 1 }
-        .modifier(DiscoverListStyle())
-        .overlay {
-            if searchPresenter.state.searching {
-                if searchPresenter.state.users.isEmpty && searchPresenter.state.status.isEmpty {
-                    ListEmptyView("search_empty_title", icon: .magnifyingGlass)
-                        .allowsHitTesting(false)
+        mainContent
+            .refreshable {
+                if searchPresenter.state.searching {
+                    try? await searchPresenter.state.refreshSuspend()
+                } else {
+                    try? await presenter.state.refreshSuspend()
                 }
-            } else if presenter.state.users.isEmpty && presenter.state.hashtags.isEmpty && presenter.state.status.isEmpty {
-                ListEmptyView("discover_empty_title", icon: .globe)
-                    .allowsHitTesting(false)
             }
-        }
-        .refreshable {
-            if searchPresenter.state.searching {
-                try? await searchPresenter.state.refreshSuspend()
-            } else {
-                try? await presenter.state.refreshSuspend()
-            }
-        }
-        .background(Color.flareSystemGroupedBackground)
-        .toolbar {
-            #if os(macOS)
-            askAiToolbarItem
+            .background(Color.flareSystemGroupedBackground)
+            .toolbar {
+                #if os(macOS)
+                askAiToolbarItem
 
-            ToolbarItem(placement: .primaryAction) {
-                Button {
-                    refresh()
-                } label: {
-                    Label {
-                        Text("Refresh", bundle: FlareAppleUILocalization.bundle)
-                    } icon: {
-                        Image(fontAwesome: .arrowsRotate)
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        refresh()
+                    } label: {
+                        Label {
+                            Text("Refresh", bundle: FlareAppleUILocalization.bundle)
+                        } icon: {
+                            Image(fontAwesome: .arrowsRotate)
+                        }
+                    }
+                }
+                #endif
+
+                #if os(iOS)
+                accountToolbarItem
+                #elseif os(macOS)
+                macAccountToolbarItem
+                #endif
+            }
+            .onReceive(searchPresenter.objectWillChange) { _ in searchPresenterTick += 1 }
+            .flareSearchable(text: $searchText, isPresented: $isSearchPresented)
+            .flareSearchSuggestions {
+                SearchHistorySuggestions(
+                    state: searchSuggestionsPresenter.state,
+                    onSelectKeyword: commitSearch,
+                    onDeleteKeyword: searchSuggestionsPresenter.state.deleteKeyword,
+                    onClearKeywords: searchSuggestionsPresenter.state.clearKeywords,
+                    onSelectProfile: openSuggestedProfile,
+                    onDeleteProfile: searchSuggestionsPresenter.state.deleteSearchedProfile,
+                    onClearProfiles: searchSuggestionsPresenter.state.clearSearchedProfiles
+                )
+            }
+            .overlay(alignment: .bottom) {
+                askAiOverlay(isSearchPresented, askAi)
+            }
+            .navigationTitle(Text("discover_title", bundle: FlareAppleUILocalization.bundle))
+            .detectScrolling()
+            .onSubmit(of: .search) {
+                commitSearch(searchText)
+            }
+            .backportOnChange(of: searchText) { _ in
+                if isSearchPresented {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                }
+                if isSearchPresented && searchText.isEmpty {
+                    committedSearchText = ""
+                    search(query: "")
+                } else if !isSearchPresented && searchText.isEmpty && !committedSearchText.isEmpty {
+                    DispatchQueue.main.async {
+                        searchText = committedSearchText
                     }
                 }
             }
-            #endif
-
-            #if os(iOS)
-            accountToolbarItem
-            #elseif os(macOS)
-            macAccountToolbarItem
-            #endif
-        }
-        .flareSearchable(text: $searchText, isPresented: $isSearchPresented)
-        .flareSearchSuggestions {
-            SearchHistorySuggestions(
-                state: searchHistoryPresenter.state,
-                searchText: searchText,
-                onSelect: commitSearch,
-                onDelete: searchHistoryPresenter.state.deleteSearchHistory
-            )
-        }
-        .overlay(alignment: .bottom) {
-            askAiOverlay(isSearchPresented, askAi)
-        }
-        .navigationTitle(Text("discover_title", bundle: FlareAppleUILocalization.bundle))
-        .detectScrolling()
-        .onSubmit(of: .search) {
-            commitSearch(searchText)
-        }
-        .backportOnChange(of: searchText) { _ in
-            if isSearchPresented && searchText.isEmpty {
-                committedSearchText = ""
-                search(query: "")
-            } else if !isSearchPresented && searchText.isEmpty && !committedSearchText.isEmpty {
-                DispatchQueue.main.async {
-                    searchText = committedSearchText
+            .backportOnChange(of: isSearchPresented) { _, presented in
+                if presented {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
                 }
             }
-        }
-        .backportOnChange(of: presenter.state.selectedAccountKey, initial: true) { _, _ in
-            listScope = UUID().uuidString
-            search(query: committedSearchText)
-        }
-        .backportOnChange(of: presenter.state.selectedAccount) { _, newAccount in
-            // 抽成函数：这段闭包原来把类型检查拖超时（compiler is unable to type-check this expression）
-            applySearchAccount(newAccount)
-        }
-        .backportOnChange(of: presenter.state.isAccountReady) { _, ready in
-            if ready && presenter.state.selectedAccountKey == nil {
-                search(query: committedSearchText)
+            .backportOnChange(of: presenter.state.selectedAccountKey, initial: true) { _, _ in
+                search(query: committedSearchText, recreatePresenter: true)
             }
-        }
-    }
-
-    private func applySearchAccount(_ newAccount: UiProfile?) {
-        if listRenderer == nil, let newAccount {
-            searchPresenter.state.setAccount(profile: newAccount)
-        }
+            .backportOnChange(of: presenter.state.isAccountReady) { _, ready in
+                if ready && presenter.state.selectedAccountKey == nil {
+                    search(query: committedSearchText, recreatePresenter: true)
+                }
+            }
+            .onAppear {
+                if isSearchPresented || searchText.isEmpty {
+                    searchSuggestionsPresenter.state.updateDraftQuery(query: searchText)
+                }
+            }
     }
 
     @ViewBuilder
-    private var scrollingContent: some View {
-        if let listRenderer {
-            listRenderer(timelineListRequest)
+    private var mainContent: some View {
+        if searchPresenter.state.searching {
+            SearchResultsView(
+                state: searchPresenter.state,
+                onSelectKeyword: commitSearch,
+                onSelectUser: openSearchResultUser
+            )
         } else {
             List {
-                if searchPresenter.state.searching {
-                    searchResultContent
-                } else {
-                    discoverContent
+                discoverContent
+            }
+            .modifier(DiscoverListStyle())
+            .overlay {
+                if presenter.state.hasNoRecommendations {
+                    ListEmptyView("discover_empty_title", icon: .globe)
+                        .allowsHitTesting(false)
                 }
             }
         }
-    }
-
-    private var timelineListRequest: TimelineListRequest {
-        let searching = searchPresenter.state.searching
-        let users = searching ? searchPresenter.state.users : presenter.state.users
-        let posts = searching ? searchPresenter.state.status : presenter.state.status
-        var headers: [TimelineListHeader] = []
-        if case .success(let data) = onEnum(of: users) {
-            headers.append(.title(searching ? "local_history_user" : "discover_users"))
-            headers.append(TimelineListHeader(id: "users") { TimelineListUserStrip(users: data) })
-        }
-        if !searching, case .success(let tags) = onEnum(of: presenter.state.hashtags) {
-            headers.append(.title("discover_tags"))
-            headers.append(TimelineListHeader(id: "tags") {
-                DiscoverHashtagSection(hashtagsState: tags, onSelect: commitSearch).content
-                    .padding(.horizontal, 16)
-            })
-        }
-        let showsPosts = !posts.isEmpty && !posts.isError
-        if showsPosts { headers.append(.title(searching ? "local_history_status" : "discover_status")) }
-        return TimelineListRequest(
-            key: "\(listScope):\(searching ? searchPresenter.key : "discover")",
-            content: showsPosts ? .posts(posts) : .none,
-            headers: headers
-        )
     }
 
     #if os(iOS)
@@ -199,10 +183,8 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                     } label: {
                         if let selectedAccount = presenter.state.selectedAccount {
                             HStack(spacing: 8) {
-                                AvatarView(
-                                    data: selectedAccount.avatar
-                                )
-                                .frame(width: 24, height: 24)
+                                AvatarView(data: selectedAccount.avatar)
+                                    .frame(width: 24, height: 24)
                                 Text(selectedAccount.handle.display)
                                 Image(fontAwesome: .chevronDown)
                                     .font(.footnote)
@@ -253,10 +235,8 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
                         isMacAccountPopoverPresented.toggle()
                     } label: {
                         if let toolbarAccount = presenter.state.selectedAccount {
-                            AvatarView(
-                                data: toolbarAccount.avatar
-                            )
-                            .frame(width: 26, height: 26)
+                            AvatarView(data: toolbarAccount.avatar)
+                                .frame(width: 26, height: 26)
                         } else {
                             Label {
                                 Text("discover_title", bundle: FlareAppleUILocalization.bundle)
@@ -281,41 +261,31 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
     #endif
 
     @ViewBuilder
-    private var searchResultContent: some View {
-        if case .success(let usersState) = onEnum(of: searchPresenter.state.users) {
-            DiscoverUserSection(
-                titleKey: "local_history_user",
-                usersState: usersState,
-                openURL: openURL
-            )
-        }
-
-        if !searchPresenter.state.status.isEmpty && !searchPresenter.state.status.isError {
-            DiscoverTimelineSection(
-                titleKey: "local_history_status",
-                data: searchPresenter.state.status
-            )
-        }
-    }
-
-    @ViewBuilder
     private var discoverContent: some View {
         if case .success(let usersState) = onEnum(of: presenter.state.users) {
             DiscoverUserSection(
                 titleKey: "discover_users",
-                usersState: usersState,
-                openURL: openURL
+                usersState: usersState
             )
+        } else if case .error(let error) = onEnum(of: presenter.state.users) {
+            ListErrorView(error: error.error) { _ = error.onRetry() }
+        } else if case .loading = onEnum(of: presenter.state.users) {
+            SearchSectionProgress()
         }
 
         if case .success(let tagState) = onEnum(of: presenter.state.hashtags) {
             DiscoverHashtagSection(
                 hashtagsState: tagState,
+                canSearch: presenter.state.canSearch,
                 onSelect: commitSearch
             )
+        } else if case .error(let error) = onEnum(of: presenter.state.hashtags) {
+            ListErrorView(error: error.error) { _ = error.onRetry() }
+        } else if case .loading = onEnum(of: presenter.state.hashtags) {
+            SearchSectionProgress()
         }
 
-        if !presenter.state.status.isEmpty && !presenter.state.status.isError {
+        if !presenter.state.status.isEmpty {
             DiscoverTimelineSection(
                 titleKey: "discover_status",
                 data: presenter.state.status
@@ -339,18 +309,43 @@ public struct DiscoverContentScreen<AskAiOverlay: View>: View {
         let query = rawQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return }
 
+        isSearchPresented = false
         searchText = query
         committedSearchText = query
-        searchHistoryPresenter.state.addSearchHistory(keyword: query)
+        searchSuggestionsPresenter.state.recordKeyword(keyword: query)
         search(query: query)
-        isSearchPresented = false
     }
 
-    private func search(query: String) {
+    private func search(query: String, recreatePresenter: Bool = false) {
+        presenter.state.setSearchActive(active: !query.isEmpty)
         guard presenter.state.isAccountReady else { return }
-        searchPresenter = KotlinPresenter(
-            presenter: SearchPresenter(accountType: presenter.state.selectedAccountType, initialQuery: query)
-        )
+        searchSuggestionsPresenter.state.updateAccountType(accountType: presenter.state.selectedAccountType)
+        if recreatePresenter {
+            let preservedTabId = hasInitializedSearchPresenter ? searchPresenter.state.selectedTabId : nil
+            hasInitializedSearchPresenter = true
+            searchPresenter = KotlinPresenter(
+                presenter: SearchPresenter(
+                    accountType: presenter.state.selectedAccountType,
+                    initialQuery: query,
+                    initialTabId: preservedTabId,
+                    initialFilterId: nil
+                )
+            )
+        } else {
+            hasInitializedSearchPresenter = true
+            searchPresenter.state.search(query: query)
+        }
+    }
+
+    private func openSuggestedProfile(_ profile: UiProfile) {
+        searchSuggestionsPresenter.state.recordSearchedProfile(profile: profile)
+        isSearchPresented = false
+        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+    }
+
+    private func openSearchResultUser(_ profile: UiProfile) {
+        searchPresenter.state.recordSelectedUserByKey(userKey: profile.key)
+        profile.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
     }
 
     private func askAi() {
@@ -437,7 +432,6 @@ private struct MacDiscoverAccountRow: View {
 private struct DiscoverUserSection: View {
     let titleKey: String
     let usersState: PagingStateSuccess<UiProfile>
-    let openURL: OpenURLAction
 
     var body: some View {
         Section {
@@ -446,18 +440,11 @@ private struct DiscoverUserSection: View {
                     ForEach(0..<Int(usersState.itemCount), id: \.self) { index in
                         ListCardView {
                             if let item = usersState.peek(index: Int32(index)) {
-                                UserCompatView(data: item)
+                                SearchResultProfileView(user: item)
                                     .onAppear {
                                         _ = usersState.get(index: Int32(index))
                                     }
                                     .padding()
-                                    .onTapGesture {
-                                        item.onClicked(
-                                            ClickContext(
-                                                launcher: AppleUriLauncher(openUrl: openURL)
-                                            )
-                                        )
-                                    }
                             } else {
                                 UserLoadingView()
                                     .padding()
@@ -476,6 +463,7 @@ private struct DiscoverUserSection: View {
 
 private struct DiscoverHashtagSection: View {
     let hashtagsState: PagingStateSuccess<UiHashtag>
+    let canSearch: Bool
     let onSelect: (String) -> Void
 
     var body: some View {
@@ -492,14 +480,23 @@ private struct DiscoverHashtagSection: View {
             ForEach(0..<Int(hashtagsState.itemCount), id: \.self) { index in
                 if let item = hashtagsState.peek(index: Int32(index)) {
                     Button {
-                        onSelect(item.hashtag)
+                        onSelect(item.searchContent)
                     } label: {
-                        Text(item.hashtag)
-                            .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 8)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.hashtag)
+                                .lineLimit(1)
+                            if let description = distinctHashtagDescription(item) {
+                                Text(description)
+                                    .font(.caption)
+                                    .flareSecondaryText()
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
                     }
                     .buttonStyle(.plain)
+                    .disabled(!canSearch)
                     .background(
                         Color.flareSecondarySystemGroupedBackground,
                         in: RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -529,11 +526,7 @@ private struct DiscoverTimelineSection: View {
 
     var body: some View {
         Section {
-            #if os(iOS)
             TimelinePagingListContent(data: data)
-            #else
-            TimelinePagingListContent(data: data, usesDefaultHorizontalPadding: true)
-            #endif
         } header: {
             Text(FlareAppleUILocalization.string(titleKey))
         }
@@ -544,10 +537,16 @@ private struct DiscoverListStyle: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         #if os(iOS)
-        content
-            .listRowSpacing(2)
-            .flareTextBackground(.flareSystemBackground)
-            .listStyle(.plain)
+        if #available(iOS 16.0, *) {
+            content
+                .listRowSpacing(2)
+                .flareTextBackground(.flareSystemBackground)
+                .listStyle(.plain)
+        } else {
+            content
+                .flareTextBackground(.flareSystemBackground)
+                .listStyle(.plain)
+        }
         #else
         content
             .listStyle(.inset)
