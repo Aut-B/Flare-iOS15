@@ -4,6 +4,41 @@ import FlareAppleUI
 import KotlinSharedUI
 import FlareAppleCore
 
+extension UIView {
+    func useSeparatorBorderColor() {
+        updateSeparatorBorderColor()
+        if #available(iOS 17.0, *) {
+            registerForTraitChanges(UITraitCollection.systemTraitsAffectingColorAppearance) { (view: UIView, _) in
+                view.updateSeparatorBorderColor()
+            }
+        }
+    }
+
+    private func updateSeparatorBorderColor() {
+        layer.borderColor = UIColor.separator.resolvedColor(with: traitCollection).cgColor
+    }
+}
+
+extension UILabel {
+    func setPostText(_ text: String?, preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory,
+                     fontSizeAdjustment: CGFloat = 0) {
+        // Post sizing is driven by appearance; UIKit must not rescale it a second time.
+        adjustsFontForContentSizeCategory = false
+        if #available(iOS 17.0, *) {
+            traitOverrides.preferredContentSizeCategory = preferredContentSizeCategory
+        }
+        let preferredFont = UIFont.preferredFont(forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory))
+        let bodyFont = fontSizeAdjustment == 0 ? preferredFont : preferredFont.withSize(preferredFont.pointSize + fontSizeAdjustment)
+        font = bodyFont
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = bodyFont.leading + 1
+        paragraph.alignment = textAlignment
+        paragraph.lineBreakMode = lineBreakMode
+        attributedText = text.map { NSAttributedString(string: $0, attributes: [.font: bodyFont, .paragraphStyle: paragraph]) }
+    }
+}
+
 // MARK: - AvatarUIView
 // Mirrors AvatarView.swift (NetworkImage + clipShape by avatarShape).
 final class AvatarUIView: UIView {
@@ -51,6 +86,9 @@ final class AvatarUIView: UIView {
 final class DateTimeUILabel: UILabel {
     var absoluteTimestamp: Bool = false
     var fullTime: Bool = false
+    var postTextContentSizeCategory: UIContentSizeCategory?
+    var postFontSizeAdjustment: CGFloat = 0
+    private var nonPostAppearance: (font: UIFont, color: UIColor)?
 
     private static let fullFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -79,14 +117,94 @@ final class DateTimeUILabel: UILabel {
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
     func set(data: UiDateTime) {
+        if postTextContentSizeCategory == nil, let appearance = nonPostAppearance {
+            attributedText = nil
+            adjustsFontForContentSizeCategory = true
+            if #available(iOS 17.0, *) {
+                traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+            }
+            font = appearance.font
+            textColor = appearance.color
+            nonPostAppearance = nil
+        }
+        guard let date = data.displayDate else {
+            attributedText = nil
+            text = nil
+            return
+        }
         if fullTime {
-            text = Self.fullFormatter.string(from: data.platformValue)
+            text = Self.fullFormatter.string(from: date)
         } else if data.shouldShowFull {
-            text = Self.dateOnlyFormatter.string(from: data.platformValue)
+            text = Self.dateOnlyFormatter.string(from: date)
         } else if absoluteTimestamp {
             text = data.absolute
         } else {
             text = data.relative
+        }
+        if let postTextContentSizeCategory {
+            if nonPostAppearance == nil {
+                nonPostAppearance = (font, textColor)
+            }
+            textColor = .flarePostSecondaryLabel
+            setPostText(text, preferredContentSizeCategory: postTextContentSizeCategory,
+                        fontSizeAdjustment: postFontSizeAdjustment)
+        }
+    }
+}
+
+// MARK: - FontAwesomeOpticalMetrics
+// Static tight-glyph geometry derived from FontAwesome.xcassets symbol templates so
+// UIKit can size native SF Symbols directly via SymbolConfiguration with zero caches.
+struct FontAwesomeOpticalMetrics {
+    // SF Symbol template Capline-S to Baseline-S ratio (70.459 / 100).
+    static let symbolCapHeightRatio: CGFloat = 0.70459
+
+    let aspectRatio: CGFloat
+    let heightRatio: CGFloat
+
+    func symbolConfiguration(forTargetHeight height: CGFloat) -> UIImage.SymbolConfiguration {
+        let pointSize = max(height, 1) / (Self.symbolCapHeightRatio * heightRatio)
+        return UIImage.SymbolConfiguration(pointSize: pointSize, weight: .regular, scale: .small)
+    }
+
+    func size(forTargetHeight height: CGFloat) -> CGSize {
+        CGSize(width: height * aspectRatio, height: height)
+    }
+}
+
+extension FontAwesomeIcon {
+    var opticalMetrics: FontAwesomeOpticalMetrics {
+        switch self {
+        case .globe, .at, .circleExclamation:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.0, heightRatio: 1.0)
+        case .lock:
+            return FontAwesomeOpticalMetrics(aspectRatio: 0.875, heightRatio: 1.0)
+        case .lockOpen:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.125, heightRatio: 1.0)
+        case .tv, .robot:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.25, heightRatio: 1.0)
+        case .heart:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.1709, heightRatio: 0.8540)
+        case .language:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.6667, heightRatio: 0.75)
+        case .xTwitter:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.1062, heightRatio: 0.8125)
+        case .twitter:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.2312, heightRatio: 0.8122)
+        case .bluesky:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.1369, heightRatio: 0.8744)
+        case .mastodon:
+            return FontAwesomeOpticalMetrics(aspectRatio: 0.9329, heightRatio: 0.8751)
+        case .misskey:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.4269, heightRatio: 0.8811)
+        case .nostr:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.0076, heightRatio: 1.0)
+        case .pixiv, .squareRss:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.0, heightRatio: 0.875)
+        case .weibo:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.2347, heightRatio: 0.8099)
+        default:
+            return FontAwesomeOpticalMetrics(aspectRatio: 1.0, heightRatio: 1.0)
         }
     }
 }
@@ -94,6 +212,15 @@ final class DateTimeUILabel: UILabel {
 // MARK: - StatusVisibilityImageView
 // Mirrors StatusVisibilityView.swift — asset mapping per enum case.
 final class StatusVisibilityImageView: UIImageView {
+    private var currentVisibility: UiTimelineV2.PostVisibility?
+    private var currentIcon: FontAwesomeIcon?
+    private var configuredHeight: CGFloat?
+
+    var preferredIconSize: CGSize {
+        let height = configuredHeight ?? 11
+        return (currentIcon ?? .globe).opticalMetrics.size(forTargetHeight: height)
+    }
+
     convenience init() {
         self.init(frame: .zero)
     }
@@ -103,12 +230,14 @@ final class StatusVisibilityImageView: UIImageView {
         contentMode = .scaleAspectFit
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
-        tintColor = .secondaryLabel
+        tintColor = .flarePostSecondaryLabel
         isAccessibilityElement = true
     }
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func set(visibility: UiTimelineV2.PostVisibility) {
+    func set(visibility: UiTimelineV2.PostVisibility, height: CGFloat? = nil) {
+        guard currentVisibility != visibility || configuredHeight != height else { return }
+        currentVisibility = visibility
         let icon: FontAwesomeIcon
         switch visibility {
         case .public:
@@ -136,102 +265,19 @@ final class StatusVisibilityImageView: UIImageView {
             icon = .globe
             accessibilityLabel = String(localized: "status_visibility_public")
         }
-        image = UIImage(fontAwesome: icon)
-    }
-}
-
-// MARK: - TranslateStatusStateView
-// Mirrors TranslateStatusComponent.swift — language icon + state icon/spinner.
-final class TranslateStatusStateView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
-    private let langIcon = UIImageView(image: UIImage(fontAwesome: .language))
-    private let stateIcon = UIImageView()
-    private let spinner = UIActivityIndicatorView(style: .medium)
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        tintColor = .secondaryLabel
-        langIcon.contentMode = .scaleAspectFit
-        stateIcon.contentMode = .scaleAspectFit
-        addSubview(langIcon)
-        addSubview(stateIcon)
-        addSubview(spinner)
-        isAccessibilityElement = true
-    }
-    required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
-
-    func set(state: TranslationDisplayState) {
-        switch state {
-        case .failed:
-            accessibilityLabel = String(
-                localized: "translation_failed",
-                defaultValue: "Translation failed"
-            )
-            stateIcon.image = UIImage(fontAwesome: .circleExclamation)
-            stateIcon.isHidden = false
-            spinner.stopAnimating()
-            spinner.isHidden = true
-        case .translating:
-            accessibilityLabel = String(
-                localized: "translation_in_progress",
-                defaultValue: "Translation in progress"
-            )
-            stateIcon.isHidden = true
-            spinner.isHidden = false
-            spinner.startAnimating()
-        case .translated:
-            accessibilityLabel = String(
-                localized: "translation_translated",
-                defaultValue: "Translated"
-            )
-            stateIcon.isHidden = true
-            spinner.stopAnimating()
-            spinner.isHidden = true
-        default:
-            accessibilityLabel = String(
-                localized: "translation_available",
-                defaultValue: "Translation available"
-            )
-            stateIcon.isHidden = true
-            spinner.stopAnimating()
-            spinner.isHidden = true
+        let iconChanged = currentIcon != icon
+        currentIcon = icon
+        configuredHeight = height
+        if let height {
+            contentMode = .center
+            preferredSymbolConfiguration = icon.opticalMetrics.symbolConfiguration(forTargetHeight: height)
+        } else {
+            contentMode = .scaleAspectFit
+            preferredSymbolConfiguration = nil
         }
-        invalidateIntrinsicContentSize()
-        setNeedsLayout()
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let size = preferredSize()
-        let y = max((bounds.height - size.height) / 2, 0)
-        langIcon.frame = CGRect(x: 0, y: y, width: 16, height: 16)
-        let stateFrame = CGRect(x: 20, y: y + 2, width: 12, height: 12)
-        stateIcon.frame = stateIcon.isHidden ? .zero : stateFrame
-        spinner.frame = spinner.isHidden ? .zero : stateFrame
-    }
-
-    override func sizeThatFits(_ size: CGSize) -> CGSize {
-        preferredSize()
-    }
-
-    override var intrinsicContentSize: CGSize {
-        preferredSize()
-    }
-
-    override func systemLayoutSizeFitting(
-        _ targetSize: CGSize,
-        withHorizontalFittingPriority horizontalFittingPriority: UILayoutPriority,
-        verticalFittingPriority: UILayoutPriority
-    ) -> CGSize {
-        preferredSize()
-    }
-
-    func timelineHeight(for width: CGFloat) -> CGFloat? {
-        16
-    }
-
-    private func preferredSize() -> CGSize {
-        let hasState = !stateIcon.isHidden || !spinner.isHidden
-        return CGSize(width: hasState ? 32 : 16, height: 16)
+        if iconChanged {
+            image = UIImage(fontAwesome: icon)
+        }
     }
 }
 
@@ -252,6 +298,9 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         return l
     }()
     private var trailingView: UIView?
+    private var avatarSize: CGFloat = AvatarScaleRole.inline.baseSize
+    private var bodyLineHeight: CGFloat = 0
+    private var bodyAscender: CGFloat = 0
 
     var onTapped: (() -> Void)?
 
@@ -295,11 +344,11 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
     }
 
     private func preferredSingleLineHeight(width: CGFloat) -> CGFloat {
-        let nameHeight = UIFont.preferredFont(forTextStyle: .body).lineHeight
+        let nameHeight = name.singleLineContentSize().height
         let handleHeight = handleLabel.font?.lineHeight ?? 0
         let fittingWidth = width > 0 ? width : 1
         let trailingHeight = trailingView.map { $0.isHidden ? 0 : childHeight(of: $0, for: fittingWidth) } ?? 0
-        let avatarHeight: CGFloat = showsAvatar ? 20 : 0
+        let avatarHeight: CGFloat = showsAvatar ? avatarSize : 0
         return ceil(max(avatarHeight, nameHeight, handleHeight, trailingHeight))
     }
 
@@ -315,10 +364,22 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
                       height: preferredSingleLineHeight(width: width))
     }
 
-    func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?) {
+    func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?,
+                   preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory) {
+        let bodyFont = UIFont.preferredFont(
+            forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory)
+        )
+        bodyLineHeight = bodyFont.lineHeight
+        bodyAscender = bodyFont.ascender
+        avatarSize = AvatarScaleRole.inline.scaledSize(for: preferredContentSizeCategory)
         avatar.set(media: data.avatar)
-        name.text = data.name
-        handleLabel.text = subtitle ?? data.handle.display
+        name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
+                       baseTextWeight: .bold, lineSpacing: 1, baseTextColor: .flarePostLabel,
+                       preferredContentSizeCategory: preferredContentSizeCategory)
+        handleLabel.textColor = .flarePostSecondaryLabel
+        handleLabel.setPostText(subtitle ?? data.handle.display, preferredContentSizeCategory: preferredContentSizeCategory,
+                                fontSizeAdjustment: -2)
         if trailingView !== trailing {
             trailingView?.removeFromSuperview()
             trailingView = trailing
@@ -349,9 +410,10 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         var leadingX: CGFloat = 0
         if showsAvatar {
             if assignFrames {
-                avatar.frame = CGRect(x: 0, y: (rowHeight - 20) / 2, width: 20, height: 20).integral
+                let avatarY = ((rowHeight - avatarSize) / 2).rounded(.down)
+                avatar.frame = CGRect(x: 0, y: avatarY, width: avatarSize, height: avatarSize)
             }
-            leadingX = 20 + edgeSpacing
+            leadingX = avatarSize + edgeSpacing
         }
 
         let trailingSize = preferredTrailingSize(height: rowHeight)
@@ -384,11 +446,18 @@ final class UserOnelineUIView: UIView, ManualLayoutMeasurable, TimelineHeightPro
         if assignFrames {
             let nameHeight = childHeight(of: name, for: max(nameWidth, 1))
             name.frame = CGRect(x: leadingX, y: (rowHeight - nameHeight) / 2, width: max(nameWidth, 1), height: nameHeight).integral
+            let handleHeight = handleLabel.font?.lineHeight ?? rowHeight
+            let baselineY: CGFloat = if let handleFont = handleLabel.font, bodyLineHeight > 0 {
+                name.frame.minY + max(0, (nameHeight - bodyLineHeight) / 2) + (bodyAscender - handleFont.ascender)
+            } else {
+                (rowHeight - handleHeight) / 2
+            }
+            let clampedHandleY = min(max(0, baselineY), max(0, rowHeight - handleHeight))
             handleLabel.frame = CGRect(
                 x: name.frame.maxX + (handleWidth > 0 ? nameSpacing : 0),
-                y: (rowHeight - (handleLabel.font?.lineHeight ?? rowHeight)) / 2,
+                y: clampedHandleY,
                 width: handleWidth,
-                height: handleLabel.font?.lineHeight ?? rowHeight
+                height: handleHeight
             ).integral
         }
 
@@ -418,6 +487,7 @@ final class UserCompatUIView: UIStackView {
     private let column = UIStackView()
     private let flexibleSpace = UIView()
     private let trailingContainer = UIStackView()
+    private var avatarSizeConstraints: [NSLayoutConstraint] = []
 
     var onTapped: (() -> Void)?
 
@@ -425,7 +495,7 @@ final class UserCompatUIView: UIStackView {
         super.init(frame: frame)
         axis = .horizontal
         spacing = 8
-        alignment = .top
+        alignment = .center
 
         name.lineLimit = 1
         name.setContentHuggingPriority(.required, for: .horizontal)
@@ -433,10 +503,11 @@ final class UserCompatUIView: UIStackView {
         handleLabel.setContentHuggingPriority(.defaultLow, for: .horizontal)
         handleLabel.setContentCompressionResistancePriority(UILayoutPriority(100), for: .horizontal)
 
-        NSLayoutConstraint.activate([
+        avatarSizeConstraints = [
             avatar.widthAnchor.constraint(equalToConstant: 44),
             avatar.heightAnchor.constraint(equalToConstant: 44),
-        ])
+        ]
+        NSLayoutConstraint.activate(avatarSizeConstraints)
         addArrangedSubview(avatar)
 
         column.axis = .vertical
@@ -469,10 +540,44 @@ final class UserCompatUIView: UIStackView {
     }
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?) {
+    func configure(data: UiProfile, subtitle: String? = nil, trailing: UIView?, onClicked: (() -> Void)?,
+                   postTextContentSizeCategory: UIContentSizeCategory? = nil,
+                   contentSizeCategory: UIContentSizeCategory? = nil) {
         avatar.set(media: data.avatar)
-        name.text = data.name
-        handleLabel.text = subtitle ?? data.handle.display
+        if let category = postTextContentSizeCategory {
+            let avatarSize = AvatarScaleRole.post.scaledSize(for: category)
+            avatarSizeConstraints.forEach { $0.constant = avatarSize }
+            name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
+                           baseTextWeight: .bold, lineSpacing: 1, baseTextColor: .flarePostLabel,
+                           preferredContentSizeCategory: category)
+            handleLabel.textColor = .flarePostSecondaryLabel
+            handleLabel.setPostText(subtitle ?? data.handle.display, preferredContentSizeCategory: category,
+                                    fontSizeAdjustment: -2)
+        } else {
+            let effectiveCategory = FlareDynamicType.normalized(contentSizeCategory ?? traitCollection.preferredContentSizeCategory)
+            let avatarSize = AvatarScaleRole.standard.scaledSize(for: effectiveCategory)
+            avatarSizeConstraints.forEach { $0.constant = avatarSize }
+            name.configure(text: data.name, lineLimit: 1, isTextSelectionEnabled: false, onOpenURL: nil,
+                           baseTextWeight: .bold, preferredContentSizeCategory: effectiveCategory)
+            handleLabel.attributedText = nil
+            handleLabel.adjustsFontForContentSizeCategory = contentSizeCategory == nil
+            if contentSizeCategory != nil {
+                if #available(iOS 17.0, *) {
+                    handleLabel.traitOverrides.preferredContentSizeCategory = effectiveCategory
+                }
+                handleLabel.font = .preferredFont(
+                    forTextStyle: .caption1,
+                    compatibleWith: UITraitCollection(preferredContentSizeCategory: effectiveCategory)
+                )
+            } else {
+                if #available(iOS 17.0, *) {
+                    handleLabel.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+                }
+                handleLabel.font = .preferredFont(forTextStyle: .caption1)
+            }
+            handleLabel.textColor = .secondaryLabel
+            handleLabel.text = subtitle ?? data.handle.display
+        }
         if let trailing = trailing {
             trailing.setContentHuggingPriority(.required, for: .horizontal)
             trailing.setContentCompressionResistancePriority(.required, for: .horizontal)
@@ -488,16 +593,37 @@ final class UserCompatUIView: UIStackView {
     @objc private func onTapFired() { onTapped?() }
 }
 
+private final class StatusTopEndIconButton: UIButton {
+    var minimumHitSize: CGFloat = 24
+
+    private var hitBounds: CGRect {
+        let dx = max(0, (minimumHitSize - bounds.width) / 2)
+        let dy = max(0, (minimumHitSize - bounds.height) / 2)
+        return bounds.insetBy(dx: -dx, dy: -dy)
+    }
+
+    override var accessibilityFrame: CGRect {
+        get { UIAccessibility.convertToScreenCoordinates(hitBounds, in: self) }
+        set { super.accessibilityFrame = newValue }
+    }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        hitBounds.contains(point)
+    }
+}
+
 // MARK: - StatusTopEndView
-// Mirrors `topEndContent` in StatusView.swift — visibility + translation state
-// + optional platform logo + timestamp in an HStack.
+// Mirrors `topEndContent` in StatusView.swift — visibility + optional platform logo
+// + timestamp + optional insight button in an HStack.
 final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     private let visibility = StatusVisibilityImageView()
-    private let translation = TranslateStatusStateView()
     private let platformLogo = UIImageView()
     private var platformIcon: IconType?
+    private var platformSymbolIcon: FontAwesomeIcon?
+    private var configuredPlatformHeight: CGFloat = 0
     private let time = DateTimeUILabel()
-    private let insightButton = UIButton(type: .system)
+    private let insightButton = StatusTopEndIconButton(type: .system)
+    private var configuredInsightHeight: CGFloat = 0
     private let editButton = UIButton(type: .system)
     private let manageButton = UIButton(type: .system)
     private let screenshotButton = UIButton(type: .system)
@@ -505,28 +631,53 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     private var onEditTapped: (() -> Void)?
     private var onManageTapped: (() -> Void)?
     private var onScreenshotTapped: (() -> Void)?
+    private var iconHeight: CGFloat = 11
+
+    private func applyPlatformSymbol(_ icon: UiIcon) {
+        let faIcon = icon.fontAwesomeIcon
+        let iconChanged = platformSymbolIcon != faIcon
+        platformSymbolIcon = faIcon
+        platformLogo.contentMode = .center
+        platformLogo.preferredSymbolConfiguration =
+            faIcon.opticalMetrics.symbolConfiguration(forTargetHeight: iconHeight)
+        if iconChanged {
+            platformLogo.image = UIImage(fontAwesome: faIcon)
+        }
+    }
 
     private func setPlatformIcon(_ icon: IconType?) {
-        guard platformIcon != icon else { return }
+        if platformIcon == icon && (icon == nil || configuredPlatformHeight == iconHeight) {
+            return
+        }
         if platformIcon is IconType.Url { platformLogo.cancelMediaLoad() }
         platformIcon = icon
+        configuredPlatformHeight = iconHeight
         guard let icon else {
+            platformSymbolIcon = nil
+            platformLogo.preferredSymbolConfiguration = nil
             platformLogo.image = nil
             return
         }
         switch onEnum(of: icon) {
         case .material(let material):
-            platformLogo.image = UIImage(fontAwesome: material.icon.fontAwesomeIcon)
+            applyPlatformSymbol(material.icon)
+        case .mixed(let mixed):
+            applyPlatformSymbol(mixed.icon)
         case .url(let url):
-            let scale = traitCollection.displayScale
+            platformSymbolIcon = nil
+            platformLogo.contentMode = .scaleAspectFit
+            platformLogo.preferredSymbolConfiguration = nil
+            let scale = max(traitCollection.displayScale, 2)
             platformLogo.setMedia(
                 UiMediaImage(url: url.url, proxy: ProxyRef.Global.shared),
                 options: [
-                    .processor(ImageDownsamplingProcessor(pixelSize: CGSize(width: 14 * scale, height: 14 * scale), fillsBounds: false)),
+                    .processor(ImageDownsamplingProcessor(pixelSize: CGSize(width: iconHeight * scale, height: iconHeight * scale), fillsBounds: false)),
                     .scaleFactor(scale), .backgroundDecode, .asyncCacheTypeCheck,
                 ]
             )
         default:
+            platformSymbolIcon = nil
+            platformLogo.preferredSymbolConfiguration = nil
             platformLogo.image = nil
         }
     }
@@ -535,15 +686,15 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         super.init(frame: frame)
         setContentHuggingPriority(.required, for: .horizontal)
         setContentCompressionResistancePriority(.required, for: .horizontal)
-        platformLogo.contentMode = .scaleAspectFit
-        platformLogo.tintColor = .secondaryLabel
+        platformLogo.contentMode = .center
+        platformLogo.tintColor = .flarePostSecondaryLabel
         platformLogo.setContentHuggingPriority(.required, for: .horizontal)
         platformLogo.setContentCompressionResistancePriority(.required, for: .horizontal)
-        translation.setContentHuggingPriority(.required, for: .horizontal)
-        translation.setContentCompressionResistancePriority(.required, for: .horizontal)
-        insightButton.tintColor = .secondaryLabel
+        insightButton.tintColor = .flarePostSecondaryLabel
         insightButton.setImage(UIImage(fontAwesome: .robot), for: .normal)
-        insightButton.imageView?.contentMode = .scaleAspectFit
+        insightButton.imageView?.contentMode = .center
+        insightButton.contentHorizontalAlignment = .fill
+        insightButton.contentVerticalAlignment = .fill
         insightButton.accessibilityLabel = String(localized: "status_insight_title")
         insightButton.addAction(
             UIAction { [weak self] _ in
@@ -596,7 +747,6 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         screenshotButton.setContentHuggingPriority(.required, for: .horizontal)
         screenshotButton.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(visibility)
-        addSubview(translation)
         addSubview(platformLogo)
         addSubview(time)
         addSubview(insightButton)
@@ -605,6 +755,12 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         addSubview(screenshotButton)
     }
     required init(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if super.point(inside: point, with: event) { return true }
+        guard !insightButton.isHidden, insightButton.isUserInteractionEnabled else { return false }
+        return insightButton.point(inside: convert(point, to: insightButton), with: event)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -629,19 +785,16 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     private func preferredSingleLineHeight() -> CGFloat {
         var height: CGFloat = 0
         if !visibility.isHidden {
-            height = max(height, 14)
-        }
-        if !translation.isHidden {
-            height = max(height, 16)
+            height = max(height, iconHeight)
         }
         if !platformLogo.isHidden {
-            height = max(height, 14)
+            height = max(height, iconHeight)
         }
         if !time.isHidden {
             height = max(height, time.font?.lineHeight ?? 0)
         }
         if !insightButton.isHidden {
-            height = max(height, 16)
+            height = max(height, iconHeight)
         }
         if !editButton.isHidden {
             height = max(height, 18)
@@ -679,25 +832,24 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         onEditTapped: (() -> Void)? = nil,
         onManageTapped: (() -> Void)? = nil,
         showScreenshotButton: Bool = true,
-        onScreenshotTapped: (() -> Void)? = nil
+        onScreenshotTapped: (() -> Void)? = nil,
+        preferredContentSizeCategory: UIContentSizeCategory = FlareDynamicType.defaultContentSizeCategory
     ) {
         self.onInsightTapped = onInsightTapped
         self.onEditTapped = onEditTapped
         self.onManageTapped = onManageTapped
         self.onScreenshotTapped = onScreenshotTapped
         screenshotButton.isHidden = !showScreenshotButton
+        let fontSizeAdjustment: CGFloat = -2
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body,
+            compatibleWith: UITraitCollection(preferredContentSizeCategory: preferredContentSizeCategory))
+        let topEndFont = bodyFont.withSize(bodyFont.pointSize + fontSizeAdjustment)
+        iconHeight = topEndFont.capHeight
         if let v = post.visibility {
             visibility.isHidden = false
-            visibility.set(visibility: v)
+            visibility.set(visibility: v, height: iconHeight)
         } else {
             visibility.isHidden = true
-        }
-
-        if post.translationDisplayState != .hidden {
-            translation.isHidden = false
-            translation.set(state: post.translationDisplayState)
-        } else {
-            translation.isHidden = true
         }
 
         if showPlatformLogo {
@@ -719,6 +871,8 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
             time.isHidden = true
         } else {
             time.isHidden = false
+            time.postTextContentSizeCategory = preferredContentSizeCategory
+            time.postFontSizeAdjustment = fontSizeAdjustment
             time.absoluteTimestamp = absoluteTimestamp
             time.fullTime = false
             time.set(data: post.createdAt)
@@ -726,6 +880,16 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         insightButton.isHidden = !showAgentInsight
         editButton.isHidden = !showEditButton
         manageButton.isHidden = !showManageButton
+        if showAgentInsight, configuredInsightHeight != iconHeight {
+            configuredInsightHeight = iconHeight
+            let robotMetrics = FontAwesomeIcon.robot.opticalMetrics
+            insightButton.setPreferredSymbolConfiguration(
+                robotMetrics.symbolConfiguration(forTargetHeight: iconHeight),
+                forImageIn: .normal
+            )
+            let robotSize = robotMetrics.size(forTargetHeight: iconHeight)
+            insightButton.minimumHitSize = max(24, max(robotSize.width, iconHeight) + 4)
+        }
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
@@ -738,7 +902,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
         for (index, item) in items.enumerated() {
             let size = item.size
             if assignFrames {
-                item.view.frame = CGRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height).integral
+                item.view.frame = CGRect(x: x, y: (height - size.height) / 2, width: size.width, height: size.height)
             }
             x += size.width
             if index < items.count - 1 {
@@ -759,13 +923,12 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
     private func visibleItems() -> [(view: UIView, size: CGSize)] {
         var items: [(UIView, CGSize)] = []
         if !visibility.isHidden {
-            items.append((visibility, CGSize(width: 14, height: 14)))
-        }
-        if !translation.isHidden {
-            items.append((translation, translation.sizeThatFits(.zero)))
+            items.append((visibility, visibility.preferredIconSize))
         }
         if !platformLogo.isHidden {
-            items.append((platformLogo, CGSize(width: 14, height: 14)))
+            let size = platformSymbolIcon.map { $0.opticalMetrics.size(forTargetHeight: iconHeight) }
+                ?? CGSize(width: iconHeight, height: iconHeight)
+            items.append((platformLogo, size))
         }
         if !screenshotButton.isHidden {
             // 视觉上缩到与 🔒 锁/m 徽章完全等高（16×16）；点中热区也收到 16×16，避免比相邻图标大一圈。
@@ -776,7 +939,7 @@ final class StatusTopEndView: UIView, ManualLayoutMeasurable, TimelineHeightProv
             items.append((time, CGSize(width: ceil(size.width), height: ceil(size.height))))
         }
         if !insightButton.isHidden {
-            items.append((insightButton, CGSize(width: 16, height: 16)))
+            items.append((insightButton, FontAwesomeIcon.robot.opticalMetrics.size(forTargetHeight: iconHeight)))
         }
         if !editButton.isHidden {
             // 同上，热区放宽到 26×18。

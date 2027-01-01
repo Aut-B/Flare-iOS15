@@ -1,65 +1,58 @@
 import SwiftUI
 import WebKit
-import Perception
 import FlareAppleUI
 import FlareAppleCore
 
 @available(iOS 26.0, *)
 struct WebLoginScreen: View {
     @Environment(\.dismiss) var dismiss
-    @State private var viewModel: WebLoginViewModel?
-    private let onCookie: ([HTTPCookie]) -> Void
-    let url: String
-    init(
-        onCookie: @escaping ([HTTPCookie]) -> Void,
-        url: String
-    ) {
-        self.url = url
-        self.onCookie = onCookie
-    }
+    let session: WebLoginSession
+    private var viewModel: WebLoginViewModel? { session.viewModel as? WebLoginViewModel }
+
     var body: some View {
+        let initialOrigin = webLoginHTTPSOrigin(URL(string: session.url))
         NavigationStack {
-            ProxyWebContent { route in
+            ProxyWebContent.content(proxy: session.proxy) { route in
                 Group {
                     if let viewModel, viewModel.route === route {
                         WebView(viewModel.page)
-                            .onAppear {
-                                if route.isValid, let requestURL = URL(string: url) {
-                                    viewModel.page.load(requestURL)
-                                }
-                            }
                             .task { await viewModel.pollCookies() }
-                            .task {
-                                do { for try await _ in viewModel.page.navigations {} }
-                                catch { route.report(error) }
-                            }
                     } else {
                         ProgressView()
                     }
                 }
-                .task(id: route.key) {
-                    guard viewModel?.route !== route else { return }
-                    viewModel = WebLoginViewModel(onCookie: onCookie, url: url, route: route)
+                .task(id: ObjectIdentifier(route)) { [session] in
+                    let viewModel = session.viewModel as? WebLoginViewModel
+                    guard route.isValid, viewModel?.route !== route else { return }
+                    session.viewModel = WebLoginViewModel(
+                        onCookie: { [weak session] cookies in
+                            session?.checkCookies(cookies)
+                        },
+                        onUserAgent: { [weak session] userAgent in
+                            session?.updateUserAgent(userAgent)
+                        },
+                        url: session.url,
+                        route: route
+                    )
                 }
             }
             .toolbar {
                 ToolbarItem(placement: .principal) {
-                    WebLoginOriginLabel(current: webLoginHTTPSOrigin(viewModel?.page.url) ?? webLoginHTTPSOrigin(URL(string: url)) ?? "", initial: webLoginHTTPSOrigin(URL(string: url)))
+                    WebLoginOriginLabel(current: webLoginHTTPSOrigin(viewModel?.page.url) ?? initialOrigin ?? "", initial: initialOrigin)
                 }
                 ToolbarItem(placement: .cancellationAction) {
                     Button { dismiss() } label: { Label("Cancel", systemImage: "xmark") }
                 }
             }
         }
-        .onDisappear { viewModel?.clearCookie() }
     }
 }
 
 @available(iOS 26.0, *)
 struct NavigationDecider: WebPage.NavigationDeciding {
     let onCookie: ([HTTPCookie]) -> Void
+    let onNavigationResponse: @MainActor () -> Void
     let route: WebViewProxyRoute
-    let url: URL?
     func decidePolicy(for action: WebPage.NavigationAction, preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard route.isValid else { return .cancel }
         guard action.target?.isMainFrame != false else { return .allow }
@@ -67,6 +60,7 @@ struct NavigationDecider: WebPage.NavigationDeciding {
     }
     func decidePolicy(for response: WebPage.NavigationResponse) async -> WKNavigationResponsePolicy {
         guard route.isValid else { return .cancel }
+        onNavigationResponse()
         getCookies()
         return webLoginHTTPSOrigin(response.response.url) == nil ? .cancel : .allow
     }
@@ -79,40 +73,95 @@ struct NavigationDecider: WebPage.NavigationDeciding {
 }
 
 @available(iOS 26.0, *)
-@Perceptible
-final class WebLoginViewModel {
+private final class WebLoginResponseCallback {
+    var handler: (@MainActor () -> Void)?
+}
+
+@available(iOS 26.0, *)
+final class WebLoginViewModel: WebLoginPageModel {
     let route: WebViewProxyRoute
-    var page: WebPage
-    let decider: NavigationDecider
-    let onCookie: ([HTTPCookie]) -> Void
+    let page: WebPage
+    private let decider: NavigationDecider
+    private let navigationTask: Task<Void, Never>
+    private let onUserAgent: (String?) -> Void
+    private let responseCallback = WebLoginResponseCallback()
+    private var userAgentResolved = false
+    private var evaluatingUserAgent = false
+    private var userAgentTask: Task<Void, Never>?
+
     init(
         onCookie: @escaping ([HTTPCookie]) -> Void,
+        onUserAgent: @escaping (String?) -> Void,
         url: String,
         route: WebViewProxyRoute
     ) {
         self.route = route
+        self.onUserAgent = onUserAgent
         var conf = WebPage.Configuration()
         conf.defaultNavigationPreferences.allowsContentJavaScript = true
         conf.websiteDataStore = route.dataStore
-        self.decider = .init(onCookie: onCookie, route: route, url: .init(string: url))
-        self.page = WebPage(configuration: conf, navigationDecider: decider)
-        self.onCookie = onCookie
-        self.page.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1"
-        route.onStop { [weak page] in
+        let responseCallback = self.responseCallback
+        self.decider = .init(
+            onCookie: onCookie,
+            onNavigationResponse: {
+                responseCallback.handler?()
+            },
+            route: route
+        )
+        let page = WebPage(configuration: conf, navigationDecider: decider)
+        self.page = page
+        navigationTask = Task {
+            guard !Task.isCancelled, route.isValid else { return }
+            let navigations = page.navigations
+            if let requestURL = URL(string: url), webLoginHTTPSOrigin(requestURL) != nil {
+                page.load(requestURL)
+            }
+            do {
+                for try await _ in navigations {}
+            } catch {
+                if !Task.isCancelled { route.report(error) }
+            }
+        }
+        responseCallback.handler = { [weak self] in
+            self?.triggerUserAgentRefresh()
+        }
+        triggerUserAgentRefresh()
+        route.onStop { [weak self, weak page] in
+            self?.navigationTask.cancel()
+            self?.userAgentTask?.cancel()
             page?.stopLoading()
             page?.load(html: "")
         }
     }
-    func pollCookies() async {
-        while !Task.isCancelled && route.isValid {
-            try? await Task.sleep(for: .seconds(2))
-            guard !Task.isCancelled && route.isValid else { return }
-            decider.getCookies()
+
+    deinit { navigationTask.cancel() }
+
+    private func triggerUserAgentRefresh() {
+        guard !userAgentResolved, !evaluatingUserAgent, route.isValid else { return }
+        userAgentTask = Task { @MainActor [weak self] in
+            await self?.refreshUserAgent()
         }
     }
 
-    func clearCookie() {
-        clearWebLoginDataStore(dataStore: route.dataStore)
+    func refreshUserAgent() async {
+        guard !userAgentResolved, !evaluatingUserAgent, route.isValid else { return }
+        evaluatingUserAgent = true
+        defer { evaluatingUserAgent = false }
+        guard let ua = try? await page.callJavaScript("return navigator.userAgent") as? String else { return }
+        let trimmed = ua.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        userAgentResolved = true
+        onUserAgent(trimmed)
+    }
+
+    func pollCookies() async {
+        await refreshUserAgent()
+        while !Task.isCancelled && route.isValid {
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled && route.isValid else { return }
+            await refreshUserAgent()
+            decider.getCookies()
+        }
     }
 }
 
@@ -135,14 +184,4 @@ func webLoginHTTPSOrigin(_ url: URL?) -> String? {
         return "https://\(host):\(port)"
     }
     return "https://\(host)"
-}
-
-func clearWebLoginDataStore(dataStore: WKWebsiteDataStore, completion: @escaping @Sendable () -> Void = {}) {
-    dataStore.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
-        dataStore.removeData(
-            ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-            for: records,
-            completionHandler: completion
-        )
-    }
 }

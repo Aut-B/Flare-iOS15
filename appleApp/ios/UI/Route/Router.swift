@@ -54,18 +54,12 @@ struct Router<Root: View>: View {
                     )
                 }
             } else {
-                NBNavigationStack {
-                    route.view(
-                        onNavigate: { route in navigate(route: route) },
-                        goBack: navigation.dismissSheet
-                    )
-                    .nbNavigationDestination(for: Route.self) { destination in
-                        destination.view(
-                            onNavigate: { route in navigate(route: route) },
-                            goBack: {}
-                        )
-                    }
-                }
+                LegacySheetNavigationHost(
+                    route: route,
+                    isSheetRoute: isSheetRoute,
+                    onParentNavigate: { destination in navigate(route: destination) },
+                    onDismiss: navigation.dismissSheet
+                )
             }
         }
         .fullScreenCover(item: $navigation.cover) { route in
@@ -82,6 +76,11 @@ struct Router<Root: View>: View {
             alertRoute?.alertActions()
         } message: {
             alertRoute?.alertMessage()
+        }
+        .transformEnvironment(\.tabBarNotificationCenter) { center in
+            if !navigation.backStack.isEmpty || navigation.sheet != nil || navigation.cover != nil || alertRoute != nil {
+                center = nil
+            }
         }
         .environment(\.openURL, OpenURLAction { url in
             deepLinkPresenter.state.handle(url: url.absoluteString)
@@ -146,6 +145,8 @@ struct Router<Root: View>: View {
                 .secondaryMenu,
                 .statusInsight,
                 .profileInsight,
+                .profileShareSheet,
+                .accountEdit,
                 .statusAddReaction:
             return true
         default:
@@ -166,6 +167,46 @@ struct Router<Root: View>: View {
 final class DeepLinkHandler {
     var onRoute: ((Route) -> Void)?
     var onLink: ((String) -> Void)?
+}
+
+private struct LegacySheetNavigationHost: View {
+    let route: Route
+    let isSheetRoute: (Route) -> Bool
+    let onParentNavigate: (Route) -> Void
+    let onDismiss: () -> Void
+
+    @State private var nestedSheet: Route?
+
+    var body: some View {
+        NBNavigationStack {
+            route.view(
+                onNavigate: handleNavigate,
+                goBack: onDismiss
+            )
+            .nbNavigationDestination(for: Route.self) { destination in
+                destination.view(
+                    onNavigate: handleNavigate,
+                    goBack: {}
+                )
+            }
+        }
+        .sheet(item: $nestedSheet) { childRoute in
+            NBNavigationStack {
+                childRoute.view(
+                    onNavigate: onParentNavigate,
+                    goBack: { nestedSheet = nil }
+                )
+            }
+        }
+    }
+
+    private func handleNavigate(_ destination: Route) {
+        if isSheetRoute(destination) {
+            nestedSheet = destination
+        } else {
+            onParentNavigate(destination)
+        }
+    }
 }
 
 private extension URL {

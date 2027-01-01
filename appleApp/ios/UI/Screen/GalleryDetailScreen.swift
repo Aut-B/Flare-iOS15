@@ -89,6 +89,7 @@ struct GalleryDetailScreen: View {
                         Image(fontAwesome: .chevronDown)
                     }
                     .accessibilityLabel(Text("show_gallery_info"))
+                    .accessibilityIdentifier("gallery-info")
                     .disabled({
                         switch onEnum(of: presenter.state.detail) {
                         case .success:
@@ -113,6 +114,8 @@ struct GalleryDetailScreen: View {
 
                 GalleryAfterImagesContent(
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     commentLimit: 3,
@@ -133,6 +136,8 @@ struct GalleryDetailScreen: View {
                     LazyVStack(spacing: 2) {
                         GalleryAfterImagesContent(
                             detail: detail,
+                            translationBar: presenter.state.translationBar,
+                            onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                             comments: presenter.state.comments,
                             recommendations: presenter.state.recommendations,
                             commentLimit: 3,
@@ -168,6 +173,8 @@ struct GalleryDetailScreen: View {
                 GallerySideBar(
                     selectedTab: $selectedTab,
                     detail: detail,
+                    translationBar: presenter.state.translationBar,
+                    onTranslationBarClick: { presenter.state.onTranslationBarClick() },
                     comments: presenter.state.comments,
                     recommendations: presenter.state.recommendations,
                     onProfile: navigateToProfile,
@@ -332,6 +339,8 @@ private struct GalleryBigScreenImagePane: View {
 
 private struct GalleryAfterImagesContent: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let commentLimit: Int?
@@ -342,7 +351,11 @@ private struct GalleryAfterImagesContent: View {
     var body: some View {
         VStack(spacing: 2) {
             GalleryAuthorCard(detail: detail, onProfile: onProfile)
-            GalleryInfoCard(detail: detail)
+            GalleryInfoCard(
+                detail: detail,
+                translationBar: translationBar,
+                onTranslationBarClick: onTranslationBarClick
+            )
         }
 
         GalleryCommentsPreview(
@@ -362,22 +375,24 @@ private struct GalleryAfterImagesContent: View {
 
 private struct GalleryAuthorCard: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let detail: GalleryDetail
     let onProfile: (UiProfile) -> Void
 
     var body: some View {
+        let avatarSize = AvatarScaleRole.standard.scaledSize(for: dynamicTypeSize)
         ListCardView(index: 0, totalCount: 2) {
             HStack(spacing: 12) {
                 if let user = detail.author {
                     AvatarView(data: user.avatar)
-                        .frame(width: 44, height: 44)
+                        .frame(width: avatarSize, height: avatarSize)
                         .onTapGesture {
                             onProfile(user)
                         }
                 } else {
                     Circle()
                         .fill(.flarePlaceholder)
-                        .frame(width: 44, height: 44)
+                        .frame(width: avatarSize, height: avatarSize)
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -417,15 +432,25 @@ private struct GalleryAuthorCard: View {
 
 private struct GalleryInfoCard: View {
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
 
     var body: some View {
         ListCardView(index: 1, totalCount: 2) {
             VStack(alignment: .leading, spacing: 8) {
                 GalleryMetadataRow(detail: detail)
-                if let content = detail.content {
-                    RichText(text: content)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
+                if translationBar != nil || detail.content != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let translationBar {
+                            TranslationBarView(state: translationBar, onTap: onTranslationBarClick)
+                        }
+                        if let content = detail.content {
+                            RichText(text: content)
+                                .postRichTextLineSpacing()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, 12)
@@ -450,6 +475,7 @@ private struct GalleryMetadataRow: View {
                         Text(item.humanizedCount)
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 .font(.caption)
                 .flareSecondaryText()
                 .accessibilityLabel(
@@ -466,6 +492,8 @@ private struct GalleryMetadataRow: View {
 }
 
 private struct GalleryCommentsPreview: View {
+    @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     let comments: PagingState<UiTimelineV2>
     let limit: Int?
     let onViewMore: () -> Void
@@ -485,7 +513,8 @@ private struct GalleryCommentsPreview: View {
                     ListCardView(index: index, totalCount: 3) {
                         TimelinePlaceholderView()
                             .padding(.horizontal, 16)
-                            .padding(.vertical, 8)
+                            .padding(.top, StatusPostLayoutMetrics.topPadding)
+                            .padding(.bottom, StatusPostLayoutMetrics.bottomPaddingWithoutActions)
                     }
                 }
             }
@@ -497,10 +526,24 @@ private struct GalleryCommentsPreview: View {
                     GallerySectionTitle("Comments")
                     ForEach(0..<visible, id: \.self) { index in
                         if let item = success.peek(index: Int32(index)) {
+                            let post = item.timelineContentPost
+                            let bottomPadding: CGFloat = if let post {
+                                StatusPostLayoutMetrics.bottomPadding(
+                                    showsActions: StatusPostLayoutMetrics.hasVisiblePostActions(
+                                        actions: Array(post.actions),
+                                        postActionStyle: postActionStyle,
+                                        postActionLayout: postActionLayout,
+                                        isDetail: false
+                                    )
+                                )
+                            } else {
+                                8
+                            }
                             ListCardView(index: index, totalCount: visible) {
                                 TimelineView(data: item, detailStatusKey: nil)
                                     .padding(.horizontal, 16)
-                                    .padding(.vertical, 8)
+                                    .padding(.top, post == nil ? 8 : StatusPostLayoutMetrics.topPadding)
+                                    .padding(.bottom, bottomPadding)
                             }
                             .onAppear {
                                 success.get(index: Int32(index))
@@ -544,8 +587,11 @@ private struct GalleryRecommendationsGrid: View {
                     ForEach(0..<columnCount, id: \.self) { column in
                         LazyVStack(spacing: 8) {
                             ForEach(0..<3, id: \.self) { index in
-                                GalleryRecommendationTile(item: nil, onOpenMedia: onOpenMedia)
-                                    .aspectRatio((index + column).isMultiple(of: 2) ? 0.75 : 1.25, contentMode: .fit)
+                                GalleryRecommendationTile(
+                                    item: nil,
+                                    placeholderVariant: index * columnCount + column,
+                                    onOpenMedia: onOpenMedia
+                                )
                             }
                         }
                         .frame(maxWidth: .infinity)
@@ -563,6 +609,7 @@ private struct GalleryRecommendationsGrid: View {
                                 ForEach(indexes(for: column, itemCount: itemCount), id: \.self) { index in
                                     GalleryRecommendationTile(
                                         item: success.peek(index: Int32(index)),
+                                        placeholderVariant: index,
                                         onOpenMedia: onOpenMedia
                                     )
                                     .onAppear {
@@ -607,16 +654,19 @@ private struct GalleryRecommendationsGrid: View {
 
 private struct GalleryRecommendationTile: View {
     let item: UiTimelineV2?
+    var placeholderVariant: Int = 0
     let onOpenMedia: (UiTimelineV2.Post, UiMedia) -> Void
 
     var body: some View {
-        TimelineGalleryItemView(item: item, onOpenMedia: onOpenMedia)
+        TimelineGalleryItemView(item: item, placeholderVariant: placeholderVariant, onOpenMedia: onOpenMedia)
     }
 }
 
 private struct GallerySideBar: View {
     @Binding var selectedTab: GallerySideTab
     let detail: GalleryDetail
+    let translationBar: TranslationBarState?
+    let onTranslationBarClick: () -> Void
     let comments: PagingState<UiTimelineV2>
     let recommendations: PagingState<UiTimelineV2>
     let onProfile: (UiProfile) -> Void
@@ -637,7 +687,11 @@ private struct GallerySideBar: View {
                 ScrollView {
                     LazyVStack(spacing: 2) {
                         GalleryAuthorCard(detail: detail, onProfile: onProfile)
-                        GalleryInfoCard(detail: detail)
+                        GalleryInfoCard(
+                            detail: detail,
+                            translationBar: translationBar,
+                            onTranslationBarClick: onTranslationBarClick
+                        )
                     }
                     .padding(.horizontal, 16)
                     .padding(.top, 8)
@@ -752,6 +806,7 @@ private struct GalleryDetailLoadingView: View {
 struct GalleryCommentsScreen: View {
     let accountType: AccountType
     let statusKey: MicroBlogKey
+    @Environment(\.timelineAppearance) private var timelineAppearance
     @StateObject private var presenter: KotlinPresenter<GalleryDetailPresenterState>
 
     init(accountType: AccountType, statusKey: MicroBlogKey) {
@@ -771,7 +826,7 @@ struct GalleryCommentsScreen: View {
             key: "gallery_comments_\(statusKey.description())",
             suppressInitialRefreshIndicator: true
         )
-        .environment(\.timelineAppearance, TimelineAppearance.companion.Default.galleryCardTimeline())
+        .environment(\.timelineAppearance, timelineAppearance.galleryCardTimeline())
         .flareTextBackground(.flareSystemGroupedBackground)
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Comments")
@@ -817,6 +872,7 @@ private extension TimelineAppearance {
             absoluteTimestamp: absoluteTimestamp,
             showPlatformLogo: showPlatformLogo,
             timelineDisplayMode: .card,
+            galleryContentDisplay: galleryContentDisplay,
             aiConfig: aiConfig,
             lineLimit: lineLimit,
             showTranslateButton: showTranslateButton

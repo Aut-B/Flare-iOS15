@@ -8,21 +8,30 @@ import FlareAppleCore
 // MARK: - SwiftUI Wrapper
 
 struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
-    let data: PagingState<UiTimelineV2>
+    let data: PagingState<UiTimelineV2>?
+    var topContentInset: CGFloat = 0
     var suppressInitialRefreshIndicator = false
     var onIsAtTopChanged: (Bool) -> Void = { _ in }
     // 仅主页时间线开启：滚动时联动隐藏/显示顶栏+底栏。
     var autoHideChrome = false
     @Environment(\.timelineAppearance) private var timelineAppearance
+    @Environment(\.globalAppearance.postLineSpacing) private var postLineSpacing
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
+    @Environment(\.launchSessionChallenge) private var launchSessionChallenge
     @Environment(\.refresh) private var refreshAction: RefreshAction?
     @Environment(\.timelineReading) private var reading
+    @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
+
+    func makeCoordinator() -> TabBarScrollToTopObserver { TabBarScrollToTopObserver() }
 
     func makeUIViewController(context: Context) -> UIGalleryTimelineController {
         let controller = UIGalleryTimelineController()
         apply(to: controller)
-        controller.update(data: data)
+        if let data {
+            controller.update(data: data)
+        }
         return controller
     }
 
@@ -31,17 +40,26 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
             { await action() }
         }
         controller.openURL = { url in openURL.callAsFunction(url) }
+        controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.autoHidesChrome = autoHideChrome
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         // Apply data before appearance so the appearance setter's reconfigure
         // sees a coherent itemIndexMap / currentSuccess pair.
-        controller.update(data: data)
+        if let data {
+            controller.update(data: data)
+        }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
+            postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
+        context.coordinator.observe(tabBarNotificationCenter) { [weak controller] in
+            controller?.scrollToTop()
+        }
     }
 
     private func apply(to controller: UIGalleryTimelineController) {
@@ -50,12 +68,16 @@ struct UIGalleryTimelinePagingView: UIViewControllerRepresentable {
         }
         controller.appearance = GalleryUIKitAppearance(
             timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
+            postLineSpacing: postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         controller.openURL = { url in openURL.callAsFunction(url) }
+        controller.onSessionChallenge = launchSessionChallenge
         controller.onIsAtTopChanged = onIsAtTopChanged
         controller.autoHidesChrome = autoHideChrome
         controller.reading = reading
+        controller.topContentInset = topContentInset
         controller.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
     }
 }
@@ -87,6 +109,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     }
 
     private var pendingContent: TimelineContent?
+    private var isPendingContentFlushScheduled = false
     private var needsAppearanceReconfigure = false
     private var currentData: TimelineContent?
     private var currentSuccess: TimelineContent? {
@@ -119,7 +142,9 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             } else {
                 gapScrollAnchor = ScrollAnchor(itemID: id, distanceFromViewportTop: offset, keepVisible: false,
                     itemOrder: collectionView.readingItemIDs?() ?? [id])
-                if frame.intersects(collectionView.bounds) { reading?.positionChanged(index: Int32(index), offset: offset) }
+                if frame.intersects(collectionView.bounds) {
+                    reading?.positionChanged(index: Int32(index), offset: offset, itemKey: success.post(at: Int32(index))?.stableItemKey)
+                }
             }
             return
         }
@@ -141,7 +166,8 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     private func restoreBookmarkIfReady() {
         guard let target = reading?.restorePosition, target !== restoredBookmark,
               isViewLoaded, !isApplyingSnapshot, !isRestoringScrollAnchor, pendingScrollAnchor == nil, allowsScrollAnchorRestoration,
-              let id = itemIndexMap.first(where: { $0.value == Int(target.index) })?.key else { return }
+              let index = currentSuccess?.bookmarkIndex(for: target),
+              let id = itemIndexMap.first(where: { $0.value == index })?.key else { return }
         gapScrollAnchor = nil
         leadingGap = nil
         collectionView.interruptRefreshForScrolling()
@@ -161,8 +187,11 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
               isViewLoaded, view.window?.isKeyWindow == true, !isRestoringScrollAnchor,
               let anchor = captureScrollAnchor(requireIdle: false), let index = itemIndexMap[anchor.itemID],
               let item = currentSuccess?.post(at: Int32(index)), !item.isPaginationGap else { return }
-        if didScrollForReading { reading?.positionChanged(index: Int32(index), offset: anchor.distanceFromViewportTop) }
-        else { reading?.viewportChanged(index: Int32(index), offset: anchor.distanceFromViewportTop) }
+        if didScrollForReading {
+            reading?.positionChanged(index: Int32(index), offset: anchor.distanceFromViewportTop, itemKey: item.stableItemKey)
+        } else {
+            reading?.viewportChanged(index: Int32(index), offset: anchor.distanceFromViewportTop, itemKey: item.stableItemKey)
+        }
         didScrollForReading = false
     }
 
@@ -188,15 +217,20 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     var refreshCallback: (() async -> Void)?
     var suppressInitialRefreshIndicator = false
     var openURL: ((URL) -> Void)?
+    var onSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
     var onIsAtTopChanged: ((Bool) -> Void)?
     // 仅主页时间线为 true：滚动联动隐藏/显示顶栏+底栏。
     var autoHidesChrome = false
     var appearance = GalleryUIKitAppearance(timeline: TimelineAppearance.companion.Default) {
         didSet {
+            if #available(iOS 17.0, *) {
+                traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+            }
             guard isViewLoaded else { return }
             guard oldValue != appearance else {
                 return
             }
+            removeAllHeightCache()
             needsAppearanceReconfigure = true
             if let content = pendingContent ?? currentData { submit(content) }
         }
@@ -207,10 +241,12 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     private let refreshControl = UIRefreshControl()
     private let sizingPostTile = GalleryPostTileUIView()
     private let sizingFeedTile = GalleryFeedTileUIView()
+    private let sizingPlaceholderTile = GalleryPlaceholderTileUIView()
     private let actionMenuBuilder = StatusActionsUIView()
     private var heightCache: [String: CGFloat] = [:]
     private var heightCacheKeysByItemID: [String: Set<String>] = [:]
     private var isUserRefreshing = false
+    private var pendingRefreshEnd = false
     private var hasCompletedInitialRefreshCycle = false
     private var pendingScrollAnchor: ScrollAnchor?
     private var isApplyingSnapshot = false
@@ -237,8 +273,18 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         var itemOrder: [String] = []
     }
 
+    var topContentInset: CGFloat = 0 {
+        didSet {
+            guard oldValue != topContentInset, isViewLoaded else { return }
+            updateContentInsets()
+        }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
+        if #available(iOS 17.0, *) {
+            traitOverrides.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(saveReadingBookmark),
             name: UIApplication.willResignActiveNotification, object: nil)
         view.backgroundColor = .systemGroupedBackground
@@ -246,10 +292,33 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         setupCollectionView()
         setupDataSource()
         setupRefreshControl()
-        syncRefreshControl()
+        updateContentInsets()
         if let data = currentData {
             applySnapshot(data: data)
         }
+    }
+
+    private func updateContentInsets() {
+        guard collectionView != nil else { return }
+        let oldAdjustedTopInset = collectionView.restingAdjustedTopInset
+        let wasPinnedToTop = abs(collectionView.contentOffset.y + oldAdjustedTopInset) < 1
+        collectionView.setTopContentInset(topContentInset)
+        collectionView.verticalScrollIndicatorInsets.top = topContentInset
+        if wasPinnedToTop, !collectionView.isPresentingRefresh, !refreshControl.isRefreshing {
+            let topOffset = -collectionView.restingAdjustedTopInset
+            if abs(collectionView.contentOffset.y - topOffset) > 0.5 {
+                collectionView.setContentOffset(
+                    CGPoint(x: collectionView.contentOffset.x, y: topOffset),
+                    animated: false
+                )
+            }
+        }
+    }
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        finishPendingRefreshIfReady()
+        schedulePendingContentFlushIfReady()
     }
 
     override func viewDidLayoutSubviews() {
@@ -260,6 +329,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         scheduleVisiblePagingAccess()
         reportIsAtTop()
         if autoHidesChrome { ScrollChromeHider.shared.syncTabBarWithNavigationBar() }
+        schedulePendingContentFlushIfReady()
     }
 
     // MARK: - Setup
@@ -276,6 +346,13 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         collectionView.accessibilityIdentifier = "timeline-list"
         collectionView.backgroundColor = .systemGroupedBackground
         collectionView.delegate = self
+        collectionView.onProgrammaticScrollEnded = { [weak self] in
+            self?.finishPendingRefreshIfReady()
+            self?.schedulePendingContentFlushIfReady()
+        }
+        collectionView.onSnapshotDeferralEnded = { [weak self] in
+            self?.schedulePendingContentFlushIfReady()
+        }
         collectionView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(collectionView)
         NSLayoutConstraint.activate([
@@ -343,15 +420,16 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
                let item = success.post(at: Int32(index)) {
                 cell.configureTile(item: item, appearance: appearance, openURL: openURL)
             } else {
-                cell.configurePlaceholder()
+                cell.configurePlaceholder(variant: placeholderVariant(for: itemID), appearance: appearance)
             }
         } else if itemID.hasPrefix(Self.placeholderPrefix) {
-            cell.configurePlaceholder()
+            cell.configurePlaceholder(variant: placeholderVariant(for: itemID), appearance: appearance)
         } else if itemID == Self.emptyID {
             cell.setHostedView(ListEmptyUIView())
         } else if itemID == Self.errorID, let errorState = currentData?.failure {
             let view = ListErrorUIView()
             view.onOpenURL = openURL
+            view.onSessionChallenge = onSessionChallenge
             view.configure(error: errorState.error) { errorState.retry() }
             cell.setHostedView(view)
         } else if itemID == Self.footerLoadingID {
@@ -359,6 +437,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         } else if itemID == Self.footerErrorID, let error = currentData?.appendFailure {
             let view = ListErrorUIView()
             view.onOpenURL = openURL
+            view.onSessionChallenge = onSessionChallenge
             view.configure(error: error.error) { error.retry() }
             cell.setHostedView(view)
         } else if itemID == Self.footerEndID {
@@ -370,42 +449,50 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
     @objc private func handleRefresh() {
         isUserRefreshing = true
+        if pendingContent == nil, !isApplyingSnapshot {
+            accessCurrentVisiblePagingItems()
+        }
         collectionView.beginRefreshing(revealingIndicator: false)
         Task { @MainActor in
             if let refreshCallback {
                 await refreshCallback()
             }
             isUserRefreshing = false
-            if let data = currentData, !pagingIsRefreshing(data) {
-                collectionView.endRefreshing()
+            if let data = currentData, !data.isRefreshing {
+                pendingRefreshEnd = true
+                finishPendingRefreshIfReady()
             }
         }
     }
 
-    private func pagingIsRefreshing(_ data: TimelineContent) -> Bool {
-        data.isRefreshing || data.state == .loading
-    }
-
-    private func syncRefreshControl() {
-        guard let data = currentData else { return }
-        let isRefreshing = pagingIsRefreshing(data)
+    private func syncRefreshControl(for data: TimelineContent) {
+        let isRefreshing = data.isRefreshing
         if !isRefreshing {
             if data.state != .loading && data.state != .unbound { hasCompletedInitialRefreshCycle = true }
         }
 
         if isRefreshing {
             guard !suppressInitialRefreshIndicator || hasCompletedInitialRefreshCycle || isUserRefreshing else {
-                if refreshControl.isRefreshing {
+                pendingRefreshEnd = false
+                if refreshControl.isRefreshing || collectionView.isPresentingRefresh {
                     collectionView.cancelRefresh()
                 }
                 return
             }
+            pendingRefreshEnd = false
             if !refreshControl.isRefreshing, !isUserRefreshing {
-                collectionView.beginRefreshing(revealingIndicator: false)
+                collectionView.beginRefreshing(revealingIndicator: true)
             }
-        } else if !isUserRefreshing, refreshControl.isRefreshing {
-            collectionView.endRefreshing()
+        } else if !isUserRefreshing {
+            pendingRefreshEnd = refreshControl.isRefreshing || collectionView.isPresentingRefresh
         }
+    }
+
+    private func finishPendingRefreshIfReady() {
+        guard pendingRefreshEnd, pendingContent == nil, !isApplyingSnapshot, !isUserRefreshing,
+              allowsScrollAnchorRestoration else { return }
+        pendingRefreshEnd = false
+        collectionView.endRefreshing()
     }
 
     // MARK: - State
@@ -414,22 +501,40 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         submit(.timeline(data, header: nil, key: nil))
     }
 
+    private var canApplySnapshotNow: Bool {
+        allowsScrollAnchorRestoration && !isApplyingSnapshot && !collectionView.shouldDeferSnapshotChanges
+    }
+
     func submit(_ content: TimelineContent) {
-        guard !isViewLoaded || (allowsScrollAnchorRestoration && !isApplyingSnapshot) else {
+        guard !isViewLoaded || canApplySnapshotNow else {
             pendingContent = content
             return
         }
         pendingContent = nil
-        currentData = content
-        guard isViewLoaded else { return }
-        syncRefreshControl()
+        guard isViewLoaded else {
+            currentData = content
+            return
+        }
         applySnapshot(data: content)
+    }
+
+    private func schedulePendingContentFlushIfReady() {
+        guard pendingContent != nil, !isPendingContentFlushScheduled, canApplySnapshotNow else { return }
+        isPendingContentFlushScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isPendingContentFlushScheduled = false
+            guard let pendingContent = self.pendingContent else { return }
+            self.submit(pendingContent)
+        }
     }
 
     private func finishScrollInteraction() {
         scrollingState.isScrolling = false
         collectionView.endScrollInteraction()
         updateReadingBookmark()
+        scheduleVisiblePagingAccess()
+        finishPendingRefreshIfReady()
         if let pendingContent { submit(pendingContent) }
     }
 
@@ -563,7 +668,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         switch data.state {
         case .unbound, .loading:
             snapshot.appendSections([Self.sectionMain])
-            let items = (0..<8).map { "\(Self.placeholderPrefix)\($0)" }
+            let items = (0..<GalleryPlaceholderMetrics.loadingCount).map { "\(Self.placeholderPrefix)\($0)" }
             itemIDs = items
             snapshot.appendItems(itemIDs, toSection: Self.sectionMain)
         case .error:
@@ -623,23 +728,31 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             self.leadingGap = nil
         }
         let activeGapAnchor = gapScrollAnchor.flatMap { newLoadedItemIDs.contains($0.itemID) ? $0 : nil }
-        itemIndexMap = newIndexMap
-        pruneHeightCache(keepingItemIDs: Set(newIndexMap.keys))
-        lastAppliedSignature = newSignature
-        lastRenderHashMap = newRenderHashMap
-        lastLoadedItemIDs = newLoadedItemIDs
+        func commitSnapshotState() {
+            currentData = data
+            itemIndexMap = newIndexMap
+            pruneHeightCache(keepingItemIDs: Set(newIndexMap.keys))
+            lastAppliedSignature = newSignature
+            lastRenderHashMap = newRenderHashMap
+            lastLoadedItemIDs = newLoadedItemIDs
+        }
         guard previousSignature != newSignature || !toReconfigure.isEmpty || needsAppearanceReconfigure else {
+            commitSnapshotState()
             if let activeGapAnchor { restoreScrollAnchorIfNeeded(activeGapAnchor) }
             restoreBookmarkIfReady()
+            syncRefreshControl(for: data)
+            finishPendingRefreshIfReady()
             scheduleVisiblePagingAccess()
             return
         }
         let scrollAnchor = activeGapAnchor ?? (previousSignature != nil
             ? captureSnapshotAnchor(keepingItemIDs: newLoadedItemIDs) : nil)
+        commitSnapshotState()
         snapshot.reconfigureItems(toReconfigure)
         // Content-only and footer changes can also reflow the waterfall. Use the
         // same restoration/completion path for every actual snapshot update.
-        let shouldAnimate = !pagingIsRefreshing(data) && !refreshControl.isRefreshing &&
+        let shouldAnimate = !data.isRefreshing && !data.isInitialLoading &&
+            !refreshControl.isRefreshing && !collectionView.isPresentingRefresh &&
             scrollAnchor == nil && allowsScrollAnchorRestoration
         isApplyingSnapshot = true
         if needsAppearanceReconfigure {
@@ -648,6 +761,14 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             collectionView.collectionViewLayout.invalidateLayout()
         }
         pendingScrollAnchor = scrollAnchor
+        var isInsideApplyCall = true
+        var completionRanDuringApply = false
+        let finalizeAfterApply = { [weak self] in
+            guard let self else { return }
+            self.syncRefreshControl(for: data)
+            self.finishPendingRefreshIfReady()
+            if let pendingContent = self.pendingContent { self.submit(pendingContent) }
+        }
         let completion = { [weak self] in
             guard let self else { return }
             self.isApplyingSnapshot = false
@@ -657,7 +778,11 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             }
             self.restoreBookmarkIfReady()
             self.scheduleVisiblePagingAccess()
-            if let pendingContent = self.pendingContent { self.submit(pendingContent) }
+            if isInsideApplyCall {
+                completionRanDuringApply = true
+            } else {
+                finalizeAfterApply()
+            }
         }
         if let scrollAnchor {
             UIView.performWithoutAnimation {
@@ -676,6 +801,10 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             } else {
                 dataSource.apply(snapshot, animatingDifferences: false, completion: completion)
             }
+        }
+        isInsideApplyCall = false
+        if completionRanDuringApply {
+            finalizeAfterApply()
         }
     }
 
@@ -728,16 +857,20 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         }
 
         if itemID.hasPrefix(Self.placeholderPrefix) {
-            return CGSize(width: width, height: width + 32)
+            let variant = placeholderVariant(for: itemID)
+            return CGSize(width: width, height: estimatedPlaceholderHeight(variant: variant, itemID: itemID, width: width))
         }
 
-        if itemID.hasPrefix(Self.itemPrefix),
-           let index = itemIndexMap[itemID],
-           let success = currentSuccess,
-           index >= 0,
-           index < success.items.count,
-           let item = success.post(at: Int32(index)) {
-            return CGSize(width: width, height: estimatedHeight(for: item, itemID: itemID, width: width))
+        if itemID.hasPrefix(Self.itemPrefix) {
+            if let index = itemIndexMap[itemID],
+               let success = currentSuccess,
+               index >= 0,
+               index < success.items.count,
+               let item = success.post(at: Int32(index)) {
+                return CGSize(width: width, height: estimatedHeight(for: item, itemID: itemID, width: width))
+            }
+            let variant = placeholderVariant(for: itemID)
+            return CGSize(width: width, height: estimatedPlaceholderHeight(variant: variant, itemID: itemID, width: width))
         }
 
         return CGSize(width: width, height: 200)
@@ -750,6 +883,25 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     ) -> Int {
         guard let layout = collectionViewLayout as? CHTCollectionViewWaterfallLayout else { return 2 }
         return section == Self.sectionFooter ? 1 : max(layout.columnCount, 1)
+    }
+
+    private func placeholderVariant(for itemID: String, fallback: Int = 0) -> Int {
+        if itemID.hasPrefix(Self.placeholderPrefix),
+           let parsed = Int(itemID.dropFirst(Self.placeholderPrefix.count)) {
+            return parsed
+        }
+        return itemIndexMap[itemID] ?? fallback
+    }
+
+    private func estimatedPlaceholderHeight(variant: Int, itemID: String, width: CGFloat) -> CGFloat {
+        let cacheKey = heightCacheKey(itemID: itemID, renderHash: Int32(variant), width: width)
+        if let cached = heightCache[cacheKey] {
+            return cached
+        }
+        sizingPlaceholderTile.configure(variant: variant, appearance: appearance)
+        let measuredHeight = measuredTileHeight(sizingPlaceholderTile, width: width)
+        setCachedHeight(measuredHeight, for: cacheKey, itemID: itemID)
+        return measuredHeight
     }
 
     private func estimatedHeight(for item: UiTimelineV2, itemID: String, width: CGFloat) -> CGFloat {
@@ -792,8 +944,12 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             String(renderHash),
             String(scaledWidth),
             appearance.showMedia ? "media" : "text",
+            appearance.galleryContentDisplayID,
+            appearance.expandContentWarning ? "cw-open" : "cw-closed",
+            appearance.postLineSpacing.name,
+            appearance.showOriginalWithTranslation ? "bilingual" : "single",
             appearance.avatarShapeID,
-            traitCollection.preferredContentSizeCategory.rawValue,
+            appearance.preferredContentSizeCategoryID,
         ].joined(separator: "|")
     }
 
@@ -852,12 +1008,22 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             self.actionMenuBuilder.onOpenURL = self.openURL
             return self.actionMenuBuilder.contextMenu(
                 data: Array(post.actions),
-                postActionLayout: self.appearance.postActionLayout
+                postActionLayout: self.appearance.postActionLayout,
+                showNumbers: self.appearance.showNumbers
             )
         }
     }
 
     private var isPagingAccessScheduled = false
+
+    private func accessCurrentVisiblePagingItems() {
+        guard isViewLoaded, !isApplyingSnapshot, let success = currentSuccess else { return }
+        for path in collectionView.orderedVisibleIndexPathsForPaging(itemID: { dataSource.itemIdentifier(for: $0) }) {
+            guard let id = dataSource.itemIdentifier(for: path),
+                  let index = itemIndexMap[id], index < success.items.count else { continue }
+            success.access(index)
+        }
+    }
 
     private func scheduleVisiblePagingAccess() {
         guard !isPagingAccessScheduled else { return }
@@ -868,15 +1034,14 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
             guard !self.isApplyingSnapshot, self.pendingContent == nil,
                   self.pendingScrollAnchor == nil,
                   !self.collectionView.hasReadingPosition,
-                  let success = self.currentSuccess else { return }
-            if let target = self.reading?.restorePosition {
-                guard target === self.restoredBookmark else { return }
-                self.reading?.restorationFinished()
+                  self.currentSuccess != nil else { return }
+            let pendingTarget = self.reading?.restorePosition
+            if let pendingTarget {
+                guard pendingTarget === self.restoredBookmark else { return }
             }
-            for path in self.collectionView.indexPathsForVisibleItems {
-                guard let id = self.dataSource.itemIdentifier(for: path),
-                      let index = self.itemIndexMap[id], index < success.items.count else { continue }
-                success.access(index)
+            self.accessCurrentVisiblePagingItems()
+            if pendingTarget != nil {
+                self.reading?.restorationFinished()
             }
         }
     }
@@ -892,6 +1057,9 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
         collectionView.beginExternalScrollInteraction()
         gapScrollAnchor = nil
         leadingGap = nil
+        if pendingContent == nil, !isApplyingSnapshot {
+            accessCurrentVisiblePagingItems()
+        }
         reading?.restorationFinished()
         scrollingState.isScrolling = true
         pendingScrollAnchor = nil
@@ -900,7 +1068,7 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if scrollingState.isScrolling, let anchor = captureScrollAnchor(requireIdle: false),
            let index = itemIndexMap[anchor.itemID], let item = currentSuccess?.post(at: Int32(index)), !item.isPaginationGap {
-            reading?.viewportChanged(index: Int32(index), offset: anchor.distanceFromViewportTop)
+            reading?.viewportChanged(index: Int32(index), offset: anchor.distanceFromViewportTop, itemKey: item.stableItemKey)
         }
         restorePendingScrollAnchorIfNeeded()
         reportIsAtTop()
@@ -920,6 +1088,13 @@ final class UIGalleryTimelineController: UIViewController, UICollectionViewDeleg
 
     func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
         finishScrollInteraction()
+    }
+
+    func scrollToTop() {
+        guard let collectionView else { return }
+        collectionView.scrollToTopFromTabBar {
+            reading == nil || scrollViewShouldScrollToTop(collectionView)
+        }
     }
 
     func scrollViewShouldScrollToTop(_ scrollView: UIScrollView) -> Bool {
@@ -961,7 +1136,8 @@ private final class GalleryTimelineCollectionViewCell: UICollectionViewCell {
         setHostedView(tileView)
     }
 
-    func configurePlaceholder() {
+    func configurePlaceholder(variant: Int, appearance: GalleryUIKitAppearance) {
+        placeholderView.configure(variant: variant, appearance: appearance)
         setHostedView(placeholderView)
     }
 
@@ -1101,12 +1277,16 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         return view
     }()
     private let textContainer = UIView()
+    private let textStack = UIStackView()
     private let bodyText = RichTextUIView()
+    private let bilingualDivider = BilingualDividerUIView()
     private let bodyTranslationText = RichTextUIView()
     private let userRow = UIStackView()
     private let avatar = AvatarUIView()
     private let userName = RichTextUIView()
+    private var avatarSizeConstraints: [NSLayoutConstraint] = []
     private var imageAspectConstraint: NSLayoutConstraint?
+    private var textStackBottomConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1143,33 +1323,37 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             playBadge.heightAnchor.constraint(equalToConstant: 16),
         ])
 
-        bodyText.baseTextStyle = .subheadline
+        bodyText.baseTextStyle = .body
         bodyText.lineLimit = 5
         bodyText.fixedVertical = true
         bodyText.setContentHuggingPriority(.required, for: .vertical)
         bodyText.setContentCompressionResistancePriority(.required, for: .vertical)
-        bodyTranslationText.baseTextStyle = .subheadline
+        bodyTranslationText.baseTextStyle = .body
         bodyTranslationText.lineLimit = 5
         bodyTranslationText.fixedVertical = true
         bodyTranslationText.setContentHuggingPriority(.required, for: .vertical)
         bodyTranslationText.setContentCompressionResistancePriority(.required, for: .vertical)
         textContainer.setContentHuggingPriority(.required, for: .vertical)
         textContainer.setContentCompressionResistancePriority(.required, for: .vertical)
-        let textStack = UIStackView()
         textStack.axis = .vertical
         textStack.alignment = .fill
         textStack.spacing = 4
         textStack.translatesAutoresizingMaskIntoConstraints = false
         bodyText.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.translatesAutoresizingMaskIntoConstraints = false
+        bilingualDivider.isHidden = true
         bodyTranslationText.translatesAutoresizingMaskIntoConstraints = false
         textStack.addArrangedSubview(bodyText)
+        textStack.addArrangedSubview(bilingualDivider)
         textStack.addArrangedSubview(bodyTranslationText)
         textContainer.addSubview(textStack)
+        let bottomConstraint = textStack.bottomAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: -8)
+        textStackBottomConstraint = bottomConstraint
         NSLayoutConstraint.activate([
             textStack.topAnchor.constraint(equalTo: textContainer.topAnchor, constant: 8),
             textStack.leadingAnchor.constraint(equalTo: textContainer.leadingAnchor, constant: 8),
             textStack.trailingAnchor.constraint(equalTo: textContainer.trailingAnchor, constant: -8),
-            textStack.bottomAnchor.constraint(equalTo: textContainer.bottomAnchor, constant: -8),
+            bottomConstraint,
         ])
         stack.addArrangedSubview(textContainer)
 
@@ -1182,11 +1366,15 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         userRow.setContentCompressionResistancePriority(.required, for: .vertical)
         userRow.addArrangedSubview(avatar)
         userRow.addArrangedSubview(userName)
-        avatar.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        avatar.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        avatarSizeConstraints = [
+            avatar.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            avatar.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(avatarSizeConstraints)
         avatar.setContentHuggingPriority(.required, for: .vertical)
         avatar.setContentCompressionResistancePriority(.required, for: .vertical)
-        userName.baseTextStyle = .caption1
+        userName.baseTextStyle = .body
+        userName.baseTextColor = .flarePostSecondaryLabel
         userName.lineLimit = 1
         userName.fixedVertical = true
         userName.setContentHuggingPriority(.required, for: .vertical)
@@ -1211,6 +1399,7 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
         playBadgeBackground.isHidden = true
         avatar.set(media: nil)
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         userName.text = nil
@@ -1220,22 +1409,30 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
     func configure(post: UiTimelineV2.Post, appearance: GalleryUIKitAppearance, loadsRemoteImages: Bool = true) {
         self.post = post
         avatar.avatarShape = appearance.avatarShape
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+        avatarSizeConstraints.forEach { $0.constant = avatarSize }
+        bodyText.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+        bodyTranslationText.preferredContentSizeCategory = appearance.preferredContentSizeCategory
+        userName.preferredContentSizeCategory = appearance.preferredContentSizeCategory
 
         imageView.isHidden = true
         playBadgeBackground.isHidden = true
         imageView.cancel()
         textContainer.isHidden = true
         bodyText.text = nil
+        bilingualDivider.isHidden = true
         bodyTranslationText.text = nil
         bodyTranslationText.isHidden = true
         mediaPreviewURL = nil
         imageAspectConstraint?.isActive = false
         imageAspectConstraint = nil
 
+        var hasMedia = false
         if appearance.showMedia, let media = post.images.first {
             let preview = previewURL(for: media)
             mediaPreviewURL = preview
             if let preview {
+                hasMedia = true
                 imageView.isHidden = false
                 playBadgeBackground.isHidden = !isVideo(media)
                 if loadsRemoteImages {
@@ -1245,19 +1442,55 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
                 imageAspectConstraint = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 1 / ratio)
                 imageAspectConstraint?.isActive = true
             }
-        } else {
-            let contents: [UiRichText] = if post.translationDisplayState == .translated,
-                                            let translation = post.content.translation {
-                appearance.showOriginalWithTranslation ? [post.content.original, translation] : [translation]
-            } else {
-                [post.content.original]
-            }
-            if contents.contains(where: { !$0.isEmpty }) {
+        }
+
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let postBodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let postLineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: postBodyFont.pointSize)
+
+        let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: post.preferredShowGalleryContent)
+        if showText {
+            let nonEmptyContents = resolveGalleryPostTextContent(
+                post: post,
+                showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                expandContentWarning: appearance.expandContentWarning
+            )
+            if !nonEmptyContents.isEmpty {
+                let isBilingual = nonEmptyContents.count > 1
+                let lineLimit = hasMedia ? 2 : 5
                 textContainer.isHidden = false
-                bodyText.text = contents[0]
-                if contents.count > 1 {
-                    bodyTranslationText.text = contents[1]
+                textStackBottomConstraint?.constant = hasMedia ? -4 : -8
+                textStack.spacing = isBilingual ? BilingualStyleMetrics.spacing : 4
+                bodyText.configure(
+                    text: nonEmptyContents[0],
+                    lineLimit: lineLimit,
+                    isTextSelectionEnabled: false,
+                    onOpenURL: onOpenURL,
+                    baseTextStyle: isBilingual ? .callout : .body,
+                    baseTextWeight: nil,
+                    fontSizeAdjustment: 0,
+                    lineSpacing: postLineSpacing,
+                    baseTextColor: isBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
+                    preferredContentSizeCategory: appearance.preferredContentSizeCategory
+                )
+                if isBilingual {
+                    bilingualDivider.isHidden = false
+                    bodyTranslationText.configure(
+                        text: nonEmptyContents[1],
+                        lineLimit: lineLimit,
+                        isTextSelectionEnabled: false,
+                        onOpenURL: onOpenURL,
+                        baseTextStyle: .body,
+                        baseTextWeight: nil,
+                        fontSizeAdjustment: 0,
+                        lineSpacing: postLineSpacing,
+                        baseTextColor: .flarePostLabel,
+                        preferredContentSizeCategory: appearance.preferredContentSizeCategory
+                    )
                     bodyTranslationText.isHidden = false
+                } else {
+                    bilingualDivider.isHidden = true
+                    bodyTranslationText.isHidden = true
                 }
             }
         }
@@ -1267,7 +1500,18 @@ private final class GalleryPostTileUIView: UIView, UIGestureRecognizerDelegate {
             avatar.set(
                 media: loadsRemoteImages ? user.avatar : nil
             )
-            userName.text = user.name
+            userName.configure(
+                text: user.name,
+                lineLimit: 1,
+                isTextSelectionEnabled: false,
+                onOpenURL: onOpenURL,
+                baseTextStyle: .body,
+                baseTextWeight: nil,
+                fontSizeAdjustment: -2,
+                lineSpacing: 0,
+                baseTextColor: .flarePostSecondaryLabel,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory
+            )
         } else {
             userRow.isHidden = true
             avatar.set(media: nil)
@@ -1331,11 +1575,14 @@ private final class GalleryFeedTileUIView: UIView {
     private let stack = UIStackView()
     private let imageView = GalleryNetworkImageView(frame: .zero)
     private let textStack = UIStackView()
+    private let originalTitleLabel = UILabel()
+    private let titleBilingualDivider = BilingualDividerUIView()
     private let titleLabel = UILabel()
     private let descriptionLabel = UILabel()
     private let sourceRow = UIStackView()
     private let sourceIcon = GalleryNetworkImageView(frame: .zero)
     private let sourceName = UILabel()
+    private var sourceIconSizeConstraints: [NSLayoutConstraint] = []
     private var imageAspectConstraint: NSLayoutConstraint?
 
     override init(frame: CGRect) {
@@ -1366,8 +1613,17 @@ private final class GalleryFeedTileUIView: UIView {
         textStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 8, trailing: 8)
         stack.addArrangedSubview(textStack)
 
+        originalTitleLabel.textColor = .flarePostSecondaryLabel
+        originalTitleLabel.font = .preferredFont(forTextStyle: .callout)
+        originalTitleLabel.numberOfLines = 2
+        originalTitleLabel.isHidden = true
+        textStack.addArrangedSubview(originalTitleLabel)
+
+        titleBilingualDivider.isHidden = true
+        textStack.addArrangedSubview(titleBilingualDivider)
+
         titleLabel.textColor = .flareLabel
-        titleLabel.font = .preferredFont(forTextStyle: .caption1).bold()
+        titleLabel.font = .preferredFont(forTextStyle: .body)
         titleLabel.numberOfLines = 2
         textStack.addArrangedSubview(titleLabel)
 
@@ -1383,11 +1639,16 @@ private final class GalleryFeedTileUIView: UIView {
         sourceRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8)
         sourceRow.addArrangedSubview(sourceIcon)
         sourceRow.addArrangedSubview(sourceName)
-        sourceIcon.widthAnchor.constraint(equalToConstant: 20).isActive = true
-        sourceIcon.heightAnchor.constraint(equalToConstant: 20).isActive = true
+        sourceIconSizeConstraints = [
+            sourceIcon.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            sourceIcon.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(sourceIconSizeConstraints)
         sourceIcon.layer.cornerRadius = 4
         sourceIcon.clipsToBounds = true
-        sourceName.font = .preferredFont(forTextStyle: .caption1)
+        let defaultBodyFont = UIFont.preferredFont(forTextStyle: .body)
+        sourceName.font = defaultBodyFont.withSize(max(defaultBodyFont.pointSize - 2, 1))
+        sourceName.textColor = .flarePostSecondaryLabel
         sourceName.numberOfLines = 1
         stack.addArrangedSubview(sourceRow)
 
@@ -1401,7 +1662,12 @@ private final class GalleryFeedTileUIView: UIView {
         imageAspectConstraint = nil
         imageView.cancel()
         sourceIcon.cancel()
+        originalTitleLabel.text = nil
+        originalTitleLabel.isHidden = true
+        titleBilingualDivider.isHidden = true
+        titleLabel.attributedText = nil
         titleLabel.text = nil
+        descriptionLabel.attributedText = nil
         descriptionLabel.text = nil
         sourceName.text = nil
         onOpenURL = nil
@@ -1409,13 +1675,38 @@ private final class GalleryFeedTileUIView: UIView {
 
     func configure(feed: UiTimelineV2.Feed, appearance: GalleryUIKitAppearance, loadsRemoteImages: Bool = true) {
         self.feed = feed
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let calloutFont = UIFont.preferredFont(forTextStyle: .callout, compatibleWith: traits)
+        let captionFont = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+        let authorFont = bodyFont.withSize(max(bodyFont.pointSize - 2, 1))
+        titleLabel.attributedText = nil
+        titleLabel.font = bodyFont
+        titleLabel.textColor = .flareLabel
+        originalTitleLabel.font = calloutFont
+        originalTitleLabel.textColor = .flarePostSecondaryLabel
+        originalTitleLabel.text = nil
+        originalTitleLabel.isHidden = true
+        titleBilingualDivider.isHidden = true
+        descriptionLabel.attributedText = nil
+        descriptionLabel.font = captionFont
+        descriptionLabel.textColor = .secondaryLabel
+        sourceName.font = authorFont
+        sourceName.textColor = .flarePostSecondaryLabel
+        let iconSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+        sourceIconSizeConstraints.forEach { $0.constant = iconSize }
         imageView.isHidden = true
         imageView.cancel()
         imageAspectConstraint?.isActive = false
         imageAspectConstraint = nil
         textStack.isHidden = true
+        titleLabel.text = nil
+        titleLabel.isHidden = true
+        descriptionLabel.text = nil
+        descriptionLabel.isHidden = true
 
-        if appearance.showMedia, let media = feed.media {
+        let hasMedia = appearance.showMedia && feed.media != nil
+        if hasMedia, let media = feed.media {
             imageView.isHidden = false
             if loadsRemoteImages {
                 imageView.set(media: media)
@@ -1423,14 +1714,37 @@ private final class GalleryFeedTileUIView: UIView {
             let ratio = max(CGFloat(media.aspectRatio), 0.3)
             imageAspectConstraint = imageView.heightAnchor.constraint(equalTo: imageView.widthAnchor, multiplier: 1 / ratio)
             imageAspectConstraint?.isActive = true
-        } else {
-            let title = feed.title
-            let description = feed.description_
-            titleLabel.text = title
-            titleLabel.isHidden = title?.isEmpty ?? true
-            descriptionLabel.text = description
-            descriptionLabel.isHidden = description?.isEmpty ?? true
-            textStack.isHidden = titleLabel.isHidden && descriptionLabel.isHidden
+        }
+
+        let showText = !hasMedia || appearance.galleryContentDisplay.resolve(preferred: feed.preferredShowGalleryContent)
+        let titleParts = feed.visibleTitleParts(showOriginal: appearance.showOriginalWithTranslation)
+            .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let descriptionText = feed.visibleDescription(showOriginal: appearance.showOriginalWithTranslation)
+        let hasDescription = !(descriptionText?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        textStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8,
+            leading: 8,
+            bottom: hasMedia ? 4 : 8,
+            trailing: 8
+        )
+        if hasMedia && showText {
+            if !titleParts.isEmpty {
+                configureTitleLabel(parts: titleParts, maxLinesPerPart: 2, bodyFont: bodyFont, calloutFont: calloutFont)
+                textStack.isHidden = false
+            } else if hasDescription, let descriptionText {
+                descriptionLabel.numberOfLines = 2
+                descriptionLabel.text = descriptionText
+                descriptionLabel.isHidden = false
+                textStack.isHidden = false
+            }
+        } else if !hasMedia {
+            if !titleParts.isEmpty {
+                configureTitleLabel(parts: titleParts, maxLinesPerPart: 2, bodyFont: bodyFont, calloutFont: calloutFont)
+            }
+            descriptionLabel.numberOfLines = 3
+            descriptionLabel.text = hasDescription ? descriptionText : nil
+            descriptionLabel.isHidden = !hasDescription
+            textStack.isHidden = titleParts.isEmpty && !hasDescription
         }
 
         if let icon = feed.source.icon, !icon.isEmpty {
@@ -1447,6 +1761,37 @@ private final class GalleryFeedTileUIView: UIView {
         sourceName.text = feed.source.name
     }
 
+    private func configureTitleLabel(
+        parts: [String],
+        maxLinesPerPart: Int,
+        bodyFont: UIFont,
+        calloutFont: UIFont
+    ) {
+        if parts.count > 1 {
+            originalTitleLabel.font = calloutFont
+            originalTitleLabel.textColor = .flarePostSecondaryLabel
+            originalTitleLabel.numberOfLines = maxLinesPerPart
+            originalTitleLabel.text = parts[0]
+            originalTitleLabel.isHidden = false
+            titleBilingualDivider.isHidden = false
+            titleLabel.numberOfLines = maxLinesPerPart
+            titleLabel.attributedText = nil
+            titleLabel.font = bodyFont
+            titleLabel.textColor = .flareLabel
+            titleLabel.text = parts[1]
+        } else {
+            originalTitleLabel.text = nil
+            originalTitleLabel.isHidden = true
+            titleBilingualDivider.isHidden = true
+            titleLabel.numberOfLines = maxLinesPerPart
+            titleLabel.attributedText = nil
+            titleLabel.font = bodyFont
+            titleLabel.textColor = .flareLabel
+            titleLabel.text = parts[0]
+        }
+        titleLabel.isHidden = false
+    }
+
     @objc private func onRootTapped() {
         guard let feed else { return }
         feed.onClicked(ClickContext(launcher: makeLauncher()))
@@ -1461,45 +1806,173 @@ private final class GalleryFeedTileUIView: UIView {
 }
 
 private final class GalleryPlaceholderTileUIView: UIView {
+    private let stack = UIStackView()
     private let imageBlock = UIView()
+    private let captionStack = UIStackView()
+    private let captionBarRows: [UIView]
+    private let captionBarHeightConstraints: [NSLayoutConstraint]
+    private let authorRow = UIStackView()
     private let avatarBlock = UIView()
+    private let nameContainer = UIView()
     private let labelBlock = UIView()
+    private var avatarSizeConstraints: [NSLayoutConstraint] = []
+    private var imageAspectConstraint: NSLayoutConstraint?
+    private var labelHeightConstraint: NSLayoutConstraint?
+    private var labelWidthConstraint: NSLayoutConstraint?
+    private var appliedAuthorWidthFraction: CGFloat?
 
     override init(frame: CGRect) {
+        let barFractions: [CGFloat] = [1.0, 0.92, 0.68]
+        var rows: [UIView] = []
+        var heightConstraints: [NSLayoutConstraint] = []
+        for fraction in barFractions {
+            let row = UIView()
+            let bar = UIView()
+            bar.backgroundColor = .tertiarySystemFill
+            bar.layer.cornerRadius = 4
+            bar.translatesAutoresizingMaskIntoConstraints = false
+            row.addSubview(bar)
+            let heightConstraint = bar.heightAnchor.constraint(equalToConstant: 14)
+            heightConstraint.priority = .init(999)
+            let bottomConstraint = bar.bottomAnchor.constraint(equalTo: row.bottomAnchor)
+            bottomConstraint.priority = .init(999)
+            heightConstraints.append(heightConstraint)
+            NSLayoutConstraint.activate([
+                bar.topAnchor.constraint(equalTo: row.topAnchor),
+                bottomConstraint,
+                bar.leadingAnchor.constraint(equalTo: row.leadingAnchor),
+                bar.widthAnchor.constraint(equalTo: row.widthAnchor, multiplier: fraction),
+                heightConstraint,
+            ])
+            row.isHidden = true
+            rows.append(row)
+        }
+        captionBarRows = rows
+        captionBarHeightConstraints = heightConstraints
+
         super.init(frame: frame)
         backgroundColor = .secondarySystemGroupedBackground
         self.flareSetTextBackground(.secondarySystemGroupedBackground)
         layer.cornerRadius = 12
         clipsToBounds = true
 
-        imageBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        avatarBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        labelBlock.backgroundColor = UIColor.gray.withAlphaComponent(0.2)
-        avatarBlock.layer.cornerRadius = 10
-        labelBlock.layer.cornerRadius = 3
-        [imageBlock, avatarBlock, labelBlock].forEach {
-            $0.translatesAutoresizingMaskIntoConstraints = false
-            addSubview($0)
-        }
+        stack.axis = .vertical
+        stack.alignment = .fill
+        stack.distribution = .fill
+        stack.spacing = 0
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
         NSLayoutConstraint.activate([
-            imageBlock.topAnchor.constraint(equalTo: topAnchor),
-            imageBlock.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageBlock.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageBlock.heightAnchor.constraint(equalTo: imageBlock.widthAnchor),
-
-            avatarBlock.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 8),
-            avatarBlock.topAnchor.constraint(equalTo: imageBlock.bottomAnchor, constant: 6),
-            avatarBlock.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -6),
-            avatarBlock.widthAnchor.constraint(equalToConstant: 20),
-            avatarBlock.heightAnchor.constraint(equalToConstant: 20),
-
-            labelBlock.leadingAnchor.constraint(equalTo: avatarBlock.trailingAnchor, constant: 6),
-            labelBlock.centerYAnchor.constraint(equalTo: avatarBlock.centerYAnchor),
-            labelBlock.widthAnchor.constraint(equalToConstant: 58),
-            labelBlock.heightAnchor.constraint(equalToConstant: 10),
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+
+        imageBlock.backgroundColor = .tertiarySystemFill
+        stack.addArrangedSubview(imageBlock)
+
+        captionStack.axis = .vertical
+        captionStack.alignment = .fill
+        captionStack.spacing = 6
+        captionStack.isLayoutMarginsRelativeArrangement = true
+        captionStack.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 8, leading: 8, bottom: 4, trailing: 8)
+        captionBarRows.forEach { captionStack.addArrangedSubview($0) }
+        captionStack.isHidden = true
+        stack.addArrangedSubview(captionStack)
+
+        authorRow.axis = .horizontal
+        authorRow.alignment = .center
+        authorRow.spacing = 6
+        authorRow.isLayoutMarginsRelativeArrangement = true
+        authorRow.directionalLayoutMargins = NSDirectionalEdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8)
+        stack.addArrangedSubview(authorRow)
+
+        avatarBlock.backgroundColor = .tertiarySystemFill
+        avatarBlock.layer.cornerRadius = AvatarScaleRole.inline.baseSize / 2
+        avatarSizeConstraints = [
+            avatarBlock.widthAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+            avatarBlock.heightAnchor.constraint(equalToConstant: AvatarScaleRole.inline.baseSize),
+        ]
+        NSLayoutConstraint.activate(avatarSizeConstraints)
+        avatarBlock.setContentHuggingPriority(.required, for: .horizontal)
+        avatarBlock.setContentCompressionResistancePriority(.required, for: .horizontal)
+        authorRow.addArrangedSubview(avatarBlock)
+
+        nameContainer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        labelBlock.backgroundColor = .tertiarySystemFill
+        labelBlock.layer.cornerRadius = 4
+        labelBlock.translatesAutoresizingMaskIntoConstraints = false
+        nameContainer.addSubview(labelBlock)
+        let labelHeight = labelBlock.heightAnchor.constraint(equalToConstant: 11)
+        labelHeightConstraint = labelHeight
+        NSLayoutConstraint.activate([
+            labelBlock.topAnchor.constraint(equalTo: nameContainer.topAnchor),
+            labelBlock.bottomAnchor.constraint(equalTo: nameContainer.bottomAnchor),
+            labelBlock.leadingAnchor.constraint(equalTo: nameContainer.leadingAnchor),
+            labelHeight,
+        ])
+        authorRow.addArrangedSubview(nameContainer)
+
+        configure(variant: 0, appearance: GalleryUIKitAppearance(timeline: TimelineAppearance.companion.Default))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    func configure(variant: Int, appearance: GalleryUIKitAppearance) {
+        let traits = UITraitCollection(preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+        let authorFontSize = max(bodyFont.pointSize - 2, 1)
+        let bodyBarHeight = ceil(bodyFont.pointSize * 0.85)
+        let authorBarHeight = ceil(authorFontSize * 0.78)
+        let avatarSize = AvatarScaleRole.inline.scaledSize(for: appearance.preferredContentSizeCategory)
+
+        imageAspectConstraint?.isActive = false
+        imageAspectConstraint = nil
+        if appearance.showMedia {
+            imageBlock.isHidden = false
+            let ratio = GalleryPlaceholderMetrics.aspectRatio(for: variant)
+            let aspectConstraint = imageBlock.heightAnchor.constraint(equalTo: imageBlock.widthAnchor, multiplier: 1 / ratio)
+            aspectConstraint.priority = .init(999)
+            imageAspectConstraint = aspectConstraint
+            aspectConstraint.isActive = true
+        } else {
+            imageBlock.isHidden = true
+        }
+
+        let showCaption = GalleryPlaceholderMetrics.showsCaptionPlaceholder(
+            showMedia: appearance.showMedia,
+            galleryContentDisplay: appearance.galleryContentDisplay
+        )
+        captionStack.isHidden = !showCaption
+        captionStack.directionalLayoutMargins = NSDirectionalEdgeInsets(
+            top: 8,
+            leading: 8,
+            bottom: appearance.showMedia ? 4 : 8,
+            trailing: 8
+        )
+        captionBarHeightConstraints.forEach { $0.constant = bodyBarHeight }
+        if showCaption {
+            let lineCount = GalleryPlaceholderMetrics.captionLineCount(for: variant, showMedia: appearance.showMedia)
+            captionBarRows[0].isHidden = false
+            captionBarRows[1].isHidden = lineCount < 3
+            captionBarRows[2].isHidden = lineCount < 2
+        } else {
+            captionBarRows.forEach { $0.isHidden = true }
+        }
+
+        avatarSizeConstraints.forEach { $0.constant = avatarSize }
+        avatarBlock.layer.cornerRadius = appearance.avatarShape == .circle ? avatarSize / 2 : 8
+        labelHeightConstraint?.constant = authorBarHeight
+
+        let authorFraction = GalleryPlaceholderMetrics.authorWidthFraction(for: variant)
+        if appliedAuthorWidthFraction != authorFraction {
+            labelWidthConstraint?.isActive = false
+            let widthConstraint = labelBlock.widthAnchor.constraint(equalTo: nameContainer.widthAnchor, multiplier: authorFraction)
+            labelWidthConstraint = widthConstraint
+            widthConstraint.isActive = true
+            appliedAuthorWidthFraction = authorFraction
+        }
+    }
 }
 
 private final class GalleryNetworkImageView: NetworkImageView {
@@ -1555,13 +2028,6 @@ private final class GalleryEndFooterUIView: UIView {
         ])
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
-}
-
-private extension UIFont {
-    func bold() -> UIFont {
-        guard let descriptor = fontDescriptor.withSymbolicTraits(.traitBold) else { return self }
-        return UIFont(descriptor: descriptor, size: pointSize)
-    }
 }
 
 private extension TimelineContent {

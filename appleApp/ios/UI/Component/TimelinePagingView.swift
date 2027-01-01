@@ -15,6 +15,10 @@ struct UITimelinePagingView: View {
     let accessoryItems: [UITimelineCollectionViewAccessoryItem]
     let suppressInitialRefreshIndicator: Bool
     let columnPolicy: TimelineColumnPolicy
+    let contentKey: AnyHashable?
+    let retainsScrollPositionOnContentSwitch: Bool
+    let emptyState: TimelineEmptyState
+    let usesSemanticMessageIconTint: Bool
     let onIsAtTopChanged: (Bool) -> Void
     // 仅主页时间线开启：滚动时联动隐藏/显示顶栏+底栏。
     let autoHideChrome: Bool
@@ -28,6 +32,10 @@ struct UITimelinePagingView: View {
         accessoryItems: [UITimelineCollectionViewAccessoryItem] = [],
         suppressInitialRefreshIndicator: Bool = false,
         columnPolicy: TimelineColumnPolicy = .adaptive,
+        contentKey: AnyHashable? = nil,
+        retainsScrollPositionOnContentSwitch: Bool = true,
+        emptyState: TimelineEmptyState = .default,
+        usesSemanticMessageIconTint: Bool = false,
         onIsAtTopChanged: @escaping (Bool) -> Void = { _ in },
         autoHideChrome: Bool = false
     ) {
@@ -39,6 +47,10 @@ struct UITimelinePagingView: View {
         self.accessoryItems = accessoryItems
         self.suppressInitialRefreshIndicator = suppressInitialRefreshIndicator
         self.columnPolicy = columnPolicy
+        self.contentKey = contentKey
+        self.retainsScrollPositionOnContentSwitch = retainsScrollPositionOnContentSwitch
+        self.emptyState = emptyState
+        self.usesSemanticMessageIconTint = usesSemanticMessageIconTint
         self.onIsAtTopChanged = onIsAtTopChanged
         self.autoHideChrome = autoHideChrome
     }
@@ -62,6 +74,10 @@ struct UITimelinePagingView: View {
                     columnCount: columnPolicy.columnCount(for: proxy.size.width),
                     accessoryItems: accessoryItems,
                     suppressInitialRefreshIndicator: suppressInitialRefreshIndicator,
+                    contentKey: contentKey,
+                    retainsScrollPositionOnContentSwitch: retainsScrollPositionOnContentSwitch,
+                    emptyState: emptyState,
+                    usesSemanticMessageIconTint: usesSemanticMessageIconTint,
                     onIsAtTopChanged: onIsAtTopChanged,
                     autoHideChrome: autoHideChrome
                 )

@@ -5,28 +5,14 @@ import FlareAppleCore
 import KotlinSharedUI
 
 struct IOSTimelineListEnvironment: ViewModifier {
-    @StateObject private var accounts = KotlinPresenter(presenter: AccountsPresenter())
-    @State private var resolvedAccountKey = "pending"
-
-    private var accountKey: String? {
-        if case .success(let account) = onEnum(of: accounts.state.activeAccount) {
-            return String(describing: account.data.accountKey)
-        }
-        if case .success(let values) = onEnum(of: accounts.state.accounts), values.data.count == 0 {
-            return "guest"
-        }
-        return nil
-    }
+    @StateObject private var activeAccount = KotlinPresenter(presenter: ActiveAccountKeyPresenter())
 
     func body(content: Content) -> some View {
+        let accountKey = activeAccount.state.accountKey
         content
-            .environment(\.timelineAccountID, resolvedAccountKey)
-            .backportOnChange(of: accountKey, initial: true) { _, key in
-                guard let key, key != resolvedAccountKey else { return }
-                resolvedAccountKey = key
-            }
+            .environment(\.timelineAccountID, accountKey)
             .environment(\.timelineListRenderer, TimelineListRenderer {
-                IOSTimelineList(request: $0).id("\(resolvedAccountKey):\($0.key)")
+                IOSTimelineList(request: $0).id("\(accountKey):\($0.key)")
             })
     }
 }

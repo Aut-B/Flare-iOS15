@@ -84,8 +84,9 @@ struct FlareApp: App {
                     }
                     .modifier(IOSTimelineListEnvironment())
                     .ugoiraExportStatus()
-                    .backportOnChange(of: scenePhase) { _, phase in
+                    .backportOnChange(of: scenePhase, initial: true) { _, phase in
                         MediaCacheMaintenance.handleScenePhase(phase)
+                        PluginRuntimeLifecycleFacadeV1().setForeground(active: phase == .active)
                         if phase == .active {
                             checkForStaleBuild()
                         }
@@ -96,9 +97,16 @@ struct FlareApp: App {
                             showCrashBanner = false
                         }
                     }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+                        MediaProxy.shared.setRelayForeground(active: false)
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+                        MediaProxy.shared.setRelayForeground(active: true)
+                    }
                     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
                         // 内存告警：先清 Kingfisher 图片内存缓存（6S 峰值大头），再清插件运行时。
                         MediaCacheMaintenance.handleMemoryWarning()
+                        AppleSharedHelper.shared.onCacheDatabaseMemoryWarning()
                         Task.detached {
                             try? await PluginRuntimeLifecycleFacadeV1().onMemoryPressure()
                         }
@@ -156,6 +164,7 @@ struct FlareApp: App {
         // Kotlin 侧初始化是启动链路上最容易整段挂掉的一步（协程里抛异常就是进程
         // abort），这里前后各打一个阶段点，崩了能一眼看出是不是它。
         LaunchCrashTrace.stage(.kotlinInitialize)
+        AppleSharedHelper.shared.installSilentWebCookieRenewer(renewer: AppleSilentWebCookieRenewer.shared)
         AppleSharedHelper.shared.initialize(
             inAppNotification: SwiftInAppNotification.shared,
             swiftFormatter: Formatter.shared,
@@ -177,6 +186,8 @@ struct FlareApp: App {
             MediaViewerTestFixture()
         } else if ProcessInfo.processInfo.arguments.contains("--timeline-media-scroll-test") {
             TimelineMediaScrollTestFixture()
+        } else if ProcessInfo.processInfo.arguments.contains("--post-appearance-preview") {
+            PostAppearancePreview()
         } else {
             appRoot
         }

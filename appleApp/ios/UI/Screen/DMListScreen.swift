@@ -3,18 +3,25 @@ import FlareAppleUI
 @preconcurrency import KotlinSharedUI
 import FlareAppleCore
 import NavigationBackport
+import ImageIO
+import PhotosUI
+import SwiftUIBackports
+import UniformTypeIdentifiers
+import UIKit
 
 struct DMListScreen: View {
     let accountType: AccountType
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var presenter: KotlinPresenter<DMListState>
     var body: some View {
+        let avatarSize = AvatarScaleRole.post.scaledSize(for: dynamicTypeSize)
         List {
-            PagingView(data: presenter.state.items) { item in
-                NBNavigationLink(value: Route.dmConversation(accountType, item.key, item.users.count == 1 ? item.users.first?.name.innerText ?? String(localized: "direct_messages_title") : String(localized: "direct_messages_title"))) {
+            PagingView(data: presenter.state.items, id: { $0.id }) { item in
+                NBNavigationLink(value: Route.dmConversation(accountType, item.key, item.displayTitle?.innerText ?? String(localized: "direct_messages_title"))) {
                     HStack {
-                        if item.hasUser, let image = item.users.first?.avatar {
+                        if let image = item.displayAvatar {
                             AvatarView(data: image)
-                                .frame(width: 48, height: 48)
+                                .frame(width: avatarSize, height: avatarSize)
                         } else {
                             Image(fontAwesome: .list)
                         }
@@ -23,7 +30,10 @@ struct DMListScreen: View {
                             spacing: 8
                         ) {
                             HStack {
-                                if item.hasUser {
+                                if let title = item.title, !title.raw.isEmpty {
+                                    RichText(text: title)
+                                        .lineLimit(1)
+                                } else if item.hasUser {
                                     ForEach(item.users, id: \.key) { user in
                                         RichText(text: user.name)
                                             .lineLimit(1)
@@ -92,6 +102,7 @@ struct UserDMConversationScreen: View {
     var body: some View {
         StateView(state: presenter.state.roomKey) { roomKey in
             DMConversationScreen(accountType: accountType, roomKey: roomKey)
+                .id(roomKey)
         } errorContent: { error in
             ListErrorView(error: error) {
                 
@@ -103,37 +114,187 @@ struct UserDMConversationScreen: View {
 }
 
 struct DMConversationScreen: View {
-    @State private var inputText: String = ""
     @Environment(\.openURL) private var openURL
     @StateObject private var presenter: KotlinPresenter<DMConversationState>
     var body: some View {
+        let state = presenter.state
         DMConversationMessagesView(
-            data: presenter.state.items,
+            data: state.items,
             onRetry: { key in
-                presenter.state.retry(key: key)
+                state.retry(key: key)
             },
             onOpenURL: { url in
                 openURL(url)
             }
         )
-            .background(Color(.systemGroupedBackground))
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    TextField("dm_conversation_input_placeholder", text: $inputText)
-                        .padding()
-                    Button(action: {
-                        presenter.state.send(message: inputText)
-                        inputText = ""
-                    }) {
-                        Image(systemName: "paperplane.fill")
-                            .font(.title2)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(inputText.isEmpty)
-                    .accessibilityLabel(Text("agent_chat_send"))
+        .background(Color(.systemGroupedBackground))
+        .safeAreaInset(edge: .bottom) {
+            DMConversationInputBar(
+                canSendImage: state.canSendImage,
+                selectedImage: state.selectedImage,
+                isSendingImage: state.isSendingImage,
+                imageSendFailed: state.imageSendFailed,
+                onSelectImage: { file in
+                    state.selectImage(file: file)
+                },
+                onSendImage: {
+                    state.sendImage()
+                },
+                onSendText: { message in
+                    state.send(message: message)
                 }
-                .padding([.horizontal, .bottom])
+            )
+        }
+    }
+}
+
+private struct DMConversationInputBar: View {
+    let canSendImage: Bool
+    let selectedImage: FileItem?
+    let isSendingImage: Bool
+    let imageSendFailed: Bool
+    let onSelectImage: (FileItem?) -> Void
+    let onSendImage: () -> Void
+    let onSendText: (String) -> Void
+
+    @State private var inputText: String = ""
+    @State private var pickedImage: BackportPhotosPickerItem?
+    @State private var imageImportFailed = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if canSendImage {
+                imageAttachment
             }
+            HStack {
+                if canSendImage {
+                    BackportPhotosPicker(selection: $pickedImage, matching: .images) {
+                        Image(systemName: "photo")
+                    }
+                    .backport
+                    .glassButtonStyle()
+                    .disabled(attachmentBusy)
+                    .accessibilityLabel(Text("dm_add_image"))
+                }
+                TextField("dm_conversation_input_placeholder", text: $inputText)
+                    .padding()
+                    .backport
+                    .glassEffect(.regularInteractive, in: .capsule, fallbackBackground: .regularMaterial)
+                Button(action: send) {
+                    Image(systemName: "paperplane.fill")
+                        .font(.title2)
+                }
+                .backport
+                .glassProminentButtonStyle()
+                .disabled(attachmentBusy || (selectedImage == nil && inputText.isEmpty))
+                .accessibilityLabel(Text("agent_chat_send"))
+            }
+            .backport
+            .glassEffectContainer()
+        }
+        .padding([.horizontal, .bottom])
+        .task(id: pickedImage) {
+            await loadPickedImage()
+        }
+        .onDisappear {
+            pickedImage = nil
+        }
+        .backportOnChange(of: attachmentStatus) { _, status in
+            if let status {
+                UIAccessibility.post(notification: .announcement, argument: status)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var imageAttachment: some View {
+        if let file = selectedImage {
+            HStack {
+                Label(file.name ?? String(localized: "dm_image_attached"), systemImage: "photo")
+                    .lineLimit(1)
+                Button {
+                    onSelectImage(nil)
+                    imageImportFailed = false
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .disabled(attachmentBusy)
+                .accessibilityLabel(Text("dm_remove_image"))
+            }
+            .font(.subheadline)
+        }
+        if let attachmentStatus {
+            if attachmentBusy {
+                ProgressView(attachmentStatus)
+                    .controlSize(.small)
+            } else {
+                Text(attachmentStatus)
+                    .font(.caption)
+                    .foregroundStyle(Color.red)
+            }
+        }
+    }
+
+    private var attachmentBusy: Bool {
+        pickedImage != nil || isSendingImage
+    }
+
+    private var attachmentStatus: String? {
+        guard canSendImage else { return nil }
+        if isSendingImage { return String(localized: "dm_sending") }
+        if pickedImage != nil { return String(localized: "#loading") }
+        if imageImportFailed { return String(localized: "import_error") }
+        if imageSendFailed { return String(localized: "dm_image_send_failed") }
+        return nil
+    }
+
+    private func loadPickedImage() async {
+        guard let item = pickedImage else { return }
+        let outcome: Result<ComposeMediaFile, Error> = await withCheckedContinuation { continuation in
+            item.loadFile { result in
+                let outcome: Result<ComposeMediaFile, Error>
+                do {
+                    guard let url = try result.get() else {
+                        throw CocoaError(.fileReadUnknown)
+                    }
+                    outcome = .success(try ComposeMediaFile(copying: url))
+                } catch {
+                    outcome = .failure(error)
+                }
+                continuation.resume(returning: outcome)
+            }
+        }
+        guard !Task.isCancelled, pickedImage == item else { return }
+        pickedImage = nil
+        switch outcome {
+        case let .success(file):
+            imageImportFailed = false
+            guard canSendImage else { return }
+            let source = CGImageSourceCreateWithURL(file.url as CFURL, nil)
+            let mimeType = source
+                .flatMap { CGImageSourceGetType($0) }
+                .flatMap { UTType($0 as String) }
+                ?.preferredMIMEType
+            onSelectImage(FileItem(
+                name: file.url.lastPathComponent,
+                pathProvider: { @Sendable [file = file] in file.url.path },
+                type: .image,
+                mimeType: mimeType
+            ))
+        case .failure:
+            imageImportFailed = true
+        }
+    }
+
+    private func send() {
+        guard !attachmentBusy else { return }
+        if selectedImage != nil {
+            imageImportFailed = false
+            onSendImage()
+        } else if !inputText.isEmpty {
+            onSendText(inputText)
+            inputText = ""
+        }
     }
 }
 

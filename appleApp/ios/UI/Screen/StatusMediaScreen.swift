@@ -115,37 +115,6 @@ extension StatusMediaScreen {
     }
 }
 
-@MainActor
-enum MediaOrientationController {
-    static func setLandscape(_ enabled: Bool) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }) else {
-            return
-        }
-
-        let orientations: UIInterfaceOrientationMask = enabled ? .landscapeRight : .portrait
-        if #available(iOS 16.0, *) {
-            scene.mediaKeyWindow?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
-            scene.requestGeometryUpdate(.iOS(interfaceOrientations: orientations)) { error in
-                print("Media orientation request failed: \(error)")
-            }
-        } else {
-            // iOS 15 回退：requestGeometryUpdate 是 iOS 16 API。走 UIDevice 的方向 KVC
-            // + attemptRotationToDeviceOrientation，效果等价。
-            let deviceOrientation: UIInterfaceOrientation = enabled ? .landscapeRight : .portrait
-            UIDevice.current.setValue(deviceOrientation.rawValue, forKey: "orientation")
-            UIViewController.attemptRotationToDeviceOrientation()
-        }
-    }
-}
-
-private extension UIWindowScene {
-    var mediaKeyWindow: UIWindow? {
-        windows.first { $0.isKeyWindow }
-    }
-}
-
 struct AdaptiveKFImage: View {
     let data: any UiMedia
     let placeholder: UiMedia?

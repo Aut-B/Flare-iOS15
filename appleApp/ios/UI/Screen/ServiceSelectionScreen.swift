@@ -183,6 +183,7 @@ struct ServiceSelectionScreen: View {
     private func instanceInputView(state: ServiceSelectState) -> some View {
         TextField(ServiceSelectCopy.instancePlaceholder, text: $instanceInput)
             .textInputAutocapitalization(.never)
+            .autocorrectionDisabled()
             .keyboardType(.URL)
             .submitLabel(.done)
             .disabled(state.loading)
@@ -474,7 +475,6 @@ struct LoginPanel: View {
 private struct LoginFlowView: View {
     @StateObject private var presenter: KotlinPresenter<LoginFlowPresenterState>
     @State private var qrContent: String?
-    @State private var webCookieUrl: String?
     /// cookie 类平台（X / Instagram / 小红书）在 iOS 15 的 WebView 上走不完登录
     /// —— 6s 这类老机器连登录页都加载不出来。这里提供「粘贴会话 Cookie」的替代入口：
     /// 用户在别处登录后导出 Cookie 贴进来，直接喂给既有的 `canResume` / `resume`，
@@ -482,8 +482,8 @@ private struct LoginFlowView: View {
     @State private var pasteCookie = ""
     @State private var pasteError: String?
     let cookieHint: CookieLoginHint?
-    @State private var webCookieProbes: [LoginCookieProbe] = []
-    @State private var checkingCookies = false
+    @State private var webLogin: WebLoginSession?
+    @State private var webCookieCheck = WebLoginSession.CookieCheck()
 
     init(handler: @escaping () -> LoginMethodHandler, cookieHint: CookieLoginHint? = nil) {
         self._presenter = .init(wrappedValue: .init(presenter: LoginFlowPresenter(handler: handler())))
@@ -503,7 +503,15 @@ private struct LoginFlowView: View {
                 .transition(ServiceSelectionAnimation.inline)
             }
 
-            if let qrContent, !presenter.state.flowState.loading, presenter.state.flowState.error == nil {
+            if let qr = presenter.state.flowState.qrCode {
+                if let content = qr.content {
+                    QRLoginView(content: content, qrCode: qr)
+                        .transition(ServiceSelectionAnimation.panel)
+                } else {
+                    Text(ServiceSelectCopy.pluginQRExpired)
+                        .multilineTextAlignment(.center)
+                }
+            } else if let qrContent, !presenter.state.flowState.loading, presenter.state.flowState.error == nil {
                 QRLoginView(content: qrContent)
                     .transition(ServiceSelectionAnimation.panel)
             }
@@ -591,23 +599,24 @@ private struct LoginFlowView: View {
             await collectEffects()
         }
         .sheet(isPresented: Binding(
-            get: { webCookieUrl != nil },
+            get: { webLogin != nil },
             set: { value in
                 if !value {
-                    webCookieUrl = nil
+                    closeWebLogin()
                 }
             }
         )) {
-            if let webCookieUrl {
+            if let webLogin {
                 if #available(iOS 26.0, *) {
-                    WebLoginScreen(onCookie: { cookies in
-                        checkCookies(cookies, sourceUrl: webCookieUrl)
-                    }, url: webCookieUrl)
+                    WebLoginScreen(session: webLogin)
                 } else {
-                    BackportWebLoginScreen(onCookie: { cookies in
-                        checkCookies(cookies, sourceUrl: webCookieUrl)
-                    }, url: webCookieUrl)
+                    BackportWebLoginScreen(session: webLogin)
                 }
+            }
+        }
+        .backportOnChange(of: webLogin?.completed) { _, completed in
+            if completed == true {
+                closeWebLogin()
             }
         }
     }
@@ -622,22 +631,26 @@ private struct LoginFlowView: View {
                     qrContent = showQr.content
                 }
             case .openWebCookieLogin(let webCookie):
-                webCookieProbes = webCookie.probes
-                webCookieUrl = webCookie.url
+                // Built-in requests can repeat before the sheet appears. Plugin attempts carry probes.
+                if webCookie.probes.isEmpty, webLogin?.url == webCookie.url { continue }
+                closeWebLogin()
+                let presenter = presenter
+                webLogin = WebLoginSession(url: webCookie.url, cookieCheck: webCookieCheck) { cookies, userAgent in
+                    let snapshot = loginCookieSnapshot(
+                        cookies: cookies,
+                        probes: webCookie.probes,
+                        fallbackUrl: webCookie.url,
+                        userAgent: userAgent
+                    )
+                    return (try? await presenter.state.checkCookies(snapshot: snapshot)) == true
+                }
             }
         }
     }
 
-    private func checkCookies(_ cookies: [HTTPCookie], sourceUrl: String) {
-        Task { @MainActor in
-            guard !checkingCookies else { return }
-            checkingCookies = true
-            defer { checkingCookies = false }
-            let snapshot = loginCookieSnapshot(cookies: cookies, probes: webCookieProbes, fallbackUrl: sourceUrl)
-            if (try? await presenter.state.checkCookies(snapshot: snapshot)) == true {
-                webCookieUrl = nil
-            }
-        }
+    private func closeWebLogin() {
+        webLogin?.close()
+        webLogin = nil
     }
 
     private func progressButtonLabel(title: String, isLoading: Bool) -> some View {
@@ -806,6 +819,7 @@ private struct LoginFieldView: View {
             default:
                 TextField(field.label.text, text: $value)
                     .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
                     .textContentType(field.id == "username" ? .username : nil)
             }
         }
@@ -824,30 +838,35 @@ private struct LoginFieldView: View {
 
 private struct QRLoginView: View {
     let content: String
+    var qrCode: LoginQrCode? = nil
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(ServiceSelectCopy.nostrQRHint)
+            Text(qrCode.map { $0.hint?.text ?? ServiceSelectCopy.pluginQRHint } ?? ServiceSelectCopy.nostrQRHint)
                 .font(.caption)
                 .flareSecondaryText()
                 .multilineTextAlignment(.center)
             QRCodeView(text: content)
                 .frame(width: 220, height: 220)
                 .background(.white, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel(qrCode == nil ? ServiceSelectCopy.nostrQRLinkLabel : ServiceSelectCopy.pluginQRLabel)
             HStack(spacing: 8) {
                 ProgressView()
                     .controlSize(.small)
-                Text(ServiceSelectCopy.nostrQRWaiting)
+                Text(qrCode.map { $0.scanned ? ServiceSelectCopy.pluginQRScanned : ServiceSelectCopy.pluginQRWaiting }
+                    ?? ServiceSelectCopy.nostrQRWaiting)
                     .font(.caption)
             }
-            Text(ServiceSelectCopy.nostrQRLinkLabel)
-                .font(.caption)
-                .flareSecondaryText()
-            Text(content)
-                .font(.caption2)
-                .textSelection(.enabled)
-                .multilineTextAlignment(.center)
-                .lineLimit(4)
+            if qrCode == nil {
+                Text(ServiceSelectCopy.nostrQRLinkLabel)
+                    .font(.caption)
+                    .flareSecondaryText()
+                Text(content)
+                    .font(.caption2)
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(4)
+            }
         }
     }
 }
@@ -952,6 +971,11 @@ private enum ServiceSelectCopy {
     static let nostrQRHint = String(localized: "nostr_login_qr_hint", defaultValue: "Scan with Amber, Alby, or another Nostr Connect signer.")
     static let nostrQRWaiting = String(localized: "nostr_login_qr_waiting", defaultValue: "Waiting for signer approval...")
     static let nostrQRLinkLabel = String(localized: "nostr_login_qr_link_label", defaultValue: "Nostr Connect link")
+    static let pluginQRHint = localizedPresentationString("plugin_login_qr_hint", fallback: "Scan this code with your phone.")
+    static let pluginQRLabel = localizedPresentationString("plugin_login_qr_label", fallback: "Sign-in QR code")
+    static let pluginQRWaiting = localizedPresentationString("plugin_login_qr_waiting", fallback: "Waiting for you to scan…")
+    static let pluginQRScanned = localizedPresentationString("plugin_login_qr_scanned", fallback: "Confirm sign-in on your phone.")
+    static let pluginQRExpired = localizedPresentationString("plugin_login_qr_expired", fallback: "This QR code has expired.")
     static let eulaPrivacyPolicy = String(localized: "eula_privacy_policy", defaultValue: "EULA and Privacy Policy")
     static let loginAgreementPrefix = String(localized: "login_agreement_prefix", defaultValue: "By logging in, you agree to the ")
     static let loginExpired = String(localized: "login_expired", defaultValue: "Login session expired")

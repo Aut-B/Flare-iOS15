@@ -133,7 +133,6 @@ struct HomeTimelineScreen: View {
     @State private var isInstagramSelected = false
     @Namespace private var selectedTabIndicatorNamespace
     @StateObject private var presenter: KotlinPresenter<HomeTimelineWithTabsPresenterState>
-    @StateObject private var activeAccountPresenter = KotlinPresenter(presenter: ActiveAccountPresenter())
     @StateObject private var loggedInPresenter = KotlinPresenter(presenter: LoggedInPresenter())
     @StateObject private var canComposePresenter = KotlinPresenter(presenter: CanComposePresenter())
     @StateObject private var changeLogPresenter: KotlinPresenter<ChangeLogPresenterState>
@@ -290,6 +289,7 @@ struct HomeTimelineScreen: View {
                                                             .scaledToFit()
                                                     }
                                                     .labelStyle(.titleAndIcon)
+                                                    .opacity(resolvedTab?.id == item.id ? 1 : 0.65)
                                                 }
                                             case .instagram:
                                                 Toggle(isOn: Binding(get: {
@@ -407,6 +407,7 @@ struct HomeTimelineScreen: View {
                                         .animation(.interactiveSpring(response: 0.25, dampingFraction: 0.85), value: selectedTabId)
                                         .animation(.interactiveSpring(response: 0.25, dampingFraction: 0.85), value: isInstagramSelected)
                                     }
+                                    .clipped()
                                 }
                             }
                             ToolbarItem(placement: .primaryAction) {
@@ -484,14 +485,14 @@ struct HomeTimelineScreen: View {
                     // 透明底负责撑出整个可点区域，视觉内容浮在它上面。
                     Color.clear
                         .frame(width: 30, height: 30)
-                    StateView(state: activeAccountPresenter.state.user) { user in
+                    StateView(state: presenter.state.user) { user in
                         if user.avatar == nil {
                             Image(fontAwesome: .gear)
                         } else {
                             if #available(iOS 26.0, *) {
-                                AvatarView(data: user.avatar?.url, customHeader: user.avatar?.customHeaders)
+                                AvatarView(data: user.avatar)
                             } else {
-                                AvatarView(data: user.avatar?.url, customHeader: user.avatar?.customHeaders)
+                                AvatarView(data: user.avatar)
                                     .frame(width: 24, height: 24)
                             }
                         }
@@ -524,7 +525,6 @@ struct HomeTimelineScreen: View {
                 toCompose()
             } label: {
                 Image(fontAwesome: .penToSquare)
-                    .font(.title2)
             }
             .accessibilityLabel(Text("compose_title_new"))
         }

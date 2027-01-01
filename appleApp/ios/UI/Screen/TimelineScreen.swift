@@ -16,6 +16,7 @@ struct TimelineScreen: View {
     // iOS 15 回退：@Observable 不可用，presenter 以 @StateObject 持有（part 6 修复）。
     @StateObject var presenter: KotlinPresenter<TimelineItemPresenterState>
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.tabBarNotificationCenter) private var tabBarNotificationCenter
     @State private var isAtTop = true
     @State private var isTabRefreshInFlight = false
     init(
@@ -75,7 +76,7 @@ struct TimelineScreen: View {
             .refreshable {
                 try? await presenter.state.refreshSuspend()
             }
-            .onReceive(NotificationCenter.default.publisher(for: .tabDoubleTapped)) { notification in
+            .onReceive((tabBarNotificationCenter ?? .default).publisher(for: .tabDoubleTapped)) { notification in
                 guard notification.object as? String == HomeTabsPresenterStateHomeTabs.home.name.lowercased(),
                       isHomeTimeline, isAtTop, !isTabRefreshInFlight,
                       !presenter.state.isRefreshing else { return }
@@ -107,5 +108,31 @@ struct ListTimelineScreen:  View {
     let tabItem: UiTimelineTabItem
     var body: some View {
         TimelineScreen(tabItem: tabItem)
+    }
+}
+
+struct TimelinePageScreen: View {
+    let page: DeeplinkRoute.TimelinePage
+    @Environment(\.timelineAppearance) private var timelineAppearance
+    @StateObject private var presenter: KotlinPresenter<TimelinePagePresenterState>
+
+    init(page: DeeplinkRoute.TimelinePage) {
+        self.page = page
+        _presenter = .init(wrappedValue: .init(presenter: TimelinePagePresenter(page: page)))
+    }
+
+    var body: some View {
+        UITimelinePagingView(
+            data: presenter.state.listState,
+            detailStatusKey: page.detailStatusKey,
+            key: presenter.key,
+            allowGalleryMode: TimelinePagePresenter.companion.allowsGalleryMode(page: page),
+            columnPolicy: .single
+        )
+        .environment(\.timelineAppearance, TimelinePagePresenter.companion.appearance(base: timelineAppearance, page: page))
+        .navigationTitle(page.title.text)
+        .refreshable { try? await presenter.state.refreshSuspend() }
+        .onAppear { presenter.state.setActive(active: true) }
+        .onDisappear { presenter.state.setActive(active: false) }
     }
 }

@@ -19,12 +19,19 @@ enum MediaCacheMaintenance {
         let constrained = ProcessInfo.processInfo.physicalMemory <= 2 * 1024 * 1024 * 1024
         return UInt(constrained ? 256 : 512) * mebibyte
     }
+    nonisolated static let kingfisherMemoryLimitCap: Int = 192 * 1024 * 1024
+    static let kingfisherMemoryExpirationSeconds: TimeInterval = 15 * 60
     private static let videoCheckInterval: TimeInterval = 24 * 60 * 60
     private static let lastVideoCheckKey = "mediaCacheMaintenance.lastVideoCacheCheck"
     private static var isVideoCheckRunning = false
 
+    nonisolated static func memoryCostLimit(forPhysicalMemory bytes: UInt64) -> Int {
+        Int(min(bytes / 5, UInt64(kingfisherMemoryLimitCap)))
+    }
+
     static func configure() {
         let cache = KingfisherManager.shared.cache
+        cache.memoryStorage.config.expiration = .seconds(kingfisherMemoryExpirationSeconds)
         cache.diskStorage.config.sizeLimit = kingfisherDiskLimit
         let retentionDays = 14
         cache.diskStorage.config.expiration = .days(retentionDays)
@@ -100,6 +107,7 @@ enum MediaCacheMaintenance {
     static func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .background:
+            AppleSharedHelper.shared.onCacheDatabaseBackground()
             trimVideoCacheIfNeeded()
         case .active:
             // 回前台：网页/图片缓存超过 150MB 自动清一次（保 cookie / 登录态）。
