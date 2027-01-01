@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>FlarePhoneLite</key>
-	<string>$(FLARE_PHONE_LITE)</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Flare connects to your configured proxy servers and local media playback service.</string>
     <key>NSAppTransportSecurity</key>
@@ -53,12 +51,8 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
-	<key>UIFileSharingEnabled</key>
-	<true/>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Flare requesting the ability to add to the photo library</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于在你发帖选择照片时读取你选中的那张照片用于上传，不会读取或上传整本相册</string>
+	<string>Flare adds the photos and videos you save to your photo library.</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

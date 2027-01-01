@@ -1,347 +1,178 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
-    "https://github.com/DimensionDev/Flare" : {
-      "comment" : "A link to the repository of the Flare app.",
+    "profile_tab_clips" : {
       "localizations" : {
-        "af" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
+            "value" : "Clips"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
+            "value" : "合集"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "https://github.com/DimensionDev/Flare"
+            "value" : "合集"
           }
         }
       }
     },
-    "screenshot_action" : {
+    "profile_tab_gallery" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Screenshot"
+            "value" : "Gallery"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\u622a\u56fe"
+            "value" : "画廊"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\u622a\u5716"
+            "value" : "畫廊"
           }
         }
       }
     },
-    "screenshot_comments_done" : {
-      "extractionState" : "manual",
+    "profile_tab_novels" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Done"
+            "value" : "Novels"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完成"
+            "value" : "小说"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完成"
+            "value" : "小說"
           }
         }
       }
     },
-    "screenshot_comments_loading" : {
-      "extractionState" : "manual",
+    "profile_tab_original" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Loading comments…"
+            "value" : "Original"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在加载评论…"
+            "value" : "原创"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在載入評論…"
+            "value" : "原創"
           }
         }
       }
     },
-    "screenshot_comments_none" : {
-      "extractionState" : "manual",
+    "profile_tab_pages" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "None"
+            "value" : "Pages"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不包含"
+            "value" : "页面"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "不包含"
+            "value" : "頁面"
           }
         }
       }
     },
-    "screenshot_comments_pick" : {
-      "extractionState" : "manual",
+    "profile_tab_plans" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Include comments"
+            "value" : "Plans"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含评论"
+            "value" : "方案"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "包含評論"
+            "value" : "方案"
           }
         }
       }
     },
-    "screenshot_comments_selected" : {
-      "extractionState" : "manual",
+    "profile_tab_starter_packs" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%ld selected"
+            "value" : "Starter Packs"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已选 %ld 条"
+            "value" : "入门包"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已選 %ld 條"
+            "value" : "入門包"
           }
         }
       }
     },
-    "screenshot_comments_title" : {
-      "extractionState" : "manual",
+    "profile_tab_videos" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose comments"
+            "value" : "Videos"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选择评论"
+            "value" : "视频"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇評論"
+            "value" : "影片"
           }
         }
       }
@@ -408,6 +239,72 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "依時間"
+          }
+        }
+      }
+    },
+    "reply_preview_view_all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View all replies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部回覆"
+          }
+        }
+      }
+    },
+    "reply_preview_view_all_count %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View all replies (%lld)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部 %lld 条回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部 %lld 則回覆"
+          }
+        }
+      }
+    },
+    "reply_preview_show_more" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show more replies"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示更多回复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示更多回覆"
           }
         }
       }
@@ -632,6 +529,248 @@
         }
       }
     },
+    "search_tab_users" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Users"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用户"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用者"
+          }
+        }
+      }
+    },
+    "search_tab_hashtags" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hashtags"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "话题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標籤"
+          }
+        }
+      }
+    },
+    "search_filter_top" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "热门"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "熱門"
+          }
+        }
+      }
+    },
+    "search_filter_latest" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Latest"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新"
+          }
+        }
+      }
+    },
+    "search_tab_creators" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Creators"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "创作者"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "創作者"
+          }
+        }
+      }
+    },
+    "search_filter_realtime" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Realtime"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "实时"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "即時"
+          }
+        }
+      }
+    },
+    "search_recent_accounts" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent accounts"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近搜索的账号"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近搜尋的帳號"
+          }
+        }
+      }
+    },
+    "search_recent_keywords" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent searches"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近搜索"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近搜尋"
+          }
+        }
+      }
+    },
+    "search_clear_all" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear All"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除全部"
+          }
+        }
+      }
+    },
+    "search_for_query" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋「%@」"
+          }
+        }
+      }
+    },
+    "search_ask_ai_query" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask AI about “%@”"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 AI 提问“%@”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向 AI 提問「%@」"
+          }
+        }
+      }
+    },
     "status_detail_filter_empty" : {
       "localizations" : {
         "en" : {
@@ -826,6 +965,396 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重試儲存帳號"
+          }
+        }
+      }
+    },
+    "plugin_local_import" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local import"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本地导入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本機匯入"
+          }
+        },
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plaaslik ingevoer"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استيراد محلي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локално импортиране"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importació local"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Místní import"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokal import"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokaler Import"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Τοπική εισαγωγή"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paikallinen tuonti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import local"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ייבוא מקומי"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helyi importálás"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importazione locale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ローカルから読み込み"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로컬에서 가져옴"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokal import"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokale import"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import lokalny"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importação local"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Importação local"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Import local"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальный импорт"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локални увоз"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lokal import"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerel içe aktarma"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Локальний імпорт"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nhập từ thiết bị"
+          }
+        }
+      }
+    },
+    "plugin_updated_at %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新于 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更新於 %@"
+          }
+        },
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bygewerk op %@"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "آخر تحديث في %@"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Актуализирано на %@"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualitzat el %@"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualizováno %@"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opdateret %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktualisiert am %@"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενημερώθηκε στις %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Päivitetty %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis à jour le %@"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "עודכן ב־%@"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frissítve: %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornato il %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 更新"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 업데이트"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oppdatert %@"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bijgewerkt op %@"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zaktualizowano %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizado em %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizado em %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualizat la %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Обновлено %@"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ажурирано %@"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uppdaterad %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Güncellenme tarihi: %@"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Оновлено %@"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cập nhật ngày %@"
+          }
+        }
+      }
+    },
+    "plugin_marketplace_community_notice" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plugins in the marketplace are created by third-party community developers and are not official. Review the source repository before installing."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插件市场收录的插件均由社区第三方开发，并非官方出品。安装前请核对来源仓库。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外掛市集收錄的外掛均由社群第三方開發，並非官方出品。安裝前請核對來源儲存庫。"
           }
         }
       }
@@ -9316,473 +9845,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chưa thêm tài khoản nào"
-          }
-        }
-      }
-    },
-    "status_edit_done": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Post updated"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已更新，下拉刷新后可见"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "已更新，下拉重新整理後可見"}}
-      }
-    },
-    "status_edit_hint": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Only the text is changed. Visibility and media stay as they are."}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "只改正文，可见范围和附件保持原样"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "只改正文，可見範圍和附件保持原樣"}}
-      }
-    },
-    "status_edit_loading": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Loading original text…"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取原文…"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "正在讀取原文…"}}
-      }
-    },
-    "status_edit_save": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Save"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "保存"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "儲存"}}
-      }
-    },
-    "status_edit_title": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Edit post"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑帖子"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "編輯貼文"}}
-      }
-    },
-    "status_ip_location" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IP location"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IP 属地"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "IP 屬地"
-          }
-        }
-      }
-    },
-    "status_manage_delete_confirm" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete this post?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "确定删除这条微博？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "確定刪除這條微博？"
-          }
-        }
-      }
-    },
-    "status_manage_done_pin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pinned. Pull to refresh."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已置顶，下拉刷新后可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已置頂，下拉重新整理後可見"
-          }
-        }
-      }
-    },
-    "status_manage_done_unpin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unpinned. Pull to refresh."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已取消置顶，下拉刷新后可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已取消置頂，下拉重新整理後可見"
-          }
-        }
-      }
-    },
-    "status_manage_done_visibility" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visibility updated. Pull to refresh."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可见范围已修改，下拉刷新后可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "可見範圍已修改，下拉重新整理後可見"
-          }
-        }
-      }
-    },
-    "status_manage_edit": {
-      "localizations": {
-        "en": {"stringUnit": {"state": "translated", "value": "Edit post"}},
-        "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑帖子"}},
-        "zh-Hant": {"stringUnit": {"state": "translated", "value": "編輯貼文"}}
-      }
-    },
-    "status_manage_failed" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Action failed"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "操作失败"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "操作失敗"
-          }
-        }
-      }
-    },
-    "status_manage_pin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pin to top"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置顶"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置頂"
-          }
-        }
-      }
-    },
-    "status_manage_title" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Post options"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "帖子设置"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼文設定"
-          }
-        }
-      }
-    },
-    "status_manage_unpin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unpin"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消置顶"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "取消置頂"
-          }
-        }
-      }
-    },
-    "status_manage_visibility_followers" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visible to followers"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "粉丝可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "粉絲可見"
-          }
-        }
-      }
-    },
-    "status_manage_visibility_mutual" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Visible to mutual followers"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "好友可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "好友可見"
-          }
-        }
-      }
-    },
-    "status_manage_visibility_private" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only me"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅自己可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅自己可見"
-          }
-        }
-      }
-    },
-    "status_manage_visibility_public" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Public (everyone)"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "公开（所有人可见）"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "公開（所有人可見）"
-          }
-        }
-      }
-    },
-    "status_visibility_fans" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fans only"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅粉丝可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅粉絲可見"
-          }
-        }
-      }
-    },
-    "status_visibility_fans_description" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only your fans can see this post"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有粉丝可以看到这条微博"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有粉絲可以看到這條微博"
-          }
-        }
-      }
-    },
-    "status_visibility_mutual" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mutual"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "互相关注"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "互相關注"
-          }
-        }
-      }
-    },
-    "status_visibility_mutual_description" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only people you follow back can see this post"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有互相关注的人可以看到这条微博"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有互相關注的人可以看到這條微博"
-          }
-        }
-      }
-    },
-    "status_visibility_private" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only me"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅自己可见"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "僅自己可見"
-          }
-        }
-      }
-    },
-    "status_visibility_private_description" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only you can see this post"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有自己可以看到这条微博"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有自己可以看到這條微博"
           }
         }
       }
@@ -26288,6 +26350,34 @@
       }
     }
   },
+  "plugin_install_auto_add_tabs": {
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Automatically add default tabs after installing"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "安装后自动添加默认标签页"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "安裝後自動新增預設分頁"
+        }
+      },
+      "ja": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "インストール後にデフォルトタブを自動追加"
+        }
+      }
+    }
+  },
   "plugin_confirm_install": {
     "localizations": {
       "en": {
@@ -29782,6 +29872,236 @@
         "stringUnit": {
           "state": "translated",
           "value": "登入期間存取 %1$@"
+        }
+      }
+    }
+  },
+  "plugin_permission_timeline_post_access": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Read displayed timeline posts to attach widgets, which may send post content to permitted network origins"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "读取时间线中显示的帖子以附加小组件，帖子内容可能会发送到允许访问的网络来源"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "讀取時間軸中顯示的貼文以附加小工具，貼文內容可能會傳送到允許存取的網路來源"
+        }
+      }
+    }
+  },
+  "plugin_timeline_processor_toggle": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Timeline post widgets"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "时间线帖子小组件"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "時間軸貼文小工具"
+        }
+      }
+    }
+  },
+  "plugin_widget_copy": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Copy"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "复制"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "複製"
+        }
+      }
+    }
+  },
+  "plugin_widget_page_indicator": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Page %1$lld of %2$lld"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "第 %1$lld 页，共 %2$lld 页"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "第 %1$lld 頁，共 %2$lld 頁"
+        }
+      }
+    }
+  },
+  "plugin_widget_refresh": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Refresh"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "刷新"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "重新整理"
+        }
+      }
+    }
+  },
+  "plugin_widget_sparkline_falling": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Falling trend"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "下降趋势"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "下降趨勢"
+        }
+      }
+    }
+  },
+  "plugin_widget_sparkline_flat": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Flat trend"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "持平趋势"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "持平趨勢"
+        }
+      }
+    }
+  },
+  "plugin_widget_sparkline_fluctuating": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Fluctuating trend"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "波动趋势"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "波動趨勢"
+        }
+      }
+    }
+  },
+  "plugin_widget_sparkline_range": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Low %1$@, high %2$@"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "最低 %1$@，最高 %2$@"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "最低 %1$@，最高 %2$@"
+        }
+      }
+    }
+  },
+  "plugin_widget_sparkline_rising": {
+    "extractionState": "manual",
+    "localizations": {
+      "en": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "Rising trend"
+        }
+      },
+      "zh-Hans": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "上升趋势"
+        }
+      },
+      "zh-Hant": {
+        "stringUnit": {
+          "state": "translated",
+          "value": "上升趨勢"
         }
       }
     }
@@ -36397,6 +36717,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重試"
+          }
+        }
+      }
+    },
+    "share_image_too_large" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The image is too long to share."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "图片过长，无法分享。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖片過長，無法分享。"
+          }
+        }
+      }
+    },
+    "share_image_render_failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to prepare the image. Please try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法准备图片，请重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法準備圖片，請重試。"
           }
         }
       }
@@ -58753,6 +59117,116 @@
         }
       }
     },
+    "appearance_gallery_content_display" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gallery text content"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "画廊文字内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "畫廊文字內容"
+          }
+        }
+      }
+    },
+    "appearance_gallery_content_display_auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
+    "appearance_gallery_content_display_description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose whether to show post text under media in gallery mode"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择画廊模式下是否在媒体下方显示文字内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇畫廊模式下是否在媒體下方顯示文字內容"
+          }
+        }
+      }
+    },
+    "appearance_gallery_content_display_hide" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱藏"
+          }
+        }
+      }
+    },
+    "appearance_gallery_content_display_show" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示"
+          }
+        }
+      }
+    },
     "appearance_in_app_browser" : {
       "localizations" : {
         "af" : {
@@ -60777,6 +61251,28 @@
         }
       }
     },
+    "appearance_media_layout_auto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動"
+          }
+        }
+      }
+    },
     "appearance_media_layout_carousel" : {
       "localizations" : {
         "en" : {
@@ -61325,6 +61821,54 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lưới"
+          }
+        }
+      }
+    },
+    "appearance_minimize_tab_bar_on_scroll" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize tab bar on scroll"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滚动时最小化底栏"
+          }
+        }
+      }
+    },
+    "appearance_minimize_tab_bar_on_scroll_description" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize the tab bar when scrolling down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滚动时自动最小化底栏"
+          }
+        }
+      }
+    },
+    "appearance_minimize_tab_bar_on_scroll_description_ios27" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Minimize the tab bar and timeline navigation bar when scrolling down"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向下滚动时自动最小化底栏和时间线导航栏"
           }
         }
       }
@@ -62431,6 +62975,42 @@
             "value" : "拉伸"
           }
         }
+      }
+    },
+    "appearance_post_line_spacing" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Post Line Spacing" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "帖子行间距" } }
+      }
+    },
+    "appearance_post_line_spacing_compact" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Compact" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "紧凑" } }
+      }
+    },
+    "appearance_post_line_spacing_default" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Default" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "默认" } }
+      }
+    },
+    "appearance_post_line_spacing_extra_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Extra wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "更宽松" } }
+      }
+    },
+    "appearance_post_line_spacing_slightly_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Slightly wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "稍宽" } }
+      }
+    },
+    "appearance_post_line_spacing_wide" : {
+      "localizations" : {
+        "en" : { "stringUnit" : { "state" : "translated", "value" : "Wide" } },
+        "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "宽松" } }
       }
     },
     "appearance_show_bottom_bar_labels" : {
@@ -78287,181 +78867,181 @@
         "af" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Weergawe %@:\n• Video’s onthou jou afspeelspoed, met nuwe opsies tot 16×.\n• Wissel tussen die oorspronklike en vertaalde teks in artikels, RSS-inskrywings en galerybesonderhede.\n• Tik in iOS 17 op die gekose oortjie om na bo te blaai. Op iPad bly die tuistydlyn se oortjies binne die nutsbalk.\n• Swiep en sluit in die mediakyker is op iOS 17 reggestel. Die videoskuifbalk en Weibo Live Photo-afspeel is verbeter."
+            "value" : "Weergawe %@:\n• Wysig jou profiel en deel profiele as prente.\n• Sien voorskoue van antwoorde in die tydlyn. Bekyk antwoorde, aanhalings, herplasings en laaiks op aparte oortjies by die plasing.\n• Pas reëlspasiëring aan, rangskik media outomaties of versteek die teks in galerymodus.\n• Index-Translate is bygevoeg. Aangehaalde plasings en voorskoue van antwoorde kan ook vertaal word.\n• Soek en ontdek, kennisgewings en die emoji-kieser het ’n nuwe ontwerp.\n• Die tydlyn rol gladder. Skermrotasie in volskermmodus en die kolomuitleg op iPad is verbeter."
           }
         },
         "ar" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "الإصدار %@:\n• تتذكر مقاطع الفيديو سرعة التشغيل التي اخترتها، مع خيارات جديدة تصل إلى 16×.\n• بدّل بين النص الأصلي والمترجم في المقالات وعناصر RSS وتفاصيل المعرض.\n• في iOS 17، اضغط على علامة التبويب المحددة للانتقال إلى الأعلى. تبقى علامات تبويب الخط الزمني للرئيسية داخل شريط الأدوات على iPad.\n• إصلاح التنقل بالسحب وإغلاق عارض الوسائط على iOS 17، وتحسين شريط تقدم الفيديو وتشغيل Weibo Live Photo."
+            "value" : "الإصدار %@:\n• عدّل ملفك الشخصي وشارك الملفات الشخصية كصور.\n• عاين الردود في الخط الزمني. افتح المنشور لرؤية الردود والاقتباسات وإعادات النشر والإعجابات في علامات تبويب منفصلة.\n• اضبط تباعد الأسطر أو رتّب الوسائط تلقائيًا أو أخفِ نص المنشورات في وضع المعرض.\n• أضفنا خدمة Index-Translate وترجمة المنشورات المقتبسة ومعاينات الردود.\n• أعدنا تصميم البحث والاستكشاف وصفحة الإشعارات ومنتقي الرموز التعبيرية.\n• حسّنا تمرير الخط الزمني وتدوير الشاشة عند عرض الوسائط بملء الشاشة وتخطيط الأعمدة على iPad."
           }
         },
         "bg" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версия %@:\n• Видеоклиповете запомнят избраната скорост на възпроизвеждане, с нови опции до 16×.\n• Превключвайте между оригиналния и преведения текст в статии, RSS записи и подробности в галерията.\n• В iOS 17 докоснете избрания раздел, за да се върнете най-горе. На iPad разделите на началната хронология остават в лентата с инструменти.\n• Поправени са прелистването и затварянето на медийния преглед в iOS 17. Подобрени са превъртането на видео и възпроизвеждането на Weibo Live Photo."
+            "value" : "Версия %@:\n• Редактирайте профила си и споделяйте профили като изображения.\n• Вижте отговорите направо в емисията. В подробностите за публикацията има отделни раздели за отговори, цитати, споделяния и харесвания.\n• Настройте междуредието, подредете автоматично медиите или скрийте текста в режим на галерия.\n• Добавени са Index-Translate и превод на цитирани публикации и прегледи на отговори.\n• Нов дизайн на търсенето и откриването, известията и панела с емоджита.\n• Подобрени са превъртането на емисията, завъртането на цял екран и изгледът в колони на iPad."
           }
         },
         "ca" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versió %@:\n• Els vídeos recorden la velocitat de reproducció, amb noves opcions fins a 16×.\n• Alterneu entre el text original i el traduït en articles, entrades RSS i detalls de la galeria.\n• A iOS 17, toqueu la pestanya seleccionada per tornar a dalt. A l’iPad, les pestanyes del fil d’inici es mantenen dins la barra d’eines.\n• S’han corregit el gest per passar de fitxer i el tancament del visor a iOS 17. S’han millorat la barra de progrés del vídeo i la reproducció de Live Photos de Weibo."
+            "value" : "Versió %@:\n• Edita el teu perfil i comparteix perfils com a imatges.\n• Previsualitza les respostes a la cronologia. Als detalls de la publicació pots veure les respostes, citacions, republicacions i m’agrada en pestanyes separades.\n• Ajusta l’interlineat, organitza automàticament els fitxers multimèdia o amaga el text en mode galeria.\n• S’ha afegit Index-Translate i la traducció de publicacions citades i previsualitzacions de respostes.\n• S’han redissenyat la cerca i la descoberta, les notificacions i el selector d’emojis.\n• S’han millorat el desplaçament per la cronologia, la rotació a pantalla completa i la vista en columnes a l’iPad."
           }
         },
         "cs" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verze %@:\n• Videa si pamatují zvolenou rychlost přehrávání a nabízejí nové možnosti až do 16×.\n• Přepínejte mezi původním a přeloženým textem v článcích, položkách RSS a detailech galerie.\n• V iOS 17 se klepnutím na vybranou kartu vrátíte nahoru. Na iPadu zůstávají karty domovské časové osy uvnitř panelu nástrojů.\n• Opraveno přepínání přejetím a zavírání prohlížeče médií v iOS 17. Vylepšen posun ve videu a přehrávání Weibo Live Photo."
+            "value" : "Verze %@:\n• Upravte svůj profil a sdílejte profily jako obrázky.\n• Na časové ose uvidíte náhledy odpovědí. V detailu příspěvku najdete samostatné karty pro odpovědi, citace, sdílení a lajky.\n• Upravte řádkování, zapněte automatické rozložení médií nebo skryjte text příspěvků v galerii.\n• Přidána služba Index-Translate a překlad citovaných příspěvků a náhledů odpovědí.\n• Nový vzhled vyhledávání a objevování, oznámení a výběru emoji.\n• Vylepšeno posouvání časové osy, otáčení v režimu celé obrazovky a rozložení sloupců na iPadu."
           }
         },
         "da" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videoer husker din afspilningshastighed, med nye valgmuligheder op til 16×.\n• Skift mellem original og oversat tekst i artikler, RSS-indlæg og gallerioplysninger.\n• Tryk på den valgte fane i iOS 17 for at rulle til toppen. På iPad bliver fanerne på hjemmetidslinjen inden for værktøjslinjen.\n• Rettet problemer med at bladre og lukke mediefremviseren i iOS 17. Forbedret spoling i videoer og afspilning af Weibo Live Photo."
+            "value" : "Version %@:\n• Rediger din profil, og del profiler som billeder.\n• Se svar direkte på tidslinjen. Åbn et opslag for at se svar, citater, genopslag og likes på separate faner.\n• Juster linjeafstanden, placer medier automatisk, eller skjul teksten i gallerivisning.\n• Tilføjet Index-Translate og oversættelse af citerede opslag og forhåndsvisninger af svar.\n• Nyt design til søgning og opdagelse, notifikationer og emojivælgeren.\n• Forbedret rulning på tidslinjen, rotation i fuld skærm og kolonnevisning på iPad."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videos merken sich die gewählte Wiedergabegeschwindigkeit. Neue Optionen reichen bis 16×.\n• Wechsle bei Artikeln, RSS-Einträgen und Galeriedetails zwischen Originaltext und Übersetzung.\n• Tippe unter iOS 17 auf den ausgewählten Tab, um nach oben zu scrollen. Auf dem iPad bleiben die Tabs der Start-Timeline innerhalb der Symbolleiste.\n• Wischen und Schließen im Medienbetrachter unter iOS 17 wurden korrigiert. Das Springen im Video und die Wiedergabe von Weibo Live Photos wurden verbessert."
+            "value" : "Version %@:\n• Bearbeite dein Profil und teile Profile als Bild.\n• Sieh dir Antworten direkt in der Timeline an. Die Beitragsdetails zeigen Antworten, Zitate, Reposts und Likes in eigenen Tabs.\n• Passe den Zeilenabstand an, lasse Medien automatisch anordnen oder blende den Beitragstext in der Galerie aus.\n• Index-Translate hinzugefügt. Auch zitierte Beiträge und die Antwortvorschau lassen sich übersetzen.\n• Suche und Entdecken, Benachrichtigungen und Emoji-Auswahl neu gestaltet.\n• Scrollen in der Timeline, Bildschirmdrehung bei Medien im Vollbild und Spaltenansicht auf dem iPad verbessert."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Έκδοση %@:\n• Τα βίντεο θυμούνται την ταχύτητα αναπαραγωγής σας, με νέες επιλογές έως 16×.\n• Εναλλάξτε το πρωτότυπο και το μεταφρασμένο κείμενο σε άρθρα, καταχωρίσεις RSS και λεπτομέρειες συλλογής.\n• Στο iOS 17, πατήστε την επιλεγμένη καρτέλα για να επιστρέψετε στην κορυφή. Στο iPad, οι καρτέλες του αρχικού χρονολογίου παραμένουν μέσα στη γραμμή εργαλείων.\n• Διορθώθηκαν η εναλλαγή με σάρωση και το κλείσιμο της προβολής πολυμέσων στο iOS 17. Βελτιώθηκαν η μετακίνηση μέσα στο βίντεο και η αναπαραγωγή Weibo Live Photo."
+            "value" : "Έκδοση %@:\n• Επεξεργαστείτε το προφίλ σας και μοιραστείτε προφίλ ως εικόνες.\n• Δείτε προεπισκοπήσεις απαντήσεων στη ροή. Ανοίξτε μια ανάρτηση για να δείτε απαντήσεις, παραθέσεις, αναδημοσιεύσεις και «Μου αρέσει» σε ξεχωριστές καρτέλες.\n• Ρυθμίστε το διάστιχο, επιλέξτε αυτόματη διάταξη πολυμέσων ή κρύψτε το κείμενο στη συλλογή.\n• Προστέθηκαν το Index-Translate και η μετάφραση παραθέσεων και προεπισκοπήσεων απαντήσεων.\n• Νέα σχεδίαση για την αναζήτηση και εξερεύνηση, τις ειδοποιήσεις και τον επιλογέα emoji.\n• Βελτιώθηκαν η κύλιση στη ροή, η περιστροφή σε πλήρη οθόνη και η διάταξη στηλών στο iPad."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videos remember your playback speed, with new options up to 16×.\n• Switch between original and translated text in articles, RSS entries, and gallery details.\n• Tap the selected tab on iOS 17 to scroll to the top. On iPad, Home timeline tabs stay within the toolbar.\n• Fixed swiping between items and closing the media viewer on iOS 17. Improved video scrubbing and Weibo Live Photo playback."
+            "value" : "Version %@:\n• Edit your profile and share profiles as images.\n• Preview replies in your timeline. Open a post to browse replies, quotes, reposts, and likes in separate tabs where available.\n• Adjust post line spacing, use automatic media layouts, or hide post text in gallery mode.\n• Added Index-Translate and support for translating quoted posts and reply previews.\n• Redesigned Search and Discover, Notifications, and the emoji picker.\n• Improved timeline scrolling, full-screen media rotation, and split views on iPad."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versio %@:\n• Videot muistavat valitun toistonopeuden, ja uusilla asetuksilla nopeus voi olla jopa 16×.\n• Vaihda alkuperäisen ja käännetyn tekstin välillä artikkeleissa, RSS-syötteen julkaisuissa ja gallerian tietonäkymissä.\n• iOS 17:ssä voit palata ylös napauttamalla valittua välilehteä. iPadilla kotiaikajanan välilehdet pysyvät työkalurivin sisällä.\n• Korjattu median vaihtaminen pyyhkäisemällä ja katseluikkunan sulkeminen iOS 17:ssä. Parannettu videossa siirtymistä ja Weibo Live Photo -toistoa."
+            "value" : "Versio %@:\n• Muokkaa profiiliasi ja jaa profiileja kuvina.\n• Esikatsele vastauksia aikajanalla. Avaa julkaisu nähdäksesi vastaukset, lainaukset, uudelleenjaot ja tykkäykset omilla välilehdillään.\n• Säädä riviväliä, asettele media automaattisesti tai piilota teksti galleriatilassa.\n• Lisätty Index-Translate sekä lainausten ja vastausten esikatselujen käännökset.\n• Uudistettu haku- ja löytönäkymä, ilmoitukset ja emojivalitsin.\n• Parannettu aikajanan vieritystä, koko näytön tilan kiertoa ja iPadin sarakenäkymää."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@ :\n• Les vidéos mémorisent votre vitesse de lecture, avec de nouvelles options jusqu’à 16×.\n• Basculez entre le texte original et sa traduction dans les articles, les entrées RSS et les détails de la galerie.\n• Sur iOS 17, touchez l’onglet sélectionné pour revenir en haut. Sur iPad, les onglets du fil d’accueil restent dans la barre d’outils.\n• Sur iOS 17, correction du balayage entre les médias et de la fermeture de la visionneuse. Amélioration de la navigation dans les vidéos et de la lecture des Live Photos de Weibo."
+            "value" : "Version %@ :\n• Modifiez votre profil et partagez des profils sous forme d’image.\n• Un aperçu des réponses apparaît dans le fil. Les détails d’une publication regroupent les réponses, citations, republications et mentions J’aime par onglet.\n• Réglez l’interligne, activez la disposition automatique des médias ou masquez le texte en mode galerie.\n• Ajout d’Index-Translate et de la traduction des publications citées et des aperçus de réponses.\n• Nouvelle interface pour la recherche et la découverte, les notifications et le sélecteur d’émojis.\n• Amélioration du défilement du fil, de la rotation des médias en plein écran et de l’affichage en colonnes sur iPad."
           }
         },
         "he" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "גרסה %@:\n• הסרטונים זוכרים את מהירות הניגון שבחרת, עם אפשרויות חדשות עד פי 16.\n• אפשר לעבור בין הטקסט המקורי לתרגום במאמרים, בפריטי RSS ובפרטי הגלריה.\n• ב־iOS 17, הקשה על הלשונית שנבחרה מחזירה לראש הרשימה. ב־iPad, לשוניות ציר הזמן של הבית נשארות בתוך סרגל הכלים.\n• תוקנו המעבר בהחלקה וסגירת מציג המדיה ב־iOS 17. שופרו הדילוג בסרטונים והפעלת Live Photo של Weibo."
+            "value" : "גרסה %@:\n• אפשר לערוך את הפרופיל ולשתף פרופילים כתמונות.\n• נוספה תצוגה מקדימה של תגובות בציר הזמן. בפרטי הפוסט יש לשוניות נפרדות לתגובות, ציטוטים, שיתופים ולייקים.\n• אפשר לשנות את המרווח בין השורות, לסדר מדיה אוטומטית או להסתיר את הטקסט במצב גלריה.\n• נוספו שירות התרגום Index-Translate ותרגום של פוסטים מצוטטים ותצוגות מקדימות של תגובות.\n• עיצוב חדש לחיפוש ולגילוי, למסך ההתראות ולבורר האימוג׳י.\n• שופרו הגלילה בציר הזמן, סיבוב המסך בצפייה במסך מלא ופריסת העמודות ב־iPad."
           }
         },
         "hu" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ verzió:\n• A videók megjegyzik a lejátszási sebességet, és már akár 16×-os sebesség is választható.\n• Váltás az eredeti és a lefordított szöveg között a cikkekben, RSS-bejegyzésekben és a galéria részleteinél.\n• iOS 17-en az aktív lapra koppintva visszagörgethetsz a tetejére. iPaden a kezdő idővonal lapjai az eszköztáron belül maradnak.\n• Javítottuk a lapozást és a médianéző bezárását iOS 17-en. Javult a videón belüli tekerés és a Weibo Live Photo lejátszása."
+            "value" : "%@ verzió:\n• Szerkeszd a profilodat, és ossz meg profilokat képként.\n• Az idővonalon láthatod a válaszok előnézetét. A bejegyzéseknél külön lapra kerültek a válaszok, idézetek, újramegosztások és kedvelések.\n• Állítsd be a sorközt, használj automatikus médiaelrendezést, vagy rejtsd el a szöveget galérianézetben.\n• Elérhető az Index-Translate, valamint az idézett bejegyzések és a válaszelőnézetek fordítása.\n• Megújult a keresés és felfedezés, az értesítések és az emojiválasztó felülete.\n• Javult az idővonal görgetése, a teljes képernyős forgatás és az iPad oszlopos elrendezése."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versione %@:\n• I video ricordano la velocità di riproduzione, con nuove opzioni fino a 16×.\n• Passa dal testo originale alla traduzione negli articoli, negli elementi RSS e nei dettagli della galleria.\n• Su iOS 17, tocca la scheda selezionata per tornare in cima. Su iPad, le schede della cronologia Home restano nella barra degli strumenti.\n• Corretti lo scorrimento tra gli elementi e la chiusura del visualizzatore su iOS 17. Migliorati lo spostamento nei video e la riproduzione delle Live Photo di Weibo."
+            "value" : "Versione %@:\n• Modifica il tuo profilo e condividi i profili come immagini.\n• Visualizza l’anteprima delle risposte nella cronologia. Nei dettagli del post trovi schede separate per risposte, citazioni, ricondivisioni e Mi piace.\n• Regola l’interlinea, disponi automaticamente i contenuti multimediali o nascondi il testo dei post nella galleria.\n• Aggiunti Index-Translate e la traduzione dei post citati e delle anteprime delle risposte.\n• Rinnovate le schermate di ricerca e scoperta, le notifiche e la selezione delle emoji.\n• Migliorati lo scorrimento della cronologia, la rotazione a schermo intero e la vista a colonne su iPad."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "バージョン %@:\n• 動画の再生速度を記憶し、最大16倍速まで選べるようになりました。\n• 記事、RSS項目、ギャラリーの詳細で、原文と翻訳を切り替えられます。\n• iOS 17では選択中のタブをタップすると先頭に戻ります。iPadではホームのタイムラインタブがツールバー内に収まるようになりました。\n• iOS 17でメディアをスワイプで切り替えたりビューアを閉じたりできない問題を修正し、動画のシークとWeiboのLive Photo再生を改善しました。"
+            "value" : "バージョン %@:\n• プロフィールの編集と画像での共有に対応しました。\n• タイムラインで返信をプレビューできます。投稿の詳細では返信、引用、リポスト、いいねをタブ別に表示できます。\n• 投稿の行間調整とメディアの自動配置に対応し、ギャラリーモードで本文を非表示にできるようになりました。\n• 翻訳サービスに Index-Translate を追加し、引用投稿と返信プレビューの翻訳に対応しました。\n• 検索と発見、通知画面、絵文字ピッカーをリニューアルしました。\n• タイムラインのスクロール、全画面表示時の画面回転、iPad の分割表示を改善しました。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "버전 %@:\n• 동영상 재생 속도를 기억하며, 최대 16배속까지 선택할 수 있습니다.\n• 기사, RSS 항목, 갤러리 상세 화면에서 원문과 번역문을 전환할 수 있습니다.\n• iOS 17에서 선택된 탭을 탭하면 맨 위로 이동합니다. iPad에서는 홈 타임라인 탭이 도구 막대 안에 표시됩니다.\n• iOS 17에서 미디어를 넘기거나 뷰어를 닫을 때 발생하던 문제를 수정했습니다. 동영상 탐색과 Weibo Live Photo 재생을 개선했습니다."
+            "value" : "버전 %@:\n• 프로필을 편집하고 이미지로 공유할 수 있습니다.\n• 타임라인에서 답글을 미리 보고 게시물 상세 화면에서 답글, 인용, 리포스트, 좋아요를 탭별로 확인할 수 있습니다.\n• 게시물 줄 간격 조절과 미디어 자동 배치를 추가했습니다. 갤러리 모드에서 본문을 숨길 수 있습니다.\n• Index-Translate를 추가하고 인용 게시물과 답글 미리보기 번역을 지원합니다.\n• 검색 및 탐색, 알림 화면과 이모지 선택기를 새롭게 디자인했습니다.\n• 타임라인 스크롤, 전체 화면 미디어 회전, iPad 분할 화면 배치를 개선했습니다."
           }
         },
         "nb" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versjon %@:\n• Videoer husker avspillingshastigheten, med nye valg opptil 16×.\n• Bytt mellom originaltekst og oversettelse i artikler, RSS-oppføringer og galleridetaljer.\n• Trykk på den valgte fanen i iOS 17 for å rulle til toppen. På iPad holder fanene på hjemmetidslinjen seg innenfor verktøylinjen.\n• Rettet sveiping mellom elementer og lukking av medieviseren i iOS 17. Forbedret spoling i videoer og avspilling av Weibo Live Photo."
+            "value" : "Versjon %@:\n• Rediger profilen din og del profiler som bilder.\n• Forhåndsvis svar på tidslinjen. Åpne et innlegg for å se svar, sitater, republiseringer og likerklikk i egne faner.\n• Juster linjeavstanden, plasser medier automatisk eller skjul teksten i gallerivisning.\n• Lagt til Index-Translate og oversettelse av siterte innlegg og forhåndsvisninger av svar.\n• Nytt design for søk og utforsking, varsler og emojivelgeren.\n• Forbedret rulling på tidslinjen, rotasjon i fullskjerm og kolonnevisning på iPad."
           }
         },
         "nl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versie %@:\n• Video’s onthouden je afspeelsnelheid, met nieuwe opties tot 16×.\n• Wissel tussen de oorspronkelijke en vertaalde tekst in artikelen, RSS-items en galerijdetails.\n• Tik in iOS 17 op het geselecteerde tabblad om naar boven te scrollen. Op de iPad blijven de tabbladen van de starttijdlijn binnen de werkbalk.\n• Vegen tussen items en sluiten van de mediaviewer zijn hersteld in iOS 17. Het zoeken binnen video’s en afspelen van Weibo Live Photos zijn verbeterd."
+            "value" : "Versie %@:\n• Bewerk je profiel en deel profielen als afbeelding.\n• Bekijk reacties in je tijdlijn. In de berichtdetails staan reacties, citaten, gedeelde berichten en likes op aparte tabbladen.\n• Pas de regelafstand aan, laat media automatisch indelen of verberg de tekst in de galerijweergave.\n• Index-Translate toegevoegd. Je kunt ook geciteerde berichten en voorbeelden van reacties vertalen.\n• Zoeken en ontdekken, meldingen en de emojikiezer hebben een nieuw ontwerp.\n• Verbeteringen aan het scrollen door de tijdlijn, het draaien van media op volledig scherm en de kolomweergave op iPad."
           }
         },
         "pl" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wersja %@:\n• Filmy zapamiętują szybkość odtwarzania, a nowe opcje sięgają 16×.\n• Przełączaj między oryginałem a tłumaczeniem w artykułach, wpisach RSS i szczegółach galerii.\n• W iOS 17 stuknij aktywną kartę, aby przewinąć na górę. Na iPadzie karty głównej osi czasu mieszczą się w pasku narzędzi.\n• Naprawiono przesuwanie między elementami i zamykanie podglądu multimediów w iOS 17. Ulepszono przewijanie filmów i odtwarzanie Weibo Live Photo."
+            "value" : "Wersja %@:\n• Edytuj swój profil i udostępniaj profile jako obrazy.\n• Zobacz podgląd odpowiedzi na osi czasu. W szczegółach wpisu znajdziesz osobne karty odpowiedzi, cytowań, udostępnień i polubień.\n• Dostosuj odstępy między wierszami, włącz automatyczny układ multimediów lub ukryj tekst wpisów w galerii.\n• Dodano Index-Translate oraz tłumaczenie cytowanych wpisów i podglądów odpowiedzi.\n• Odświeżono wygląd wyszukiwania i odkrywania, powiadomień oraz panelu emoji.\n• Usprawniono przewijanie osi czasu, obracanie ekranu w trybie pełnoekranowym i widok kolumnowy na iPadzie."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versão %@:\n• Os vídeos memorizam a velocidade de reprodução, com novas opções até 16×.\n• Alterne entre o texto original e o traduzido em artigos, entradas RSS e detalhes da galeria.\n• No iOS 17, toque no separador selecionado para voltar ao topo. No iPad, os separadores da cronologia inicial mantêm-se dentro da barra de ferramentas.\n• Corrigidos os gestos para alternar entre elementos e fechar o visualizador no iOS 17. Melhoradas a navegação no vídeo e a reprodução de Live Photos do Weibo."
+            "value" : "Versão %@:\n• Edite o seu perfil e partilhe perfis como imagens.\n• Pré-visualize respostas na cronologia. Veja respostas, citações, republicações e gostos em separadores nos detalhes da publicação.\n• Ajuste o espaçamento entre linhas, disponha os conteúdos multimédia automaticamente ou oculte o texto no modo de galeria.\n• Adicionámos o Index-Translate e a tradução de publicações citadas e pré-visualizações de respostas.\n• Renovámos a pesquisa e descoberta, as notificações e o seletor de emojis.\n• Melhorámos a deslocação na cronologia, a rotação em ecrã completo e a vista em colunas no iPad."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versão %@:\n• Os vídeos lembram a velocidade de reprodução, com novas opções de até 16×.\n• Alterne entre o texto original e o traduzido em artigos, itens de RSS e detalhes da galeria.\n• No iOS 17, toque na aba selecionada para voltar ao topo. No iPad, as abas da linha do tempo inicial ficam dentro da barra de ferramentas.\n• Corrigido o gesto de deslizar entre itens e o fechamento do visualizador no iOS 17. Melhorados o controle de progresso dos vídeos e a reprodução de Live Photos do Weibo."
+            "value" : "Versão %@:\n• Edite seu perfil e compartilhe perfis como imagens.\n• Veja prévias das respostas na linha do tempo. Nos detalhes da publicação, veja respostas, citações, republicações e curtidas em abas separadas.\n• Ajuste o espaçamento entre linhas, organize as mídias automaticamente ou oculte o texto no modo galeria.\n• Adicionamos o Index-Translate e a tradução de publicações citadas e prévias de respostas.\n• Renovamos a busca e descoberta, as notificações e o seletor de emojis.\n• Melhoramos a rolagem da linha do tempo, a rotação em tela cheia e a visualização em colunas no iPad."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Versiunea %@:\n• Videoclipurile rețin viteza de redare, cu opțiuni noi de până la 16×.\n• Comută între textul original și traducere în articole, elemente RSS și detaliile din galerie.\n• În iOS 17, atinge fila selectată pentru a reveni sus. Pe iPad, filele fluxului principal rămân în bara de instrumente.\n• Au fost corectate trecerea între elemente prin glisare și închiderea vizualizatorului în iOS 17. Au fost îmbunătățite derularea videoclipurilor și redarea Weibo Live Photo."
+            "value" : "Versiunea %@:\n• Editează-ți profilul și distribuie profiluri ca imagini.\n• Previzualizează răspunsurile în cronologie. În detaliile postării găsești file separate pentru răspunsuri, citate, redistribuiri și aprecieri.\n• Reglează spațierea dintre rânduri, aranjează automat conținutul media sau ascunde textul în modul galerie.\n• Am adăugat Index-Translate și traducerea postărilor citate și a previzualizărilor răspunsurilor.\n• Am reproiectat căutarea și descoperirea, notificările și selectorul de emoji.\n• Am îmbunătățit derularea cronologiei, rotirea în modul ecran complet și afișarea pe coloane pe iPad."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версия %@:\n• Приложение запоминает скорость воспроизведения видео. Доступны новые варианты до 16×.\n• Переключайтесь между оригиналом и переводом в статьях, записях RSS и на страницах галереи.\n• В iOS 17 нажатие на активную вкладку возвращает к началу списка. На iPad вкладки главной ленты помещаются на панели инструментов.\n• В iOS 17 исправлены перелистывание и закрытие окна просмотра медиа. Улучшены перемотка видео и воспроизведение Weibo Live Photo."
+            "value" : "Версия %@:\n• Редактируйте свой профиль и делитесь профилями в виде изображений.\n• В ленте появился предпросмотр ответов. В деталях записи ответы, цитаты, репосты и отметки «Нравится» разделены по вкладкам.\n• Настройте межстрочный интервал, включите автоматическую раскладку медиа или скройте текст записей в галерее.\n• Добавлены Index-Translate и перевод цитируемых записей и предпросмотра ответов.\n• Обновлён дизайн поиска и обзора, уведомлений и панели эмодзи.\n• Улучшены прокрутка ленты, поворот экрана при полноэкранном просмотре и расположение колонок на iPad."
           }
         },
         "sr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Верзија %@:\n• Видео снимци памте брзину репродукције, уз нове опције до 16×.\n• Пребацујте се између оригиналног и преведеног текста у чланцима, RSS ставкама и детаљима у галерији.\n• На iOS 17 додирните изабрану картицу да бисте се вратили на врх. На iPad-у картице почетне временске линије остају унутар траке са алаткама.\n• Исправљено је листање превлачењем и затварање прегледача медија на iOS 17. Побољшани су премотавање видеа и репродукција Weibo Live Photo садржаја."
+            "value" : "Верзија %@:\n• Уредите свој профил и делите профиле као слике.\n• Прегледајте одговоре на временској линији. У детаљима објаве су засебне картице за одговоре, цитате, дељења и свиђања.\n• Подесите проред, укључите аутоматски распоред медија или сакријте текст у галерији.\n• Додати су Index-Translate и превод цитираних објава и прегледа одговора.\n• Нови изглед претраге и откривања, обавештења и бирача емоџија.\n• Побољшани су померање временске линије, ротирање преко целог екрана и приказ у колонама на iPad уређају."
           }
         },
         "sv" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Version %@:\n• Videor kommer ihåg uppspelningshastigheten, med nya alternativ upp till 16×.\n• Växla mellan originaltext och översättning i artiklar, RSS-inlägg och galleridetaljer.\n• Tryck på den valda fliken i iOS 17 för att rulla till toppen. På iPad ryms hemtidslinjens flikar inom verktygsfältet.\n• Åtgärdade problem med att svepa mellan objekt och stänga medievisaren i iOS 17. Förbättrade spolning i videor och uppspelning av Weibo Live Photos."
+            "value" : "Version %@:\n• Redigera din profil och dela profiler som bilder.\n• Förhandsvisa svar i tidslinjen. Öppna ett inlägg för att se svar, citat, återpubliceringar och gilla-markeringar på separata flikar.\n• Ändra radavståndet, placera medier automatiskt eller dölj texten i galleriläget.\n• Lagt till Index-Translate och översättning av citerade inlägg och förhandsvisningar av svar.\n• Ny design för sök och upptäck, notiser och emojiväljaren.\n• Förbättrad rullning i tidslinjen, rotation i helskärmsläge och kolumnvy på iPad."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sürüm %@:\n• Videolar oynatma hızınızı hatırlıyor ve 16 kata kadar yeni seçenekler sunuyor.\n• Makalelerde, RSS öğelerinde ve galeri ayrıntılarında özgün metin ile çeviri arasında geçiş yapabilirsiniz.\n• iOS 17’de seçili sekmeye dokunarak en üste dönebilirsiniz. iPad’de ana zaman akışı sekmeleri araç çubuğunun içinde kalıyor.\n• iOS 17’de medya öğeleri arasında kaydırma ve görüntüleyiciyi kapatma sorunları giderildi. Videoda ileri geri sarma ve Weibo Live Photo oynatma iyileştirildi."
+            "value" : "Sürüm %@:\n• Profilinizi düzenleyin ve profilleri görsel olarak paylaşın.\n• Zaman akışında yanıtları önizleyin. Gönderi ayrıntılarında yanıtları, alıntıları, yeniden paylaşımları ve beğenileri ayrı sekmelerde görün.\n• Satır aralığını ayarlayın, medyayı otomatik düzenleyin veya galeri modunda gönderi metnini gizleyin.\n• Index-Translate ve alıntılanan gönderilerle yanıt önizlemeleri için çeviri desteği eklendi.\n• Arama ve keşfet, bildirimler ve emoji seçici yeniden tasarlandı.\n• Zaman akışında kaydırma, tam ekranda döndürme ve iPad sütun düzeni iyileştirildi."
           }
         },
         "uk" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Версія %@:\n• Застосунок запам’ятовує швидкість відтворення відео й пропонує нові варіанти до 16×.\n• Перемикайтеся між оригіналом і перекладом у статтях, записах RSS і відомостях галереї.\n• В iOS 17 торкніться вибраної вкладки, щоб повернутися на початок. На iPad вкладки головної стрічки вміщуються на панелі інструментів.\n• Виправлено гортання та закриття переглядача медіа в iOS 17. Покращено перемотування відео й відтворення Weibo Live Photo."
+            "value" : "Версія %@:\n• Редагуйте свій профіль і діліться профілями як зображеннями.\n• У стрічці з’явився попередній перегляд відповідей. Відповіді, цитати, поширення та вподобання можна переглянути на окремих вкладках допису.\n• Налаштуйте міжрядковий інтервал, увімкніть автоматичне розміщення медіа або приховайте текст дописів у галереї.\n• Додано Index-Translate і переклад цитованих дописів та попереднього перегляду відповідей.\n• Оновлено дизайн пошуку й огляду, сповіщень і панелі емодзі.\n• Покращено прокручування стрічки, обертання екрана в повноекранному режимі й розташування стовпців на iPad."
           }
         },
         "vi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Phiên bản %@:\n• Video ghi nhớ tốc độ phát bạn đã chọn, với các tùy chọn mới lên đến 16×.\n• Chuyển đổi giữa văn bản gốc và bản dịch trong bài viết, mục RSS và trang chi tiết thư viện.\n• Trên iOS 17, chạm vào thẻ đang chọn để cuộn lên đầu. Trên iPad, các thẻ dòng thời gian Trang chủ nằm gọn trong thanh công cụ.\n• Đã sửa lỗi vuốt qua lại giữa các mục và đóng trình xem đa phương tiện trên iOS 17. Cải thiện thao tác tua video và phát Weibo Live Photo."
+            "value" : "Phiên bản %@:\n• Chỉnh sửa hồ sơ và chia sẻ trang cá nhân dưới dạng ảnh.\n• Xem trước phản hồi trên dòng thời gian. Xem riêng phản hồi, trích dẫn, lượt đăng lại và lượt thích trong chi tiết bài viết.\n• Tùy chỉnh giãn dòng, tự động sắp xếp ảnh và video hoặc ẩn nội dung văn bản trong chế độ thư viện.\n• Thêm Index-Translate và hỗ trợ dịch bài viết được trích dẫn cùng bản xem trước phản hồi.\n• Thiết kế lại trang tìm kiếm và khám phá, thông báo và bộ chọn biểu tượng cảm xúc.\n• Cải thiện thao tác cuộn dòng thời gian, xoay màn hình khi xem toàn màn hình và bố cục chia cột trên iPad."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@：\n• 视频会记住上次选择的播放速度，新增最高 16 倍速选项。\n• 文章、RSS 条目和图库详情支持切换原文和译文。\n• 在 iOS 17 上轻点当前标签即可回到顶部。iPad 的首页时间线标签现在会显示在工具栏范围内。\n• 修复 iOS 17 媒体查看器的滑动翻页和关闭问题，改善视频进度拖动与微博 Live Photo 播放。"
+            "value" : "版本 %@：\n• 支持编辑个人资料，新增个人主页图片分享。\n• 时间线新增回复预览，帖子详情支持分类查看回复、引用、转发和点赞。\n• 新增帖子行距设置、自动媒体布局，支持隐藏图库模式下的帖子正文。\n• 新增 Index-Translate 翻译服务，支持翻译引用帖和回复预览。\n• 重新设计搜索和发现、通知页面及表情选择器。\n• 优化时间线滚动、全屏媒体横竖屏切换和 iPad 分栏布局。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "版本 %@：\n• 影片會記住上次選擇的播放速度，新增最高 16 倍速選項。\n• 文章、RSS 項目與圖庫詳情支援切換原文和譯文。\n• 在 iOS 17 上點一下目前分頁即可回到頂端。iPad 的首頁時間軸分頁現在會顯示在工具列範圍內。\n• 修正 iOS 17 媒體檢視器的滑動切換及關閉問題，改善影片進度拖曳與微博 Live Photo 播放。"
+            "value" : "版本 %@：\n• 現在可以編輯個人資料，並將個人檔案分享為圖片。\n• 時間軸新增回覆預覽，可在貼文詳情中分類查看回覆、引用、轉發和按讚。\n• 新增貼文行距設定和自動媒體排列，可在圖庫模式下隱藏貼文內文。\n• 新增 Index-Translate 翻譯服務，支援翻譯引用的貼文和回覆預覽。\n• 重新設計搜尋與探索、通知頁面及表情符號選擇器。\n• 改善時間軸捲動、全螢幕媒體的直向與橫向切換，以及 iPad 分欄配置。"
           }
         }
       }
@@ -98946,6 +99526,9 @@
         }
       }
     },
+    "Index-Translate" : {
+      "shouldTranslate" : false
+    },
     "Info" : {
       "comment" : "A title for the \"Info\" screen.",
       "isCommentAutoGenerated" : true,
@@ -117359,7 +117942,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "添加账户"
+            "value" : "添加账号"
           }
         },
         "zh-Hant" : {
@@ -125836,6 +126419,102 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unotert"
+          }
+        }
+      }
+    },
+    "translation_bar_show" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show translation"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示翻译"
+          }
+        }
+      }
+    },
+    "translation_bar_translating" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translating…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译中…"
+          }
+        }
+      }
+    },
+    "translation_bar_translated_from" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translated from %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译自%@"
+          }
+        }
+      }
+    },
+    "translation_bar_translated_fallback" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translated"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已翻译"
+          }
+        }
+      }
+    },
+    "translation_bar_show_original" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show original"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看原文"
+          }
+        }
+      }
+    },
+    "translation_bar_failed_retry" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Translation failed, tap to retry"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "翻译失败，点击重试"
           }
         }
       }
@@ -178392,7 +179071,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Expired at"
+            "value" : "Expires at"
           }
         },
         "fi" : {
@@ -188656,6 +189335,190 @@
         }
       }
     },
+    "rss_sources_pinned_in_tabs" : {
+      "localizations" : {
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Speld vas aan Tuis-blaaie"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تثبيت في تبويبات الرئيسية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закачане в разделите на Начало"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixa a les pestanyes d'Inici"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Připnout na karty Domů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fastgør til Hjem-faner"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An Home-Tabs anheften"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Καρφίτσωμα στις καρτέλες Αρχικής"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin to Home tabs"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kiinnitä kotivälilehtiin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Épingler aux onglets d'accueil"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "נעץ בלשוניות הבית"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kitűzés a kezdőlap füleire"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fissa nelle schede Home"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホームタブに固定"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈 탭에 고정"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fest til Hjem-faner"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vastzetten aan Home-tabs"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przypnij do kart głównych"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixar nos separadores iniciais"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixar nas abas iniciais"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fixează în tab-urile Acasă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрепить на главных вкладках"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закачи на почетне картице"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fäst på hem-flikar"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ana Sayfa sekmelerine sabitle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закріпити в головних вкладках"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ghim vào các tab Trang chủ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "固定到首页选项卡"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "釘選至首頁分頁"
+          }
+        }
+      }
+    },
     "rss_title" : {
       "localizations" : {
         "af" : {
@@ -193806,374 +194669,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "加入我們的 Discord 伺服器"
-          }
-        }
-      }
-    },
-    "settings_about_localization" : {
-      "localizations" : {
-        "af" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "كرودن"
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdiini"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "קרואדין"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Кравдін"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Crowdin"
-          }
-        }
-      }
-    },
-    "settings_about_localization_description" : {
-      "localizations" : {
-        "af" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Help ons om Flare te vertaal"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ساعدنا في ترجمة Flare"
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Помогнете ни да преведем Flare"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajuda'ns a traduir Flare"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pomozte nám přeložit Flare"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hjælp os med at oversætte Flare"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hilf uns, Flare zu übersetzen"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Βοηθήστε μας να μεταφράσουμε το Flare"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Help us translate Flare"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auta meitä kääntämään Flare"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aidez-nous à traduire Flare"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "עזרו לנו לתרגם את Flare"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Segíts nekünk lefordítani a Flare-t"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aiutaci a tradurre Flare"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flareの翻訳にご協力ください"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flare 번역에 도움을 주세요"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hjelp oss å oversette Flare"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Help ons Flare te vertalen"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pomóż nam przetłumaczyć Flare"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajude-nos a traduzir o Flare"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajude-nos a traduzir o Flare"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajută-ne să traducem Flare"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Помогите нам перевести Flare"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Помозите нам да преведемо Flare"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hjälp oss att översätta Flare"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flare'ı çevirmemize yardım edin"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Допоможіть нам перекласти Flare"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hãy giúp chúng tôi dịch Flare"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "帮助我们翻译 Flare"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "幫助我們翻譯 Flare"
           }
         }
       }
@@ -212436,6 +212931,28 @@
         }
       }
     },
+    "storage_clear_database_cache_busy" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache cleared. The database is busy. Try again later to reclaim the remaining space."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "缓存已清除。数据库正忙，稍后再试即可回收剩余空间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "快取已清除。資料庫忙碌中，請稍後再試以回收剩餘空間。"
+          }
+        }
+      }
+    },
     "storage_clear_database_cache_confirm" : {
       "localizations" : {
         "af" : {
@@ -226054,190 +226571,6 @@
         }
       }
     },
-    "vvo_status_title" : {
-      "localizations" : {
-        "af" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status"
-          }
-        },
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "الحالة"
-          }
-        },
-        "bg" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Състояние"
-          }
-        },
-        "ca" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estat"
-          }
-        },
-        "cs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stav"
-          }
-        },
-        "da" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indlæg"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beitrag"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ανάρτηση"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Post"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viesti"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Statut"
-          }
-        },
-        "he" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "פוסט"
-          }
-        },
-        "hu" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bejegyzés"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stato"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "投稿"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "게시물"
-          }
-        },
-        "nb" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Innlegg"
-          }
-        },
-        "nl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "status"
-          }
-        },
-        "pl" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wpis"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publicação"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Postagem"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Postare"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пост"
-          }
-        },
-        "sr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Објава"
-          }
-        },
-        "sv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inlägg"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gönderi"
-          }
-        },
-        "uk" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пост"
-          }
-        },
-        "vi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bài đăng"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "帖子"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "貼文"
-          }
-        }
-      }
-    },
     "xqt_notification_mention" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -228820,7 +229153,1697 @@
         }
       }
     }
-  }
+  },
+  "manga_detail_read": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "読む" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "开始阅读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "開始閱讀" } }
+    }
+  },
+  "manga_detail_continue": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Continue" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "続ける" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "继续" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "繼續" } }
+    }
+  },
+  "manga_detail_start_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read: %@" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "読む: %@" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "阅读：%@" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "閱讀：%@" } }
+    }
+  },
+  "manga_detail_continue_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Continue: %@" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "続きを読む: %@" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "继续阅读：%@" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "繼續閱讀：%@" } }
+    }
+  },
+  "manga_detail_chapters_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Chapters" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "チャプター" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "章节" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "章節" } }
+    }
+  },
+  "manga_detail_tab_comments": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Comments" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "コメント" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "评论" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "評論" } }
+    }
+  },
+  "manga_detail_tab_recommendations": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Recommendations" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "おすすめ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "推荐" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "推薦" } }
+    }
+  },
+  "manga_detail_view_more": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "View more" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "もっと見る" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "查看更多" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "查看更多" } }
+    }
+  },
+  "manga_detail_sort_ascending": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Ascending" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "昇順" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "正序" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "正序" } }
+    }
+  },
+  "manga_detail_sort_descending": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Descending" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "降順" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "倒序" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "倒序" } }
+    }
+  },
+  "manga_detail_mark_read": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Mark as read" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "既読にする" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "标为已读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "標為已讀" } }
+    }
+  },
+  "manga_detail_mark_unread": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Mark as unread" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "未読にする" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "标为未读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "標為未讀" } }
+    }
+  },
+  "manga_detail_page_progress": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Page %1$lld / %2$lld" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%1$lld / %2$lld ページ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "第 %1$lld / %2$lld 页" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "第 %1$lld / %2$lld 頁" } }
+    }
+  },
+  "manga_detail_read_progress": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%1$lld / %2$lld read" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%1$lld / %2$lld 話既読" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "已读 %1$lld / %2$lld 话" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "已讀 %1$lld / %2$lld 話" } }
+    }
+  },
+  "manga_detail_empty_chapters": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No chapters available" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "チャプターがありません" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无章节" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "暫無章節" } }
+    }
+  },
+  "manga_detail_empty_recommendations": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No recommended works yet" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "おすすめの作品はまだありません" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无推荐作品" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "暫無推薦作品" } }
+    }
+  },
+  "manga_status_ongoing": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Ongoing" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "連載中" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "连载中" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "連載中" } }
+    }
+  },
+  "manga_status_completed": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Completed" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "完結" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "已完结" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "已完結" } }
+    }
+  },
+  "manga_status_hiatus": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Hiatus" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "休載中" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "休刊中" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "休刊中" } }
+    }
+  },
+  "manga_status_cancelled": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Cancelled" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "打ち切り" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "已停更" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "已停更" } }
+    }
+  },
+  "manga_locked_chapter_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Locked chapter" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "ロックされた話" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "章节已锁定" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "章節已鎖定" } }
+    }
+  },
+  "manga_locked_chapter_message": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ is locked. Open in browser to view on the original site?" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%@ はロックされています。ブラウザで元のサイトを開きますか？" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 已锁定，是否在浏览器中打开原网站查看？" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 已鎖定，是否在瀏覽器中打開原網站查看？" } }
+    }
+  },
+  "manga_open_in_browser": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Open in browser" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "ブラウザで開く" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "在浏览器中打开" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "在瀏覽器中打開" } }
+    }
+  },
+  "manga_reader_settings": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Reader settings" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "リーダー設定" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "阅读设置" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "閱讀設定" } }
+    }
+  },
+  "manga_reader_direction": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Reading direction" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "読み方向" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "阅读方向" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "閱讀方向" } }
+    }
+  },
+  "manga_reader_direction_rtl": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Right to Left" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "右から左" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "从右往左" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "由右至左" } }
+    }
+  },
+  "manga_reader_direction_ltr": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Left to Right" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "左から右" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "从左往右" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "由左至右" } }
+    }
+  },
+  "manga_reader_direction_webtoon": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Webtoon" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "縦スクロール" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "条漫" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "條漫" } }
+    }
+  },
+  "manga_reader_double_page_spread": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Double-page spread" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "見開き表示" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "双页拼合" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "雙頁拼合" } }
+    }
+  },
+  "manga_reader_spread_cover_single": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Single cover page" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "表紙を単ページ表示" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "首页单页显示" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "首頁單頁顯示" } }
+    }
+  },
+  "manga_reader_previous_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Previous chapter" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "前の話" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "上一话" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "上一話" } }
+    }
+  },
+  "manga_reader_next_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Next chapter" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "次の話" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "下一话" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "下一話" } }
+    }
+  },
+  "manga_reader_page_position": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Page position" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "ページ位置" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "页面位置" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "頁面位置" } }
+    }
+  },
+  "manga_reader_page_of": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%1$lld of %2$lld" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%1$lld / %2$lld ページ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "第 %1$lld 页，共 %2$lld 页" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "第 %1$lld 頁，共 %2$lld 頁" } }
+    }
+  },
+  "manga_boundary_previous_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Previous chapter: %@" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "前の話: %@" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "上一话：%@" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "上一話：%@" } }
+    }
+  },
+  "manga_boundary_next_chapter": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Next chapter: %@" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "次の話: %@" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "下一话：%@" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "下一話：%@" } }
+    }
+  },
+  "manga_boundary_read_previous": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read previous chapter" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "前の話を読む" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "阅读上一话" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "閱讀上一話" } }
+    }
+  },
+  "manga_boundary_read_next": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read next chapter" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "次の話を読む" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "阅读下一话" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "閱讀下一話" } }
+    }
+  },
+  "manga_page_retry": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Retry page" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "ページを再試行" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "重试本页" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "重試本頁" } }
+    }
+  },
+  "manga_reader_chapters": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Chapters" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "チャプター" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "章节" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "章節" } }
+    }
+  },
+  "manga_reader_constrain_webtoon_width": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Constrain webtoon width" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "縦スクロールの幅を制限" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "限制条漫宽度" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "限制條漫寬度" } }
+    }
+  },
+  "manga_reader_copy_image": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Copy image" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "画像をコピー" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "复制图片" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "複製圖片" } }
+    }
+  },
+  "manga_reader_page_number": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Page %lld" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "%lld ページ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "第 %lld 页" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "第 %lld 頁" } }
+    }
+  },
+  "manga_reader_chapter_status_current": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Current" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "現在" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前" } }
+    }
+  },
+  "manga_reader_chapter_status_read": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Read" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "既読" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "已读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "已讀" } }
+    }
+  },
+  "manga_reader_chapter_group_selector": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Chapter group" } },
+      "ja": { "stringUnit": { "state": "translated", "value": "チャプターグループ" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "章节分组" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "章節分組" } }
+    }
+  },
+  "session_challenge_complete_verification": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Complete Verification" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "完成验证" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "完成驗證" } }
+    }
+  },
+  "session_challenge_required_message": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Verification is required to continue." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "需要完成验证才能继续。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "需要完成驗證才能繼續。" } }
+    }
+  },
+  "session_challenge_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Verification" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "安全验证" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "安全驗證" } }
+    }
+  },
+  "session_challenge_close": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Close" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "关闭" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "關閉" } }
+    }
+  },
+  "session_challenge_expired": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "This verification session has expired or is no longer valid. Close this window and retry." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前验证会话已过期或失效，请关闭后重试。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前驗證工作階段已過期或失效，請關閉後重試。" } }
+    }
+  },
+  "session_challenge_proxy_error": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "The webpage could not be loaded with this account's proxy settings. Check the proxy and try again." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无法使用该账号的代理设置加载网页。请检查代理后重试。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "無法使用此帳號的代理設定載入網頁。請檢查代理後重試。" } }
+    }
+  },
+  "session_challenge_relogin_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Login required" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "需要重新登录" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "需要重新登入" } }
+    }
+  },
+  "session_challenge_relogin_message": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Your session is no longer valid. Please log in again to continue." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "当前登录状态已失效，请重新登录以继续使用。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "目前登入狀態已失效，請重新登入以繼續使用。" } }
+    }
+  },
+  "account_edit_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Edit account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑账号" } }
+    }
+  },
+  "account_settings_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account settings" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号设置" } }
+    }
+  },
+  "account_edit_profile": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Edit profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "编辑资料" } }
+    }
+  },
+  "account_edit_save": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Save" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存" } }
+    }
+  },
+  "account_edit_discard_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discard changes?" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "放弃更改？" } }
+    }
+  },
+  "account_edit_discard_message": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "You have unsaved changes. Discard them?" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "你有未保存的更改，确定要放弃吗？" } }
+    }
+  },
+  "account_edit_discard_confirm": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discard" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "放弃" } }
+    }
+  },
+  "account_edit_display_name": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Display name" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "显示名称" } }
+    }
+  },
+  "account_edit_bio": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Bio" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "简介" } }
+    }
+  },
+  "account_edit_avatar": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Avatar" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "头像" } }
+    }
+  },
+  "account_edit_banner": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Banner" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "头图" } }
+    }
+  },
+  "account_edit_choose_image": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Choose image" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择图片" } }
+    }
+  },
+  "account_edit_enter_image_url": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Enter image URL" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "输入图片链接" } }
+    }
+  },
+  "account_edit_remove_image": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Remove image" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "移除图片" } }
+    }
+  },
+  "account_edit_section_profile_info": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile info" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料信息" } }
+    }
+  },
+  "account_edit_section_profile_fields": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile fields" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料字段" } }
+    }
+  },
+  "account_edit_section_identity_links": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Identity & links" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "身份与链接" } }
+    }
+  },
+  "account_edit_section_account_options": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account options" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号选项" } }
+    }
+  },
+  "account_edit_section_posting_defaults": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Posting defaults" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "发帖默认设置" } }
+    }
+  },
+  "account_edit_section_privacy": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Privacy" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "隐私" } }
+    }
+  },
+  "account_edit_section_account_settings": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Account settings" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "账号设置" } }
+    }
+  },
+  "account_edit_field_location": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Location" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "位置" } }
+    }
+  },
+  "account_edit_field_website": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Website" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "网站" } }
+    }
+  },
+  "account_edit_field_birthday": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Birthday" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "生日" } }
+    }
+  },
+  "account_edit_field_name": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Name" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "名称" } }
+    }
+  },
+  "account_edit_field_nip05": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "NIP-05 address" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "NIP-05 地址" } }
+    }
+  },
+  "account_edit_field_lud16": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Lightning address" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "闪电网络地址" } }
+    }
+  },
+  "account_edit_field_pronouns": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Pronouns" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "代词" } }
+    }
+  },
+  "account_edit_field_locked": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Require follow approval" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "需要批准关注请求" } }
+    }
+  },
+  "account_edit_field_bot": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Bot account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "机器人账号" } }
+    }
+  },
+  "account_edit_field_cat": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Cat account" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "猫猫账号" } }
+    }
+  },
+  "account_edit_field_discoverable": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Discoverable" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "可被发现" } }
+    }
+  },
+  "account_edit_field_explorable": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Show in explore" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "在探索中显示" } }
+    }
+  },
+  "account_edit_field_hide_online_status": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Hide online status" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "隐藏在线状态" } }
+    }
+  },
+  "account_edit_field_always_mark_nsfw": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Always mark media as sensitive" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "始终将媒体标记为敏感内容" } }
+    }
+  },
+  "account_edit_field_default_privacy": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Default post privacy" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "默认发帖可见性" } }
+    }
+  },
+  "account_edit_field_default_sensitive": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Mark media as sensitive by default" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "默认将媒体标记为敏感内容" } }
+    }
+  },
+  "account_edit_field_protected": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Protect your posts" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保护你的帖子" } }
+    }
+  },
+  "account_edit_field_custom_fields": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Custom fields" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "自定义字段" } }
+    }
+  },
+  "account_edit_field_key_placeholder": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Label" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "标签" } }
+    }
+  },
+  "account_edit_field_value_placeholder": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Value" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "内容" } }
+    }
+  },
+  "account_edit_add_field": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Add field" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "添加字段" } }
+    }
+  },
+  "account_edit_privacy_public": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Public" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "公开" } }
+    }
+  },
+  "account_edit_privacy_unlisted": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Unlisted" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "不公开" } }
+    }
+  },
+  "account_edit_privacy_private": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Followers only" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "仅关注者" } }
+    }
+  },
+  "nostr_manage_relays": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Manage relays" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "管理中继" } }
+    }
+  },
+  "account_edit_error_too_long": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Too long" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "内容过长" } }
+    }
+  },
+  "account_edit_error_blank": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Cannot be blank" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "不能为空" } }
+    }
+  },
+  "account_edit_error_invalid_url": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Invalid URL" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无效的链接" } }
+    }
+  },
+  "account_edit_error_invalid_date": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Invalid date (YYYY-MM-DD)" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无效的日期（YYYY-MM-DD）" } }
+    }
+  },
+  "account_edit_reset": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Reset" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "重置" } }
+    }
+  },
+  "account_edit_none": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "None" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "无" } }
+    }
+  },
+  "account_edit_retry": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Retry" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "重试" } }
+    }
+  },
+  "account_edit_save_failed": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Failed to save profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "保存资料失败" } }
+    }
+  },
+  "notification_account_edit_progress": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Updating profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "正在更新资料" } }
+    }
+  },
+  "notification_account_edit_success": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Profile updated" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料已更新" } }
+    }
+  },
+  "notification_account_edit_error": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Failed to update profile" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "资料更新失败" } }
+    }
+  },
+  "emoji_category_other": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Other" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "其他" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "其他" } }
+    }
+  },
+  "emoji_categories": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Categories" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "表情分组" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "表情分組" } }
+    }
+  },
+  "emoji_insert_action": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Select" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "选择" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "選擇" } }
+    }
+  },
+  "notification_unread_count": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%lld unread" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%lld 条未读" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%lld 則未讀" } }
+    }
+  },
+  "notification_actor_summary_one_other": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ and 1 other" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 及其他 1 人" } }
+    }
+  },
+  "notification_actor_summary_others": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "%@ and %lld others" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "%@ 及其他 %lld 人" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "%@ 及其他 %lld 人" } }
+    }
+  },
+  "notification_empty_no_accounts_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Notification Accounts" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无支持通知的账号" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無支援通知的帳號" } }
+    }
+  },
+  "notification_empty_no_accounts_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Sign in to an account that supports notifications to see activity here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "登录支持通知功能的账号后，新动态会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "登入支援通知功能的帳號後，新動態會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_all_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Notifications Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无通知" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無通知" } }
+    }
+  },
+  "notification_empty_all_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Likes, replies, reposts, and follows will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "点赞、回复、转发和关注会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "按讚、回覆、轉發和追蹤會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_mention_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Mentions Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无提及" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無提及" } }
+    }
+  },
+  "notification_empty_mention_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Posts that mention you will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "提到你的帖子会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "提及你的貼文會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_comment_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Comments Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无评论" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無留言" } }
+    }
+  },
+  "notification_empty_comment_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Replies and comments on your posts will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "对你帖子的回复和评论会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "對你貼文的回覆與留言會顯示在這裡。" } }
+    }
+  },
+  "notification_empty_like_title": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "No Likes Yet" } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "暂无点赞" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "尚無按讚" } }
+    }
+  },
+  "notification_empty_like_subtitle": {
+    "localizations": {
+      "en": { "stringUnit": { "state": "translated", "value": "Likes and reactions to your posts will appear here." } },
+      "zh-Hans": { "stringUnit": { "state": "translated", "value": "对你帖子的点赞和回应会显示在这里。" } },
+      "zh-Hant": { "stringUnit": { "state": "translated", "value": "對你貼文的按讚和回應會顯示在這裡。" } }
+    }
+  },
+    "https://github.com/DimensionDev/Flare" : {
+      "comment" : "A link to the repository of the Flare app.",
+      "localizations" : {
+        "af" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "sr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "https://github.com/DimensionDev/Flare"
+          }
+        }
+      }
+    },
+    "screenshot_action" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screenshot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\u622a\u56fe"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "\u622a\u5716"
+          }
+        }
+      }
+    },
+    "screenshot_comments_done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        }
+      }
+    },
+    "screenshot_comments_loading" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading comments…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在加载评论…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入評論…"
+          }
+        }
+      }
+    },
+    "screenshot_comments_none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不包含"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不包含"
+          }
+        }
+      }
+    },
+    "screenshot_comments_pick" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Include comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含评论"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "包含評論"
+          }
+        }
+      }
+    },
+    "screenshot_comments_selected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%ld selected"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已选 %ld 条"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已選 %ld 條"
+          }
+        }
+      }
+    },
+    "screenshot_comments_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose comments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择评论"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇評論"
+          }
+        }
+      }
+    },
+    "status_edit_done": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Post updated"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "已更新，下拉刷新后可见"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "已更新，下拉重新整理後可見"}}
+      }
+    },
+    "status_edit_hint": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Only the text is changed. Visibility and media stay as they are."}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "只改正文，可见范围和附件保持原样"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "只改正文，可見範圍和附件保持原樣"}}
+      }
+    },
+    "status_edit_loading": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Loading original text…"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "正在读取原文…"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "正在讀取原文…"}}
+      }
+    },
+    "status_edit_save": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Save"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "保存"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "儲存"}}
+      }
+    },
+    "status_edit_title": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Edit post"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑帖子"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "編輯貼文"}}
+      }
+    },
+    "status_ip_location" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP location"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP 属地"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "IP 屬地"
+          }
+        }
+      }
+    },
+    "status_manage_delete_confirm" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this post?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "确定删除这条微博？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "確定刪除這條微博？"
+          }
+        }
+      }
+    },
+    "status_manage_done_pin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pinned. Pull to refresh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已置顶，下拉刷新后可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已置頂，下拉重新整理後可見"
+          }
+        }
+      }
+    },
+    "status_manage_done_unpin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpinned. Pull to refresh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消置顶，下拉刷新后可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消置頂，下拉重新整理後可見"
+          }
+        }
+      }
+    },
+    "status_manage_done_visibility" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visibility updated. Pull to refresh."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可见范围已修改，下拉刷新后可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可見範圍已修改，下拉重新整理後可見"
+          }
+        }
+      }
+    },
+    "status_manage_edit": {
+      "localizations": {
+        "en": {"stringUnit": {"state": "translated", "value": "Edit post"}},
+        "zh-Hans": {"stringUnit": {"state": "translated", "value": "编辑帖子"}},
+        "zh-Hant": {"stringUnit": {"state": "translated", "value": "編輯貼文"}}
+      }
+    },
+    "status_manage_failed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Action failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作失败"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作失敗"
+          }
+        }
+      }
+    },
+    "status_manage_pin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin to top"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置顶"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置頂"
+          }
+        }
+      }
+    },
+    "status_manage_title" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Post options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帖子设置"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "貼文設定"
+          }
+        }
+      }
+    },
+    "status_manage_unpin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpin"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置顶"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消置頂"
+          }
+        }
+      }
+    },
+    "status_manage_visibility_followers" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible to followers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粉丝可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "粉絲可見"
+          }
+        }
+      }
+    },
+    "status_manage_visibility_mutual" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Visible to mutual followers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友可見"
+          }
+        }
+      }
+    },
+    "status_manage_visibility_private" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅自己可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅自己可見"
+          }
+        }
+      }
+    },
+    "status_manage_visibility_public" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Public (everyone)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公开（所有人可见）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "公開（所有人可見）"
+          }
+        }
+      }
+    },
+    "status_visibility_fans" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fans only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅粉丝可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅粉絲可見"
+          }
+        }
+      }
+    },
+    "status_visibility_fans_description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only your fans can see this post"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有粉丝可以看到这条微博"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有粉絲可以看到這條微博"
+          }
+        }
+      }
+    },
+    "status_visibility_mutual" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mutual"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互相关注"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "互相關注"
+          }
+        }
+      }
+    },
+    "status_visibility_mutual_description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only people you follow back can see this post"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有互相关注的人可以看到这条微博"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有互相關注的人可以看到這條微博"
+          }
+        }
+      }
+    },
+    "status_visibility_private" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅自己可见"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅自己可見"
+          }
+        }
+      }
+    },
+    "status_visibility_private_description" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only you can see this post"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有自己可以看到这条微博"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只有自己可以看到這條微博"
+          }
+        }
+      }
+    }
 
   },
   "version" : "1.1"

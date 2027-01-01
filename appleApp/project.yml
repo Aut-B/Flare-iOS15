@@ -46,6 +46,9 @@ settings:
     SWIFT_VERSION: "6.2"
   configs:
     Release:
+      ASSETCATALOG_COMPILER_OPTIMIZATION: space
+      GCC_OPTIMIZATION_LEVEL: s
+      SWIFT_OPTIMIZATION_LEVEL: -Osize
       VALIDATE_PRODUCT: YES
 
 packages:
@@ -60,7 +63,7 @@ packages:
     exactVersion: 1.7.0
   Firebase:
     url: https://github.com/firebase/firebase-ios-sdk.git
-    exactVersion: 12.19.3
+    exactVersion: 13.3.0
   GSPlayer:
     url: https://github.com/wxxsw/GSPlayer
     from: 0.2.30
@@ -69,7 +72,7 @@ packages:
     exactVersion: 1.0.5
   Kingfisher:
     url: https://github.com/onevcat/Kingfisher.git
-    exactVersion: 8.15.0
+    exactVersion: 8.17.2
   LazyPager:
     # Temporary 1.2.1 fork: create the selected page before the first layout.
     # Return to upstream once it includes the initial-page flash fix.
@@ -103,12 +106,20 @@ packages:
     exactVersion: 0.11.6
 
 targetTemplates:
+  LocalizationFallback:
+    postBuildScripts:
+      - name: Fill Missing Localizations
+        basedOnDependencyAnalysis: false
+        script: |
+          /usr/bin/python3 "$SRCROOT/scripts/fill_missing_localizations.py" \
+            "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
+
   FirebaseOptionalApp:
     sources:
       - path: Shared/Firebase
     dependencies:
       - package: Firebase
-        product: FirebaseAnalytics
+        product: FirebaseAnalyticsCore
       - package: Firebase
         product: FirebaseCrashlytics
     postBuildScripts:
@@ -152,7 +163,7 @@ targetTemplates:
 
 targets:
   iOS:
-    templates: [FirebaseOptionalApp]
+    templates: [LocalizationFallback, FirebaseOptionalApp]
     type: application
     platform: iOS
     sources:
@@ -199,7 +210,6 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: NO
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
         INFOPLIST_FILE: ios/Info.plist
-        OTHER_LDFLAGS: "$(inherited) -ObjC"
 
   OpenInFlare:
     type: app-extension
@@ -241,15 +251,32 @@ targets:
         product: CHTCollectionViewWaterfallLayoutObjC
       - package: swiftui-introspect
         product: SwiftUIIntrospect
+      - package: Kingfisher
+      - package: iOS-Backports
+        product: SwiftUIBackports
+      - package: SwiftUI-Flow
+        product: Flow
+      - package: VideoPlayer
+      - package: Textual
       - target: TimelineUnitTestHost
       - target: FlareAppleCore
+      - target: FlareAppleUI
+      - target: FlareAppleResource
+        embed: true
+        link: false
+        copy:
+          destination: resources
       - package: Firebase
         product: FirebaseCrashlytics
     sources:
       - path: iosTests
       - path: ios/UI/Component/IPadCompactTabBarModifier.swift
+      - path: ios/UI/Component/TabBarTapModifier.swift
       - path: ios/UI/Component/MediaViewerDismissEffect.swift
+      - path: ios/Common/DiscoverSearchPhase.swift
+      - path: ios/Common/NotificationPresentation.swift
       - path: ios/Common/MediaViewerDismissGesturePolicy.swift
+      - path: ios/Common/MediaViewerLandscapeTransitionState.swift
       - path: ios/Common/MediaViewerPostSummaryState.swift
       - path: ios/Common/MediaViewerImageLayoutPolicy.swift
       - path: ios/Common/StatusTextContent.swift
@@ -259,12 +286,16 @@ targets:
       - path: ios/UI/Component/Status/StatusMediaCarouselLayout.swift
       - path: ios/UI/Component/TimelineLayoutPolicy.swift
       - path: ios/UI/Component/TimelineHostedAccessoryView.swift
+      - path: ios/UI/Component/ProfileHeaderAccessorySignature.swift
+      - path: ios/UI/Component/UIKitAppearance.swift
+      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AdaptiveSplitLayout.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelineAutoplayPolicy.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelinePlaybackCoordinator.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/VideoPlaybackArbiter.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/SharedVideoPlayer.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/AudioSessionManager.swift
       - path: Shared/FlareAppleCore/Sources/FlareAppleUI/MediaPlaybackMemory.swift
+      - path: Shared/FlareAppleCore/Sources/FlareAppleUI/TimelineItem/VideoScrubberEngine.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -303,7 +334,11 @@ targets:
     dependencies:
       - target: iOS
       - target: FlareAppleCore
+        link: false
+        embed: false
       - target: FlareAppleUI
+        link: false
+        embed: false
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
@@ -319,10 +354,25 @@ targets:
       - path: macosTests
       - path: macos
         includes:
+          - App/MacMangaReaderWindowCoordinator.swift
           - UI/Component/TimelineReadingScrollView.swift
+          - UI/Navigation/Route.swift
+          - UI/Screen/MangaDetailScreen.swift
+          - UI/Screen/MangaReaderScreen.swift
     dependencies:
       - target: FlareAppleCore
       - target: FlareAppleUI
+      - target: FlareAppleResource
+        embed: true
+        link: false
+        copy:
+          destination: resources
+      - package: Kingfisher
+      - package: iOS-Backports
+        product: SwiftUIBackports
+      - package: SwiftUI-Flow
+        product: Flow
+      - package: Textual
       - package: Firebase
         product: FirebaseCrashlytics
     settings:
@@ -330,6 +380,7 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: dev.dimension.flare.mac-timeline-tests
         INFOPLIST_FILE: ""
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) FLARE_MAC_UNIT_TESTS"
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 
   TimelineUnitTestHost:
@@ -403,7 +454,7 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
 
   macOS:
-    templates: [FirebaseOptionalApp]
+    templates: [LocalizationFallback, FirebaseOptionalApp]
     type: application
     platform: macOS
     sources:
@@ -444,7 +495,7 @@ targets:
         ENABLE_OUTGOING_NETWORK_CONNECTIONS: YES
         ENABLE_USER_SELECTED_FILES: readwrite
         INFOPLIST_FILE: macos/Info.plist
-        OTHER_LDFLAGS: "$(inherited) -lsqlite3 -ObjC"
+        OTHER_LDFLAGS: "$(inherited) -lsqlite3"
         PROVISIONING_PROFILE: "$(NATIVE_MACOS_PROVISIONING_PROFILE)"
         PROVISIONING_PROFILE_SPECIFIER: "$(NATIVE_MACOS_PROVISIONING_PROFILE_SPECIFIER)"
         REGISTER_APP_GROUPS: YES
@@ -631,5 +682,7 @@ schemes:
         MacTimelineTests: all
     test:
       config: Debug
+      environmentVariables:
+        CFFIXED_USER_HOME: "$(TEMP_DIR)/MacTimelineTestsHome"
       targets:
         - MacTimelineTests
