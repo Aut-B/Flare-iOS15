@@ -24,7 +24,6 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     // MARK: - SwiftUI `var` parameters
 
     private var data: UiTimelineV2.Post?
-    private var boundStatusKey: String?
     private var isDetail: Bool = false
     private var isQuote: Bool = false
     private var withLeadingPadding: Bool = false
@@ -37,6 +36,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var showParents: Bool = true
     private var inlineParents: [UiTimelineV2.TimelinePostItem] = []
     private var quotes: [UiTimelineV2.Post] = []
+    private var replyPreview: UiTimelineV2.ReplyPreview?
     private var allowsMediaCarousel: Bool = false
     private var carouselOuterHorizontalPadding: CGFloat = 0
     private var appearance = StatusUIKitAppearance(timeline: TimelineAppearance.companion.Default)
@@ -44,7 +44,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var lastPreparedFittingWidthKey: Int?
 
     private struct ConfigureSignature: Equatable {
-        let statusKey: String
+        let statusKey: MicroBlogKey
         let renderHash: Int32
         let isDetail: Bool
         let isQuote: Bool
@@ -56,10 +56,11 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         let showTranslate: Bool
         let aiTldrEnabled: Bool
         let showParents: Bool
-        let parentKeys: [String]
+        let parentKeys: [MicroBlogKey]
         let parentRenderHashes: [Int32]
-        let quoteKeys: [String]
+        let quoteKeys: [MicroBlogKey]
         let quoteRenderHashes: [Int32]
+        let replyPreviewRenderHash: Int32?
         let allowsMediaCarousel: Bool
         let carouselOuterHorizontalPadding: CGFloat
         let appearance: StatusUIKitAppearance
@@ -68,6 +69,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             data: UiTimelineV2.Post,
             inlineParents: [UiTimelineV2.TimelinePostItem],
             quotes: [UiTimelineV2.Post],
+            replyPreview: UiTimelineV2.ReplyPreview?,
             appearance: StatusUIKitAppearance,
             isDetail: Bool,
             isQuote: Bool,
@@ -82,8 +84,9 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             allowsMediaCarousel: Bool,
             carouselOuterHorizontalPadding: CGFloat
         ) {
-            statusKey = String(describing: data.statusKey)
-            renderHash = data.renderHash
+            var now: KotlinInstant?
+            statusKey = data.statusKey
+            renderHash = data.liveRenderHash(now: &now)
             self.isDetail = isDetail
             self.isQuote = isQuote
             self.withLeadingPadding = withLeadingPadding
@@ -94,10 +97,11 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             self.showTranslate = showTranslate
             self.aiTldrEnabled = aiTldrEnabled
             self.showParents = showParents
-            self.parentKeys = inlineParents.map { String(describing: $0.statusKey) }
-            self.parentRenderHashes = inlineParents.map { $0.renderHash }
-            self.quoteKeys = quotes.map { String(describing: $0.statusKey) }
-            self.quoteRenderHashes = quotes.map { $0.renderHash }
+            self.parentKeys = inlineParents.map(\.statusKey)
+            self.parentRenderHashes = inlineParents.map { $0.liveRenderHash(now: &now) }
+            self.quoteKeys = quotes.map(\.statusKey)
+            self.quoteRenderHashes = quotes.map { $0.liveRenderHash(now: &now) }
+            self.replyPreviewRenderHash = replyPreview?.renderHash
             self.allowsMediaCarousel = allowsMediaCarousel
             self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
             self.appearance = appearance
@@ -114,24 +118,20 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var activeParents: [UIView] = []
     /// The current header view (one of userHeaderFull/userHeaderQuote/userHeaderCompat), or nil
     private var currentHeaderView: UIView?
-    private struct ContentColumnLayoutItem {
-        let view: UIView
-        var spacingBefore: CGFloat
-        var spacingAfter: CGFloat = 0
-    }
-
-    /// Content column children and their Compose-equivalent semantic spacing.
+    /// Content column children; layout applies text, attachment, and action gaps.
     private var contentColumnChildren: [UIView] = []
-    private var contentColumnLayoutItems: [ContentColumnLayoutItem] = []
     /// Whether avatar is currently displayed
     private var wantsAvatar: Bool = false
 
     // MARK: - Layout constants
 
     private static let mainRowSpacing: CGFloat = 8
-    private static let avatarSize: CGFloat = 44
     private static let replyIconSize: CGFloat = 12
     private static let sourceIconSize: CGFloat = 12
+
+    fileprivate var avatarSize: CGFloat {
+        AvatarScaleRole.post.scaledSize(for: appearance.preferredContentSizeCategory)
+    }
 
     // MARK: - Cached leaves (created on first use, reconfigured per `rebuild`)
 
@@ -142,12 +142,15 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var topEndViewStorage: StatusTopEndView?
 
     private var replyToContainerStorage: ReplyToRowView?
+    private var translationBarViewStorage: TranslationBarUIView?
 
     private var contentWarningTextStorage: RichTextUIView?
+    private var contentWarningBilingualDividerStorage: BilingualDividerUIView?
     private var contentWarningTranslationTextStorage: RichTextUIView?
     private var contentWarningToggleStorage: UIButton?
 
     private var bodyTextStorage: RichTextUIView?
+    private var bodyBilingualDividerStorage: BilingualDividerUIView?
     private var bodyTranslationTextStorage: RichTextUIView?
     private var expandMoreButtonStorage: UIButton?
 
@@ -156,6 +159,17 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private var mediaViewStorage: StatusMediaContentUIView?
     private var normalCardViewStorage: StatusCardUIView?
     private var compatCardViewStorage: StatusCompatCardUIView?
+    private var communityNoteViewStorage: CommunityNoteUIView?
+    private var pluginWidgetHostViewStorage: TimelineHostedAccessoryView?
+    private var replyPreviewViewStorage: ReplyPreviewUIView?
+
+    private struct PluginWidgetHostKey: Hashable {
+        let accountTypeKey: String
+        let statusKey: MicroBlogKey
+        let renderHash: Int32
+        let preferredContentSizeCategory: UIContentSizeCategory
+        let width: Int
+    }
 
     private var quotesContainerStorage: QuotesContainerView?
     private var quoteChildren: [StatusUIKitView] = []
@@ -201,7 +215,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         guard contentWarningToggle.actions(forTarget: nil, forControlEvent: .touchUpInside)?.isEmpty ?? true else { return }
         contentWarningToggle.contentHorizontalAlignment = .leading
         contentWarningToggle.addAction(
-            UIAction { [weak self] _ in self?.toggleExpand() },
+            UIAction { [weak self] _ in
+                guard let self else { return }
+                self.setExpanded(!self.expand)
+            },
             for: .touchUpInside
         )
     }
@@ -211,7 +228,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         expandMoreButton.contentHorizontalAlignment = .leading
         expandMoreButton.setTitle(String(localized: "mastodon_item_show_more"), for: .normal)
         expandMoreButton.addAction(
-            UIAction { [weak self] _ in self?.expandOnly() },
+            UIAction { [weak self] _ in self?.setExpanded(true) },
             for: .touchUpInside
         )
     }
@@ -259,10 +276,24 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         return view
     }
 
+    private func resolvedTranslationBarView() -> TranslationBarUIView {
+        if let translationBarViewStorage { return translationBarViewStorage }
+        let view = TranslationBarUIView()
+        translationBarViewStorage = view
+        return view
+    }
+
     private func resolvedContentWarningText() -> RichTextUIView {
         if let contentWarningTextStorage { return contentWarningTextStorage }
         let view = RichTextUIView()
         contentWarningTextStorage = view
+        return view
+    }
+
+    private func resolvedContentWarningBilingualDivider() -> BilingualDividerUIView {
+        if let contentWarningBilingualDividerStorage { return contentWarningBilingualDividerStorage }
+        let view = BilingualDividerUIView()
+        contentWarningBilingualDividerStorage = view
         return view
     }
 
@@ -285,6 +316,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if let bodyTextStorage { return bodyTextStorage }
         let view = RichTextUIView()
         bodyTextStorage = view
+        return view
+    }
+
+    private func resolvedBodyBilingualDivider() -> BilingualDividerUIView {
+        if let bodyBilingualDividerStorage { return bodyBilingualDividerStorage }
+        let view = BilingualDividerUIView()
+        bodyBilingualDividerStorage = view
         return view
     }
 
@@ -402,19 +440,22 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         showParents: Bool = true,
         inlineParents: [UiTimelineV2.TimelinePostItem] = [],
         quotes: [UiTimelineV2.Post] = [],
+        replyPreview: UiTimelineV2.ReplyPreview? = nil,
         allowsMediaCarousel: Bool = false,
         carouselOuterHorizontalPadding: CGFloat = 0
     ) {
-        let newStatusKey = String(describing: data.statusKey)
-        if boundStatusKey != newStatusKey {
+        let shouldCollapse = expand && self.data.map(StatusReadingContent.init) != StatusReadingContent(data)
+        if shouldCollapse {
             expand = false
+        }
+        if self.data?.statusKey != data.statusKey || self.data?.accountType != data.accountType {
             reactionViewStorage?.resetExpansion()
-            boundStatusKey = newStatusKey
         }
         let signature = ConfigureSignature(
             data: data,
             inlineParents: inlineParents,
             quotes: quotes,
+            replyPreview: replyPreview,
             appearance: appearance,
             isDetail: isDetail,
             isQuote: isQuote,
@@ -431,7 +472,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         )
         let signatureUnchanged = lastConfigureSignature == signature
         self.data = data
-        if signatureUnchanged {
+        if signatureUnchanged && !shouldCollapse {
             forwardOpenURL()
             return
         }
@@ -447,6 +488,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         self.showParents = showParents
         self.inlineParents = inlineParents
         self.quotes = quotes
+        self.replyPreview = replyPreview
         self.allowsMediaCarousel = allowsMediaCarousel
         self.carouselOuterHorizontalPadding = carouselOuterHorizontalPadding
         self.appearance = appearance
@@ -459,20 +501,20 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         data = nil
         lastConfigureSignature = nil
         lastPreparedFittingWidthKey = nil
-        boundStatusKey = nil
         expand = false
         inlineParents = []
         quotes = []
+        replyPreview = nil
 
         mediaViewStorage?.prepareForPoolRemoval()
         actionsViewStorage?.prepareForPoolRemoval()
+        translationBarViewStorage?.prepareForPoolRemoval()
         translateViewStorage?.prepareForPoolRemoval()
         reactionViewStorage?.resetExpansion()
 
         // Remove all managed children
         for view in contentColumnChildren { view.removeFromSuperview() }
         contentColumnChildren = []
-        contentColumnLayoutItems = []
         currentHeaderView?.removeFromSuperview()
         currentHeaderView = nil
         avatarViewStorage?.removeFromSuperview()
@@ -498,6 +540,10 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             divider.removeFromSuperview()
         }
         quoteDividers.removeAll()
+
+        pluginWidgetHostViewStorage?.removeFromSuperview()
+        pluginWidgetHostViewStorage = nil
+        replyPreviewViewStorage?.prepareForReuse()
 
         invalidateIntrinsicContentSize()
         setNeedsLayout()
@@ -528,12 +574,20 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         if let compatCardViewStorage {
             compatCardViewStorage.bounds = CGRect(x: 0, y: 0, width: contentWidth, height: compatCardViewStorage.bounds.height)
         }
+        if let pluginWidgetHostViewStorage,
+           pluginWidgetHostViewStorage.superview === self,
+           !isQuote,
+           let data,
+           !data.pluginWidgets.isEmpty {
+            updatePluginWidgetHostView(pluginWidgetHostViewStorage, data: data, width: width)
+            pluginWidgetHostViewStorage.bounds = CGRect(x: 0, y: 0, width: contentWidth, height: pluginWidgetHostViewStorage.bounds.height)
+        }
 
         for container in parentContainers where container.superview != nil {
             container.prepareForFitting(width: width)
         }
 
-        let quoteWidth = max(contentWidth - 16, 1)
+        let quoteWidth = max(contentWidth - StatusQuoteLayout.padding * 2, 1)
         if let quotesContainerStorage {
             quotesContainerStorage.bounds = CGRect(x: 0, y: 0, width: contentWidth, height: quotesContainerStorage.bounds.height)
         }
@@ -554,6 +608,45 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     override func layoutSubviews() {
         super.layoutSubviews()
         performLayout(width: bounds.width, assignFrames: true)
+    }
+
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        hitTestOutsetControls(at: point, with: event) ?? super.hitTest(point, with: event)
+    }
+
+    func hitTestOutsetControls(at point: CGPoint, with event: UIEvent?) -> UIView? {
+        guard isUserInteractionEnabled, !isHidden, alpha > 0.01 else { return nil }
+        if let header = currentHeaderView, header.superview === self,
+           !header.isHidden, header.alpha > 0.01, header.isUserInteractionEnabled,
+           let topEnd = topEndViewStorage, topEnd.isDescendant(of: header),
+           isInteractiveInHierarchy(topEnd, upTo: header),
+           let control = topEnd.hitTest(convert(point, to: topEnd), with: event) as? UIControl {
+            return control
+        }
+        // Action slots extend 4pt into the post padding and must remain tappable there.
+        if let container = actionsContainerStorage, container.superview === self,
+           !container.isHidden, container.alpha > 0.01, container.isUserInteractionEnabled,
+           let actions = actionsViewStorage,
+           let control = actions.hitTest(convert(point, to: actions), with: event) as? UIControl {
+            return control
+        }
+        for case let parent as ParentContainerView in activeParents.reversed()
+            where !parent.isHidden && parent.alpha > 0.01 && parent.isUserInteractionEnabled {
+            if let control = parent.child.hitTestOutsetControls(at: convert(point, to: parent.child), with: event) {
+                return control
+            }
+        }
+        return nil
+    }
+
+    private func isInteractiveInHierarchy(_ view: UIView, upTo ancestor: UIView) -> Bool {
+        var current: UIView? = view
+        while let node = current {
+            guard !node.isHidden, node.alpha > 0.01, node.isUserInteractionEnabled else { return false }
+            if node === ancestor { return true }
+            current = node.superview
+        }
+        return false
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
@@ -608,11 +701,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         // Main row
-        let contentX: CGFloat = wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0
+        let avatarSize = self.avatarSize
+        let contentX: CGFloat = wantsAvatar ? avatarSize + Self.mainRowSpacing : 0
         let contentWidth = max(width - contentX, 1)
 
+        let avatarBottom = y + (sideAvatarBottom ?? 0)
         if wantsAvatar, let avatarView = avatarViewStorage, assignFrames {
-            avatarView.frame = CGRect(x: 0, y: y, width: Self.avatarSize, height: Self.avatarSize)
+            avatarView.frame = CGRect(x: 0, y: avatarBottom - avatarSize, width: avatarSize, height: avatarSize)
         }
 
         var innerY = y
@@ -622,35 +717,68 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             let h = childHeight(of: header, for: contentWidth)
             if assignFrames { header.frame = CGRect(x: contentX, y: innerY, width: contentWidth, height: h) }
             innerY += h
-            // Compose inserts this spacer only after CommonStatusHeaderComponent;
-            // compact side-avatar and quote headers do not get it.
-            // The reply row supplies its own spacing below the header.
-            if !showAsFullWidth && !isQuote && data?.replyToHandle == nil {
-                innerY += 4
-            }
         }
 
-        // Compose uses semantic 4/8pt spacers instead of a uniform stack gap.
         updateExpandMoreButtonVisibility(contentWidth: contentWidth)
-        var followsReply = false
-        for item in contentColumnLayoutItems where !item.view.isHidden {
-            let child = item.view
-            // Keep the reply row's bottom spacing from stacking with the next block's.
-            innerY += followsReply ? 0 : item.spacingBefore
+        var previousChild = currentHeaderView
+        for child in contentColumnChildren where !child.isHidden {
+            if let previousChild {
+                innerY += contentSpacing(before: child, after: previousChild)
+            }
             let isCarousel = child === mediaViewStorage && mediaViewStorage?.isShowingCarousel == true
             if isCarousel, wantsAvatar {
-                innerY = max(innerY, y + Self.avatarSize + 8)
+                innerY = max(innerY, avatarBottom)
             }
             let childWidth = isCarousel ? width + carouselEdgePadding * 2
                 : child === mediaViewStorage ? mediaViewStorage!.fittingWidth(for: contentWidth) : contentWidth
             let childX = isCarousel ? -carouselEdgePadding : contentX
-            let h = childHeight(of: child, for: childWidth)
+            let h: CGFloat
+            if let hosted = child as? TimelineHostedAccessoryView {
+                if hosted === pluginWidgetHostViewStorage, assignFrames, !isQuote, let data, !data.pluginWidgets.isEmpty {
+                    updatePluginWidgetHostView(hosted, data: data, width: width)
+                }
+                let fitted = hosted.fittingHeight(for: childWidth)
+                h = fitted.isFinite && fitted > 0 ? ceil(fitted) : 0
+            } else {
+                h = childHeight(of: child, for: childWidth)
+            }
             if assignFrames { child.frame = CGRect(x: childX, y: innerY, width: childWidth, height: h) }
-            innerY += h + item.spacingAfter
-            followsReply = child === replyToContainerStorage
+            innerY += h
+            previousChild = child
         }
 
-        return max(innerY, y)
+        return max(innerY, avatarBottom)
+    }
+
+    private func contentSpacing(before child: UIView, after previousChild: UIView) -> CGFloat {
+        if child === actionsContainerStorage {
+            if previousChild === replyToContainerStorage {
+                return max(0, StatusPostLayoutMetrics.actionsSpacing - 4)
+            }
+            return StatusPostLayoutMetrics.actionsSpacing
+        }
+        if child === replyToContainerStorage || previousChild === replyToContainerStorage { return 0 }
+        if child === contentWarningBilingualDividerStorage || previousChild === contentWarningBilingualDividerStorage ||
+            child === bodyBilingualDividerStorage || previousChild === bodyBilingualDividerStorage {
+            return BilingualStyleMetrics.spacing
+        }
+        if previousChild === translationBarViewStorage { return 3 }
+        let followsHeader = previousChild === currentHeaderView
+        if followsHeader && child === translationBarViewStorage {
+            return (!usesSideAvatar && !isQuote) ? 8 : 6
+        }
+        let isText = child is RichTextUIView || child === translationBarViewStorage || child === translateViewStorage
+        let isPrecedingAttachment = previousChild === mediaViewStorage || previousChild === normalCardViewStorage ||
+            previousChild === compatCardViewStorage || previousChild === quotesContainerStorage ||
+            previousChild === replyPreviewViewStorage || previousChild === communityNoteViewStorage
+        let isAttachment = child === mediaViewStorage || child === normalCardViewStorage ||
+            child === compatCardViewStorage || child === quotesContainerStorage ||
+            child === replyPreviewViewStorage || child === communityNoteViewStorage || child === pluginWidgetHostViewStorage
+        if followsHeader && !usesSideAvatar && !isQuote { return 8 }
+        if followsHeader && (isText || child === pollViewStorage) { return 4 }
+        if child === pluginWidgetHostViewStorage && isPrecedingAttachment { return 8 }
+        if isAttachment && !(child === quotesContainerStorage && previousChild === mediaViewStorage) { return 10 }
+        return 8
     }
 
     private func updateExpandMoreButtonVisibility(contentWidth: CGFloat) {
@@ -667,12 +795,28 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
     // MARK: - SwiftUI-equivalent computed
 
-    private var showAsFullWidth: Bool {
+    private var postBodyFont: UIFont {
+        .preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(
+            preferredContentSizeCategory: appearance.preferredContentSizeCategory
+        ))
+    }
+
+    fileprivate var sideAvatarBottom: CGFloat? {
+        guard wantsAvatar else { return nil }
+        let font = postBodyFont
+        return avatarSize + ceil(font.ascender - font.capHeight)
+    }
+
+    private var usesSideAvatar: Bool {
         (!appearance.fullWidthPost || withLeadingPadding) && !isQuote && !isDetail
     }
 
     private var carouselEdgePadding: CGFloat {
-        isQuote ? 8 : carouselOuterHorizontalPadding
+        isQuote ? StatusQuoteLayout.padding : carouselOuterHorizontalPadding
+    }
+
+    private var showsReplyContext: Bool {
+        data?.replyToHandle != nil && !withLeadingPadding && (!showParents || inlineParents.isEmpty)
     }
 
     private func updateSingleMediaHeightLimit() {
@@ -688,8 +832,8 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     }
 
     private func fittingContentColumnWidth(for width: CGFloat) -> CGFloat {
-        let wantsAvatar = showAsFullWidth && data?.user != nil
-        let avatarWidth = wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0
+        let wantsAvatar = usesSideAvatar && data?.user != nil
+        let avatarWidth = wantsAvatar ? avatarSize + Self.mainRowSpacing : 0
         return max(width - avatarWidth, 1)
     }
 
@@ -702,7 +846,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
 
         // Avatar
-        let newWantsAvatar = showAsFullWidth && data.user != nil
+        let newWantsAvatar = usesSideAvatar && data.user != nil
         if newWantsAvatar, let user = data.user {
             let avatarView = resolvedAvatarView()
             avatarView.avatarShape = appearance.avatarShape
@@ -724,8 +868,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
 
         // Content column children
         let contentItems = buildContentColumnList(data: data)
-        contentColumnLayoutItems = contentItems
-        syncManagedSubviews(parent: self, current: &contentColumnChildren, desired: contentItems.map(\.view))
+        syncManagedSubviews(parent: self, current: &contentColumnChildren, desired: contentItems)
 
         // Parents
         let parents = resolveActiveParentContainers(data: data)
@@ -739,7 +882,6 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
     private func removeAllManaged() {
         for view in contentColumnChildren { view.removeFromSuperview() }
         contentColumnChildren = []
-        contentColumnLayoutItems = []
         currentHeaderView?.removeFromSuperview()
         currentHeaderView = nil
         avatarViewStorage?.removeFromSuperview()
@@ -964,33 +1106,34 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             },
             onScreenshotTapped: { [weak self] in
                 self?.presentScreenshot(for: data)
-            }
+            },
+            preferredContentSizeCategory: appearance.preferredContentSizeCategory
         )
         let onClicked: () -> Void = { [weak self] in self?.onUserTapped() }
 
-        if showAsFullWidth {
+        if usesSideAvatar {
             let userHeaderFull = resolvedUserHeaderFull()
             userHeaderFull.avatar.avatarShape = appearance.avatarShape
-            userHeaderFull.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked)
+            userHeaderFull.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked,
+                                     preferredContentSizeCategory: appearance.preferredContentSizeCategory)
             return userHeaderFull
         } else if isQuote {
             let userHeaderQuote = resolvedUserHeaderQuote()
             userHeaderQuote.avatar.avatarShape = appearance.avatarShape
-            userHeaderQuote.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked)
+            userHeaderQuote.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked,
+                                      preferredContentSizeCategory: appearance.preferredContentSizeCategory)
             return userHeaderQuote
         } else {
             let userHeaderCompat = resolvedUserHeaderCompat()
             userHeaderCompat.avatar.avatarShape = appearance.avatarShape
-            userHeaderCompat.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked)
+            userHeaderCompat.configure(data: user, subtitle: data.authorSubtitle, trailing: topEndView, onClicked: onClicked,
+                                       postTextContentSizeCategory: appearance.preferredContentSizeCategory)
             return userHeaderCompat
         }
     }
 
-    private func buildContentColumnList(data: UiTimelineV2.Post) -> [ContentColumnLayoutItem] {
-        var items: [ContentColumnLayoutItem] = []
-        func append(_ view: UIView, before: CGFloat = 0, after: CGFloat = 0) {
-            items.append(ContentColumnLayoutItem(view: view, spacingBefore: before, spacingAfter: after))
-        }
+    private func buildContentColumnList(data: UiTimelineV2.Post) -> [UIView] {
+        var items: [UIView] = []
         let translationDisplayed = data.translationDisplayState == .translated
         let contentWarnings: [StatusTextContent<UiRichText>] = if let warning = data.contentWarning {
             StatusTextContent.visible(
@@ -1009,18 +1152,38 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             showOriginalWithTranslation: appearance.showOriginalWithTranslation
         )
         let hasCW = contentWarnings.contains { !$0.text.isEmpty }
-        let bodyTopSpacing: CGFloat = (showAsFullWidth || isQuote) && !hasCW && data.user != nil ? 2 : 0
+        let showsBody = expand || appearance.expandContentWarning || !hasCW
 
         // reply-to
-        if let replyToHandle = data.replyToHandle {
+        if showsReplyContext, let replyToHandle = data.replyToHandle {
             let replyToContainer = resolvedReplyToContainer()
-            replyToContainer.configure(text: String(localized: "Reply to \(replyToHandle)"))
-            append(replyToContainer, before: 2, after: 2)
+            replyToContainer.configure(text: String(localized: "Reply to \(replyToHandle)"),
+                                       preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+            items.append(replyToContainer)
+        }
+
+        // translation bar (directly below reply-to and above CW / body text)
+        if showTranslate, let bar = data.translationBar {
+            let barView = resolvedTranslationBarView()
+            barView.configure(
+                state: bar,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory,
+                animationIdentity: data.stableItemKey
+            ) { [weak self] in
+                guard let self else { return }
+                ClickContextKt.onClicked(bar.clickEvent)(
+                    ClickContext(launcher: self.makeLauncher())
+                )
+            }
+            items.append(barView)
         }
 
         // content warning
         if hasCW {
-            for contentWarning in contentWarnings where !contentWarning.text.isEmpty {
+            let nonEmptyWarnings = contentWarnings.filter { !$0.text.isEmpty }
+            let isBilingualCW = nonEmptyWarnings.count > 1
+            for contentWarning in nonEmptyWarnings {
+                let isOriginalInBilingual = isBilingualCW && contentWarning.cacheKeyOffset == 0
                 let contentWarningText = contentWarning.cacheKeyOffset == 0
                     ? resolvedContentWarningText()
                     : resolvedContentWarningTranslationText()
@@ -1029,29 +1192,32 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     lineLimit: nil,
                     isTextSelectionEnabled: isDetail,
                     onOpenURL: openURL,
+                    baseTextStyle: isOriginalInBilingual ? .callout : .body,
+                    lineSpacing: 1,
+                    baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory
                 )
-                append(contentWarningText, before: 4)
+                items.append(contentWarningText)
+                if isOriginalInBilingual {
+                    items.append(resolvedContentWarningBilingualDivider())
+                }
             }
             if !appearance.expandContentWarning {
                 let contentWarningToggle = resolvedContentWarningToggle()
+                contentWarningToggle.titleLabel?.font = postBodyFont
                 contentWarningToggle.setTitle(
                     expand
                         ? String(localized: "mastodon_item_show_less")
                         : String(localized: "mastodon_item_show_more"),
                     for: .normal
                 )
-                append(contentWarningToggle, before: 4)
-            }
-            // StatusContentComponent gives its warning column 4pt bottom padding.
-            if !items.isEmpty {
-                items[items.count - 1].spacingAfter += 4
+                items.append(contentWarningToggle)
             }
         }
 
         // main body
-        var visibleBodyCount = 0
-        if expand || appearance.expandContentWarning || !hasCW {
+        let postLineSpacing = appearance.postLineSpacing.richTextLineSpacing(fontSize: postBodyFont.pointSize)
+        if showsBody {
             let bodyLineLimit: Int?
             let collapseAboveLineCount: Int?
             let bodySelectionEnabled: Bool
@@ -1068,34 +1234,45 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 bodyLineLimit = max(maxLine, 1)
                 collapseAboveLineCount = maxLine >= 5 ? max(15, maxLine) : max(maxLine, 1)
             }
-            for content in contents where !content.text.isEmpty {
+            let nonEmptyContents = contents.filter { !$0.text.isEmpty }
+            let isBilingualBody = nonEmptyContents.count > 1
+            for content in nonEmptyContents {
+                let isOriginalInBilingual = isBilingualBody && content.cacheKeyOffset == 0
                 let bodyText = content.cacheKeyOffset == 0 ? resolvedBodyText() : resolvedBodyTranslationText()
                 // X(xQt) 英文长文在 6S 上特别占地方：单独更紧一档行高(1.2)，其余平台走全局 1.3。
                 bodyText.lineHeightMultipleOverride = (self.data?.platformId == "xQt") ? 1.1 : nil
+                bodyText.clipsToVisibleHeight = expand
                 bodyText.configure(
                     text: content.text,
                     lineLimit: bodyLineLimit,
                     isTextSelectionEnabled: bodySelectionEnabled,
                     onOpenURL: openURL,
+                    baseTextStyle: isOriginalInBilingual ? .callout : .body,
+                    lineSpacing: postLineSpacing,
+                    baseTextColor: isOriginalInBilingual ? .flarePostSecondaryLabel : .flarePostLabel,
                     preferredContentSizeCategory: appearance.preferredContentSizeCategory,
                     collapseAboveLineCount: collapseAboveLineCount
                 )
-                append(bodyText, before: visibleBodyCount == 0 ? bodyTopSpacing : 4)
-                visibleBodyCount += 1
+                items.append(bodyText)
+                if isOriginalInBilingual {
+                    items.append(resolvedBodyBilingualDivider())
+                }
             }
             if contents.contains(where: { !$0.text.isEmpty }),
                !isDetail,
                !expand,
                 showExpandTextButton {
-                append(resolvedExpandMoreButton(), before: visibleBodyCount == 0 ? 0 : 4)
-                visibleBodyCount += 1
+                let expandMoreButton = resolvedExpandMoreButton()
+                expandMoreButton.titleLabel?.font = postBodyFont
+                items.append(expandMoreButton)
             }
         }
 
         // poll
         if let poll = data.poll, showMediaInput {
             let pollView = resolvedPollView()
-            pollView.configure(data: poll, absoluteTimestamp: appearance.absoluteTimestamp)
+            pollView.configure(data: poll, absoluteTimestamp: appearance.absoluteTimestamp,
+                               preferredContentSizeCategory: appearance.preferredContentSizeCategory)
             pollView.onVote = { [weak self] indices in
                 guard let self = self else { return }
                 poll.onVote(
@@ -1103,38 +1280,38 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                     indices.map { KotlinInt(value: Int32($0)) }
                 )
             }
-            // Compose places an 8pt Spacer inside a Column(spacedBy: 4),
-            // yielding 16pt after body content and 12pt when the poll is first.
-            append(pollView, before: visibleBodyCount > 0 ? 16 : 12)
+            items.append(pollView)
         }
 
-        // translate (detail-only), after StatusContent (including its poll)
-        if isDetail, showTranslate {
+        // TLDR (detail-only), after StatusContent (including its poll)
+        if isDetail, showTranslate, aiTldrEnabled, data.content.original.isLongText {
             let translateView = resolvedTranslateView()
+            translateView.preferredContentSizeCategory = appearance.preferredContentSizeCategory
             translateView.content = data.content.original
             translateView.contentWarning = data.contentWarning?.original
-            translateView.isSummaryAvailable = aiTldrEnabled
+            translateView.isSummaryAvailable = true
             translateView.onLocalHeightInvalidated = { [weak self] in
                 self?.notifyLocalHeightInvalidated()
             }
-            append(translateView)
+            items.append(translateView)
         }
+
+        let attachmentCornerRadius = isQuote ? StatusQuoteLayout.attachmentCornerRadius : 16
 
         // media grid
         if !data.images.isEmpty, showMediaInput {
-            let corner: CGFloat = isQuote ? 12 : 16
             let mediaView = resolvedMediaView()
             updateSingleMediaHeightLimit()
             mediaView.configure(
                 data: data.images,
                 sensitive: data.sensitive,
-                cornerRadius: corner,
+                cornerRadius: attachmentCornerRadius,
                 appearanceShowMedia: appearance.showMedia,
                 appearanceShowSensitive: appearance.showSensitiveContent,
                 appearanceExpandMediaSize: appearance.expandMediaSize,
                 appearanceLimitMediaGridToNine: appearance.limitMediaGridToNine,
-                appearanceMediaLayout: allowsMediaCarousel ? appearance.mediaLayout : .grid,
-                carouselLeadingPadding: carouselEdgePadding + (wantsAvatar ? Self.avatarSize + Self.mainRowSpacing : 0),
+                appearanceMediaLayout: allowsMediaCarousel ? appearance.mediaLayout.resolve(preferred: data.preferredMediaLayout) : .grid,
+                carouselLeadingPadding: carouselEdgePadding + (wantsAvatar ? avatarSize + Self.mainRowSpacing : 0),
                 carouselTrailingPadding: carouselEdgePadding
             )
             mediaView.onMediaClicked = { [weak self] media, index in
@@ -1160,7 +1337,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             mediaView.onLocalHeightInvalidated = { [weak self] in
                 self?.notifyLocalHeightInvalidated()
             }
-            append(mediaView, before: 8)
+            items.append(mediaView)
         }
 
         // card (only when no images & no quote & enabled)
@@ -1169,54 +1346,99 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
            data.images.isEmpty,
            quotes.isEmpty,
            appearance.showLinkPreview {
-            let corner: CGFloat = isQuote ? 12 : 16
             if appearance.compatLinkPreview {
-                let compatCardView = resolvedCompatCardView(cornerRadius: corner)
-                compatCardView.layer.cornerRadius = corner
-                compatCardView.configure(data: card)
+                let compatCardView = resolvedCompatCardView(cornerRadius: attachmentCornerRadius)
+                compatCardView.layer.cornerRadius = attachmentCornerRadius
+                compatCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 compatCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
-                append(compatCardView, before: 8)
+                items.append(compatCardView)
             } else {
-                let normalCardView = resolvedNormalCardView(cornerRadius: corner)
-                normalCardView.layer.cornerRadius = corner
-                normalCardView.configure(data: card)
+                let normalCardView = resolvedNormalCardView(cornerRadius: attachmentCornerRadius)
+                normalCardView.layer.cornerRadius = attachmentCornerRadius
+                normalCardView.configure(data: card, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 normalCardView.onOpenURL = { [weak self] in self?.openURL?($0) }
-                append(normalCardView, before: 8)
+                items.append(normalCardView)
             }
         }
 
         // quotes (not when self is quote)
         if !quotes.isEmpty, !isQuote {
             updateQuotes(quotes: quotes)
-            append(resolvedQuotesContainer(), before: 4)
+            items.append(resolvedQuotesContainer())
         } else {
             updateQuotes(quotes: [])
+        }
+
+        if let replyPreview, showsBody, !isQuote {
+            let view = resolvedReplyPreviewView()
+            view.configure(
+                preview: replyPreview,
+                ownerKey: data.stableItemKey,
+                configuration: ReplyPreviewUIView.Configuration(
+                    showMedia: showMediaInput && appearance.showMedia,
+                    showSensitiveContent: appearance.showSensitiveContent,
+                    expandContentWarning: appearance.expandContentWarning,
+                    showOriginalWithTranslation: appearance.showOriginalWithTranslation,
+                    showTranslate: showTranslate,
+                    absoluteTimestamp: appearance.absoluteTimestamp,
+                    postLineSpacing: appearance.postLineSpacing,
+                    avatarShape: appearance.avatarShape,
+                    preferredContentSizeCategory: appearance.preferredContentSizeCategory
+                )
+            )
+            items.append(view)
+        } else {
+            replyPreviewViewStorage?.prepareForReuse()
+        }
+
+        if let note = data.communityNote {
+            let view = communityNoteViewStorage ?? CommunityNoteUIView()
+            communityNoteViewStorage = view
+            view.configure(
+                note,
+                isDetail: isDetail,
+                cornerRadius: isQuote ? StatusQuoteLayout.attachmentCornerRadius : 12,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory,
+                onOpenURL: { [weak self] url in self?.openURL?(url) }
+            )
+            items.append(view)
+        }
+
+        if showsBody, !isQuote, !data.pluginWidgets.isEmpty {
+            let view = pluginWidgetHostViewStorage ?? makeHostedAccessory()
+            pluginWidgetHostViewStorage = view
+            updatePluginWidgetHostView(view, data: data, width: bounds.width)
+            items.append(view)
+        } else {
+            pluginWidgetHostViewStorage = nil
         }
 
         // source channel + reactions
         if showMediaInput, !isQuote {
             if let channel = data.sourceChannel {
                 let sourceChannelContainer = resolvedSourceChannelContainer()
-                sourceChannelContainer.configure(text: channel.name)
-                append(sourceChannelContainer, before: 4)
+                sourceChannelContainer.configure(text: channel.name, preferredContentSizeCategory: appearance.preferredContentSizeCategory)
+                items.append(sourceChannelContainer)
             }
             if appearance.showEmojiReactions, !data.emojiReactions.isEmpty {
                 let reactionView = resolvedReactionView()
-                reactionView.configure(data: Array(data.emojiReactions), isDetail: isDetail)
+                reactionView.configure(data: Array(data.emojiReactions), isDetail: isDetail,
+                                       preferredContentSizeCategory: appearance.preferredContentSizeCategory)
                 reactionView.onReactionTapped = { [weak self] reaction in
                     guard let self = self else { return }
                     reaction.onClicked(ClickContext(launcher: self.makeLauncher()))
                 }
-                append(reactionView, before: 4)
+                items.append(reactionView)
             }
         }
 
         // detail-only full timestamp
         if isDetail {
             let detailTimestampView = resolvedDetailTimestampView()
+            detailTimestampView.postTextContentSizeCategory = appearance.preferredContentSizeCategory
             detailTimestampView.absoluteTimestamp = appearance.absoluteTimestamp
             detailTimestampView.set(data: data.createdAt)
-            append(detailTimestampView, before: 8)
+            items.append(detailTimestampView)
         }
 
         // actions
@@ -1242,12 +1464,14 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 postActionFixedWidth: appearance.postActionFixedWidth,
                 showNumbers: appearance.showNumbers,
                 isDetail: isDetail,
-                postKey: String(describing: data.statusKey)
+                postKey: String(describing: data.statusKey),
+                isPostContent: true,
+                preferredContentSizeCategory: appearance.preferredContentSizeCategory
             )
             if actionsView.hasVisibleActions {
                 let actionsContainer = resolvedActionsContainer()
                 actionsContainer.content = actionsView
-                append(actionsContainer, before: 8)
+                items.append(actionsContainer)
             }
         }
 
@@ -1263,6 +1487,13 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         }
         for (i, parent) in parentData.enumerated() {
             let container = parentContainers[i]
+            let parentShowsActions = StatusPostLayoutMetrics.hasVisiblePostActions(
+                actions: Array(parent.displayPost.actions),
+                postActionStyle: appearance.postActionStyle,
+                postActionLayout: appearance.postActionLayout,
+                isDetail: false
+            )
+            container.bottomSpacing = StatusPostLayoutMetrics.bottomPadding(showsActions: parentShowsActions) + 14
             container.child.openURL = openURL
             container.child.onLocalHeightInvalidated = { [weak self] in
                 self?.notifyLocalHeightInvalidated()
@@ -1271,6 +1502,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 data: parent.displayPost,
                 appearance: appearance,
                 withLeadingPadding: true,
+                showTranslate: showTranslate,
                 quotes: Array(parent.presentation.quotes),
                 allowsMediaCarousel: allowsMediaCarousel,
                 carouselOuterHorizontalPadding: carouselOuterHorizontalPadding
@@ -1300,6 +1532,7 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
                 appearance: appearance,
                 isQuote: true,
                 forceHideActions: true,
+                showTranslate: showTranslate,
                 allowsMediaCarousel: allowsMediaCarousel
             )
             desired.append(child)
@@ -1335,8 +1568,14 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         } else {
             actionsViewStorage?.prepareForPoolRemoval()
         }
-        if !(data != nil && isDetail && showTranslate) {
+        if !(showTranslate && data?.translationBar != nil) {
+            translationBarViewStorage?.prepareForPoolRemoval()
+        }
+        if !(data != nil && isDetail && showTranslate && aiTldrEnabled && data?.content.original.isLongText == true) {
             translateViewStorage?.prepareForPoolRemoval()
+        }
+        if replyPreview == nil || isQuote {
+            replyPreviewViewStorage?.prepareForReuse()
         }
         trimParentContainers(activeCount: activeParentCount)
         trimQuoteChildren(activeCount: activeQuoteCount)
@@ -1372,8 +1611,14 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         } else {
             actionsViewStorage?.prepareForPoolRemoval()
         }
-        if !(data != nil && isDetail && showTranslate) {
+        if !(showTranslate && data?.translationBar != nil) {
+            translationBarViewStorage?.prepareForPoolRemoval()
+        }
+        if !(data != nil && isDetail && showTranslate && aiTldrEnabled && data?.content.original.isLongText == true) {
             translateViewStorage?.prepareForPoolRemoval()
+        }
+        if replyPreview == nil || isQuote {
+            replyPreviewViewStorage?.prepareForReuse()
         }
         trimParentContainers(activeCount: activeParentCount)
         trimQuoteChildren(activeCount: activeQuoteCount)
@@ -1461,6 +1706,22 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
             return false
         }
 
+        if touchedView.firstSuperview(of: TranslationBarUIView.self) != nil {
+            return false
+        }
+
+        if touchedView.firstSuperview(of: CommunityNoteUIView.self) != nil {
+            return false
+        }
+
+        if touchedView.firstSuperview(of: TimelineHostedAccessoryView.self) != nil {
+            return false
+        }
+
+        if touchedView.firstSuperview(of: ReplyPreviewUIView.self) != nil {
+            return false
+        }
+
         if let nestedStatus = touchedView.firstSuperview(of: StatusUIKitView.self),
            nestedStatus !== self {
             return false
@@ -1484,27 +1745,37 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         user.onClicked(ClickContext(launcher: makeLauncher()))
     }
 
-    private func toggleExpand() {
-        UIView.animate(withDuration: 0.25) { [weak self] in
-            guard let self = self else { return }
-            self.expand.toggle()
-            self.rebuild()
-            self.notifyLocalHeightInvalidated()
-            self.layoutIfNeeded()
-        } completion: { [weak self] _ in
-            self?.invalidateContainingCollectionLayout()
+    private func setExpanded(_ expanded: Bool) {
+        guard expand != expanded else { return }
+        layoutIfNeeded()
+        let hiddenBodyTop = contentColumnChildren.first { $0 === contentWarningToggleStorage }
+            .map { $0.frame.maxY + 8 }
+        expand = expanded
+        UIView.performWithoutAnimation {
+            rebuild()
+            if expanded {
+                let width = fittingContentColumnWidth(for: bounds.width)
+                // Lay out the full text before animating its clipped viewport.
+                for case let body as RichTextUIView in contentColumnChildren
+                    where body === bodyTextStorage || body === bodyTranslationTextStorage {
+                    if let hiddenBodyTop {
+                        body.frame = CGRect(x: bounds.width - width, y: hiddenBodyTop, width: width, height: 0)
+                    }
+                    body.prepareForFitting(width: width)
+                    body.layoutIfNeeded()
+                }
+            }
         }
-    }
 
-    private func expandOnly() {
-        UIView.animate(withDuration: 0.25) { [weak self] in
-            guard let self = self else { return }
-            self.expand = true
-            self.rebuild()
+        let cell = onLocalHeightInvalidated == nil ? nil : firstSuperview(of: UICollectionViewCell.self)
+        let timeline = cell?.firstSuperview(of: TimelineCollectionView.self)
+        UIView.animate(withDuration: UIAccessibility.isReduceMotionEnabled ? 0 : 0.25,
+                       delay: 0, options: [.beginFromCurrentState, .allowUserInteraction]) {
             self.notifyLocalHeightInvalidated()
             self.layoutIfNeeded()
+            if let cell { timeline?.layoutAfterLocalHeightChange(in: cell) }
         } completion: { [weak self] _ in
-            self?.invalidateContainingCollectionLayout()
+            if timeline == nil { self?.invalidateContainingCollectionLayout() }
         }
     }
 
@@ -1541,6 +1812,70 @@ final class StatusUIKitView: UIView, UIGestureRecognizerDelegate, ManualLayoutMe
         onLocalHeightInvalidated?()
     }
 
+    private func resolvedReplyPreviewView() -> ReplyPreviewUIView {
+        if let view = replyPreviewViewStorage { return view }
+        let view = ReplyPreviewUIView()
+        view.onOpenURL = { [weak self] url in self?.openURL?(url) }
+        view.onLocalHeightChanged = { [weak self] in
+            guard let self else { return }
+            self.notifyLocalHeightInvalidated()
+            if let cell = self.firstSuperview(of: UICollectionViewCell.self),
+               let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
+                timeline.layoutAfterLocalHeightChange(in: cell)
+            } else {
+                self.invalidateContainingCollectionLayout()
+            }
+        }
+        replyPreviewViewStorage = view
+        return view
+    }
+
+    private func makeHostedAccessory() -> TimelineHostedAccessoryView {
+        let hosted = TimelineHostedAccessoryView()
+        hosted.onHeightChanged = { [weak self, weak hosted] in
+            guard let self, let hosted, hosted.superview === self, hosted.bounds.width > 1 else { return }
+            let fitted = ceil(hosted.fittingHeight(for: hosted.bounds.width))
+            guard fitted.isFinite, fitted > 0, abs(fitted - hosted.bounds.height) > 0.5 else { return }
+            self.notifyLocalHeightInvalidated()
+            if let cell = self.firstSuperview(of: UICollectionViewCell.self),
+               let timeline = cell.firstSuperview(of: TimelineCollectionView.self) {
+                timeline.layoutAfterLocalHeightChange(in: cell)
+            } else {
+                self.invalidateContainingCollectionLayout()
+            }
+        }
+        return hosted
+    }
+
+    private func updatePluginWidgetHostView(
+        _ view: TimelineHostedAccessoryView,
+        data: UiTimelineV2.Post,
+        width: CGFloat
+    ) {
+        let accountTypeKey = String(describing: data.accountType)
+        let key = PluginWidgetHostKey(
+            accountTypeKey: accountTypeKey,
+            statusKey: data.statusKey,
+            renderHash: data.renderHash,
+            preferredContentSizeCategory: appearance.preferredContentSizeCategory,
+            width: Int(width)
+        )
+        let dynamicSize = FlareDynamicType.dynamicTypeSize(for: appearance.preferredContentSizeCategory)
+        let cards = Array(data.pluginWidgets)
+        let postIdentity = "\(accountTypeKey):\(data.statusKey)"
+        view.update(
+            AnyView(
+                PluginWidgetStackView(cards: cards, postIdentity: postIdentity)
+                    .dynamicTypeSize(dynamicSize)
+                    .environment(\.openURL, OpenURLAction { [weak self] url in
+                        self?.openURL?(url)
+                        return .handled
+                    })
+            ),
+            key: AnyHashable(key)
+        )
+    }
+
     fileprivate func makeLauncher() -> AppleUriLauncher {
         AppleUriLauncher(openUrl: OpenURLAction { [weak self] url in
             self?.openURL?(url)
@@ -1556,23 +1891,24 @@ private final class ReplyToRowView: UIView, ManualLayoutMeasurable, TimelineHeig
     private let label = UILabel()
     private static let iconSize: CGFloat = 12
     private static let spacing: CGFloat = 4
+    private static let verticalPadding: CGFloat = 4
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        icon.tintColor = .secondaryLabel
+        icon.tintColor = .flarePostSecondaryLabel
         icon.contentMode = .scaleAspectFit
         addSubview(icon)
 
         label.font = .preferredFont(forTextStyle: .caption1)
-        label.textColor = .secondaryLabel
+        label.textColor = .flarePostSecondaryLabel
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
         addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(text: String) {
-        label.text = text
+    func configure(text: String, preferredContentSizeCategory: UIContentSizeCategory) {
+        label.setPostText(text, preferredContentSizeCategory: preferredContentSizeCategory)
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
@@ -1582,12 +1918,13 @@ private final class ReplyToRowView: UIView, ManualLayoutMeasurable, TimelineHeig
         let s = Self.iconSize
         let labelX = s + Self.spacing
         let labelW = max(bounds.width - labelX, 0)
-        let labelH = label.textRect(
+        let labelHeight = ceil(label.textRect(
             forBounds: CGRect(x: 0, y: 0, width: labelW, height: .greatestFiniteMagnitude),
             limitedToNumberOfLines: 0
-        ).height
-        icon.frame = CGRect(x: 0, y: (ceil(labelH) - s) / 2, width: s, height: s)
-        label.frame = CGRect(x: labelX, y: 0, width: labelW, height: ceil(labelH))
+        ).height)
+        let contentCenterY = Self.verticalPadding + max(labelHeight, s) / 2
+        icon.frame = CGRect(x: 0, y: contentCenterY - s / 2, width: s, height: s)
+        label.frame = CGRect(x: labelX, y: contentCenterY - labelHeight / 2, width: labelW, height: labelHeight)
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
@@ -1601,7 +1938,7 @@ private final class ReplyToRowView: UIView, ManualLayoutMeasurable, TimelineHeig
             forBounds: CGRect(x: 0, y: 0, width: labelW, height: .greatestFiniteMagnitude),
             limitedToNumberOfLines: 0
         ).height
-        return ceil(max(labelH, Self.iconSize))
+        return ceil(max(labelH, Self.iconSize)) + Self.verticalPadding * 2
     }
 
     override func systemLayoutSizeFitting(
@@ -1623,21 +1960,25 @@ private final class SourceChannelRowView: UIView, ManualLayoutMeasurable, Timeli
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        icon.tintColor = .secondaryLabel
+        icon.tintColor = .flarePostSecondaryLabel
         icon.contentMode = .scaleAspectFit
         addSubview(icon)
 
         label.font = .preferredFont(forTextStyle: .footnote)
-        label.textColor = .secondaryLabel
+        label.textColor = .flarePostSecondaryLabel
         label.adjustsFontForContentSizeCategory = true
         label.numberOfLines = 0
         addSubview(label)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
 
-    func configure(text: String, icon: FontAwesomeIcon = .tv) {
+    func configure(
+        text: String,
+        icon: FontAwesomeIcon = .tv,
+        preferredContentSizeCategory: UIContentSizeCategory
+    ) {
         self.icon.image = UIImage(fontAwesome: icon)
-        label.text = text
+        label.setPostText(text, preferredContentSizeCategory: preferredContentSizeCategory)
         invalidateIntrinsicContentSize()
         setNeedsLayout()
     }
@@ -1695,9 +2036,9 @@ private final class ActionsContainerView: UIView, ManualLayoutMeasurable, Timeli
         super.layoutSubviews()
         guard let content else { return }
         content.frame = CGRect(
-            x: 0,
+            x: -4,
             y: Self.topPadding,
-            width: bounds.width,
+            width: bounds.width + 8,
             height: max(bounds.height - Self.topPadding, 0)
         )
     }
@@ -1726,23 +2067,17 @@ private final class ActionsContainerView: UIView, ManualLayoutMeasurable, Timeli
 
 private final class QuotesContainerView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     private var managedChildren: [UIView] = []
-    private static let padding: CGFloat = 8
     private static let spacing: CGFloat = 8
     private static let dividerHeight: CGFloat = 1.0 / UIScreen.main.scale
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        layer.cornerRadius = 16
+        layer.cornerRadius = StatusQuoteLayout.cornerRadius
         layer.borderWidth = 1
-        layer.borderColor = UIColor.separator.cgColor
+        useSeparatorBorderColor()
         clipsToBounds = true
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
-
-    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
-        super.traitCollectionDidChange(previousTraitCollection)
-        layer.borderColor = UIColor.separator.cgColor
-    }
 
     func setChildren(_ desired: [UIView]) {
         syncManagedSubviews(parent: self, current: &managedChildren, desired: desired)
@@ -1752,7 +2087,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(bounds.width - p * 2, 0)
         var y = p
         for (i, child) in managedChildren.enumerated() {
@@ -1762,6 +2097,11 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
                 y += Self.dividerHeight
             } else {
                 let h = childHeight(of: child, for: contentWidth)
+                if i == managedChildren.count - 1 {
+                    // Place any fractional point left by the dividers before the final quote.
+                    let fittedHeight = y + h + p
+                    y += max(0, min(bounds.height, ceil(fittedHeight)) - fittedHeight)
+                }
                 child.frame = CGRect(x: p, y: y, width: contentWidth, height: h)
                 y += h
             }
@@ -1777,7 +2117,7 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
 
     func timelineHeight(for width: CGFloat) -> CGFloat? {
         guard width > 0, width.isFinite else { return nil }
-        let p = Self.padding
+        let p = StatusQuoteLayout.padding
         let contentWidth = max(width - p * 2, 0)
         var h = p
         for (i, child) in managedChildren.enumerated() {
@@ -1803,15 +2143,109 @@ private final class QuotesContainerView: UIView, ManualLayoutMeasurable, Timelin
     }
 }
 
+private final class CommunityNoteUIView: UIView, TimelineHeightProviding {
+    private static let borderWidth: CGFloat = 1
+    private static let padding: CGFloat = 12
+    private static let titleVerticalPadding: CGFloat = 8
+
+    private let titleBand = UIButton(type: .custom)
+    private let titleLabel = UILabel()
+    private let noteBody = RichTextUIView()
+    private var openTitle: (() -> Void)?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        layer.borderWidth = Self.borderWidth
+        useSeparatorBorderColor()
+        clipsToBounds = true
+
+        titleBand.backgroundColor = .separator
+        titleBand.layer.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
+        titleBand.clipsToBounds = true
+        titleBand.accessibilityTraits = [.header, .link]
+        titleBand.addAction(UIAction { [weak self] _ in self?.openTitle?() }, for: .primaryActionTriggered)
+
+        titleLabel.numberOfLines = 0
+        titleLabel.textColor = .flarePostLabel
+        titleLabel.accessibilityTraits = .header
+        titleBand.addSubview(titleLabel)
+        addSubview(titleBand)
+        addSubview(noteBody)
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) not supported") }
+
+    func configure(
+        _ note: UiCommunityNote,
+        isDetail: Bool,
+        cornerRadius: CGFloat,
+        preferredContentSizeCategory: UIContentSizeCategory,
+        onOpenURL: @escaping (URL) -> Void
+    ) {
+        layer.cornerRadius = cornerRadius
+        titleBand.layer.cornerRadius = max(0, cornerRadius - Self.borderWidth)
+        let titleURL = note.url.flatMap(URL.init(string:))
+        openTitle = titleURL.map { url in { onOpenURL(url) } }
+        titleBand.isUserInteractionEnabled = titleURL != nil
+        titleBand.isAccessibilityElement = titleURL != nil
+        titleBand.accessibilityLabel = note.title
+        titleLabel.isAccessibilityElement = titleURL == nil
+        titleLabel.text = note.title
+        let bodyFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: UITraitCollection(
+            preferredContentSizeCategory: preferredContentSizeCategory
+        ))
+        titleLabel.font = .boldSystemFont(ofSize: bodyFont.pointSize)
+        noteBody.configure(
+            text: note.body,
+            lineLimit: nil,
+            isTextSelectionEnabled: isDetail,
+            onOpenURL: onOpenURL,
+            baseTextColor: .flarePostLabel,
+            preferredContentSizeCategory: preferredContentSizeCategory
+        )
+        setNeedsLayout()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let padding = Self.padding
+        let border = Self.borderWidth
+        let titlePadding = Self.titleVerticalPadding
+        let contentWidth = max(bounds.width - padding * 2, 0)
+        let titleHeight = titleHeight(for: contentWidth)
+        let bandBottom = titleHeight + titlePadding * 2
+        titleBand.frame = CGRect(x: border, y: border, width: max(bounds.width - border * 2, 0), height: bandBottom - border)
+        titleLabel.frame = CGRect(x: padding - border, y: titlePadding - border, width: contentWidth, height: titleHeight)
+        noteBody.frame = CGRect(x: padding, y: bandBottom + padding, width: contentWidth,
+                               height: max(bounds.height - bandBottom - padding * 2, 0))
+    }
+
+    func timelineHeight(for width: CGFloat) -> CGFloat? {
+        guard width.isFinite, width > 0 else { return nil }
+        let contentWidth = max(width - Self.padding * 2, 0)
+        return titleHeight(for: contentWidth) + Self.titleVerticalPadding * 2
+            + childHeight(of: noteBody, for: contentWidth) + Self.padding * 2
+    }
+
+    private func titleHeight(for width: CGFloat) -> CGFloat {
+        ceil(titleLabel.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
+    }
+}
+
 // MARK: - Parent container
 
 /// Wraps a `StatusUIKitView` with SwiftUI-equivalent leading line overlay and
-/// the rendered 18pt parent-to-parent/main gap from Compose
-/// (8pt item bottom + 2pt list gap + 8pt next item top).
+/// the rendered parent-to-parent/main gap (post bottom + 2pt connector + 12pt top).
 private final class ParentContainerView: UIView, ManualLayoutMeasurable, TimelineHeightProviding {
     let child = StatusUIKitView()
     private let line = UIView()
-    private static let bottomSpacing: CGFloat = 18
+    var bottomSpacing: CGFloat = StatusPostLayoutMetrics.bottomPadding(showsActions: true) + 14 {
+        didSet {
+            guard bottomSpacing != oldValue else { return }
+            invalidateIntrinsicContentSize()
+            setNeedsLayout()
+        }
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -1824,9 +2258,11 @@ private final class ParentContainerView: UIView, ManualLayoutMeasurable, Timelin
     override func layoutSubviews() {
         super.layoutSubviews()
         let w = bounds.width
-        let childH = max(bounds.height - Self.bottomSpacing, 0)
+        let childH = max(bounds.height - bottomSpacing, 0)
         child.frame = CGRect(x: 0, y: 0, width: w, height: childH)
-        line.frame = CGRect(x: 22, y: 44, width: 1, height: max(bounds.height - 44, 0))
+        let avatarSize = child.avatarSize
+        let avatarBottom = child.sideAvatarBottom ?? avatarSize
+        line.frame = CGRect(x: avatarSize / 2, y: avatarBottom, width: 1, height: max(bounds.height - avatarBottom, 0))
     }
 
     override func sizeThatFits(_ size: CGSize) -> CGSize {
@@ -1836,7 +2272,7 @@ private final class ParentContainerView: UIView, ManualLayoutMeasurable, Timelin
     func timelineHeight(for width: CGFloat) -> CGFloat? {
         guard width > 0, width.isFinite else { return nil }
         let childH = childHeight(of: child, for: width)
-        return ceil(childH + Self.bottomSpacing)
+        return ceil(childH + bottomSpacing)
     }
 
     override func systemLayoutSizeFitting(

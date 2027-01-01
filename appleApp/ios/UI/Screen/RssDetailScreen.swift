@@ -6,7 +6,7 @@ import WebKit
 import FlareAppleCore
 
 struct RssDetailScreen: View {
-    @State private var webViewHeight: CGFloat = .zero
+    @State private var webViewHeight: CGFloat = 1
     let placeholderText = """
 Lorem ipsum dolor sit amet, consectetur adipiscing elit. Etiam consectetur sapien a tortor sollicitudin fermentum. Vestibulum at tincidunt ipsum. In maximus justo dui, ut auctor ante faucibus vitae. Donec fermentum nec sem id viverra. Donec efficitur feugiat consectetur. Cras tempor suscipit tempus. Sed velit elit, vestibulum ut rhoncus in, pretium eget justo. Integer nec vulputate nisi.
 
@@ -21,45 +21,22 @@ Maecenas fringilla vitae leo sit amet lacinia. Donec in dui a ex hendrerit volut
 """
     
     @StateObject private var presenter: KotlinPresenter<RssDetailPresenterState>
-    @Environment(\.translateConfig) private var translateConfig
     @Environment(\.openURL) private var openURL
     let url: String
     @State private var showTLDR = false
-    @State private var showTranslate = false
-    
-    private var shouldTranslate: Bool {
-        translateConfig.preTranslate || showTranslate
-    }
     
     var body: some View {
         StateView(state: presenter.state.data) { document in
-            if shouldTranslate {
-                RssTranslateProvider(document: document) { translatedTitle, translatedHtml, isTranslating in
-                    RssArticleContentView(
-                        document: document,
-                        url: url,
-                        showTLDR: $showTLDR,
-                        showTranslate: $showTranslate,
-                        webViewHeight: $webViewHeight,
-                        translatedTitle: translatedTitle,
-                        translatedHtml: translatedHtml,
-                        isTranslating: isTranslating,
-                        showTranslateButton: false
-                    )
-                }
-            } else {
+            RssTranslateProvider(document: document) { translation in
                 RssArticleContentView(
                     document: document,
                     url: url,
                     showTLDR: $showTLDR,
-                    showTranslate: $showTranslate,
                     webViewHeight: $webViewHeight,
-                    translatedTitle: nil,
-                    translatedHtml: nil,
-                    isTranslating: false,
-                    showTranslateButton: true
+                    translation: translation
                 )
             }
+            .id(document)
         } errorContent: { _ in
             Text("rss_detail_unavailable")
         } loadingContent: {
@@ -101,62 +78,35 @@ Maecenas fringilla vitae leo sit amet lacinia. Donec in dui a ex hendrerit volut
 
 // MARK: - Thin wrapper that owns the translate presenter and passes results to content
 private struct RssTranslateProvider<Content: View>: View {
-    @StateObject private var translatePresenter: KotlinPresenter<RssDetailTranslatePresenterState>
-    let document: DocumentData
-    let content: (_ translatedTitle: String?, _ translatedHtml: String?, _ isTranslating: Bool) -> Content
-    
+    @StateObject private var presenter: KotlinPresenter<RssDetailTranslatePresenterState>
+    let content: (RssDetailTranslatePresenterState) -> Content
+
     init(
         document: DocumentData,
-        @ViewBuilder content: @escaping (_ translatedTitle: String?, _ translatedHtml: String?, _ isTranslating: Bool) -> Content
+        @ViewBuilder content: @escaping (RssDetailTranslatePresenterState) -> Content
     ) {
-        self.document = document
         self.content = content
-        self._translatePresenter = .init(wrappedValue: .init(
-            presenter: RssDetailTranslatePresenter(
-                htmlContent: document.content,
-                title: document.title,
-                targetLanguage: flareCurrentLanguageCode
-            )
+        self._presenter = .init(wrappedValue: .init(
+                    presenter: RssDetailTranslatePresenter(
+                        htmlContent: document.content,
+                        title: document.title,
+                        targetLanguage: flareCurrentLanguageCode,
+                        sourceLanguage: document.lang
+                    )
         ))
     }
-    
-    private var translatedTitle: String? {
-        switch onEnum(of: translatePresenter.state.translatedTitle) {
-        case .success(let data): return String(data.data)
-        case .loading, .error: return nil
-        }
-    }
-    
-    private var translatedHtml: String? {
-        switch onEnum(of: translatePresenter.state.translatedHtml) {
-        case .success(let data): return String(data.data)
-        case .loading, .error: return nil
-        }
-    }
-    
-    private var isTranslating: Bool {
-        switch onEnum(of: translatePresenter.state.translatedHtml) {
-        case .loading: return true
-        case .success, .error: return false
-        }
-    }
-    
+
     var body: some View {
-        content(translatedTitle, translatedHtml, isTranslating)
+        content(presenter.state)
     }
 }
 
-// MARK: - Single article content view used in both translated and untranslated modes
 private struct RssArticleContentView: View {
     let document: DocumentData
     let url: String
     @Binding var showTLDR: Bool
-    @Binding var showTranslate: Bool
     @Binding var webViewHeight: CGFloat
-    let translatedTitle: String?
-    let translatedHtml: String?
-    let isTranslating: Bool
-    let showTranslateButton: Bool
+    let translation: RssDetailTranslatePresenterState
 
     @Environment(\.openURL) private var openURL
     
@@ -166,7 +116,13 @@ private struct RssArticleContentView: View {
                 VStack(
                     spacing: 16
                 ) {
-                    Text(translatedTitle ?? document.title)
+                    if translation.showOriginalWithTranslation, translation.translatedTitle != nil {
+                        Text(document.title)
+                            .font(.title2)
+                            .bold()
+                            .textSelection(.enabled)
+                    }
+                    Text(translation.translatedTitle ?? document.title)
                         .font(.title2)
                         .bold()
                         .textSelection(.enabled)
@@ -207,16 +163,16 @@ private struct RssArticleContentView: View {
                         Divider()
                     }
                     
-                    if isTranslating {
-                        ProgressView()
-                            .padding(.vertical, 4)
-                            .frame(maxWidth: .infinity, alignment: .center)
+                    if let bar = translation.translationBar {
+                        TranslationBarView(state: bar) {
+                            translation.onTranslationBarClick()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    
                     ProxyWebContent { route in
                         HtmlWebView(
                             dynamicHeight: $webViewHeight,
-                            htmlString: translatedHtml ?? document.content,
+                            htmlString: translation.displayHtml,
                             baseURL: .init(string: url),
                             onOpenURL: { url in self.openURL(url) },
                             route: route
@@ -235,21 +191,11 @@ private struct RssArticleContentView: View {
                     BackportShareLink(
                         item: url,
                         subject: Text(document.title),
-                        message: Text(document.title)
+                        message: Text(document.title),
                     ) {
                         Image(fontAwesome: .shareNodes)
                     }
                     .accessibilityLabel(Text("fx_share"))
-                }
-            }
-            ToolbarItem {
-                if showTranslateButton {
-                    Button {
-                        showTranslate = true
-                    } label: {
-                        Image(fontAwesome: .language)
-                    }
-                    .accessibilityLabel(Text("status_translate"))
                 }
             }
             ToolbarItem {
@@ -283,8 +229,13 @@ struct HtmlWebView: UIViewRepresentable {
     
     class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         var parent: HtmlWebView
-        var renderedHTML: String?
+        var renderedSourceHTML: String?
         var renderedBaseURL: URL?
+        var renderedColorScheme: ColorScheme?
+        lazy var imageSchemeHandler = RssWebImageSchemeHandler(
+            baseURL: parent.baseURL,
+            isRouteValid: { [weak self] in self?.parent.route.isValid ?? false }
+        )
         init(_ parent: HtmlWebView) { self.parent = parent }
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
@@ -316,17 +267,20 @@ struct HtmlWebView: UIViewRepresentable {
 
             if targetURL.scheme == "flare-media-image",
                let components = URLComponents(url: targetURL, resolvingAgainstBaseURL: false),
-               let imageUrl =
-                components.queryItems?.first(where: { $0.name == "url" })?.value,
-               let deeplink = URL(string: DeeplinkRoute.Media.MediaImage(uri: imageUrl, previewUrl: nil, customHeaders: nil, proxy: ProxyRef.Global.shared).toUri()) {
-                parent.onOpenURL?(deeplink)
+               let rawImageUrl =
+                components.queryItems?.first(where: { $0.name == "url" })?.value {
+                if let deeplink = imageSchemeHandler.mediaImageDeeplinkURL(fromClickURL: rawImageUrl) {
+                    parent.onOpenURL?(deeplink)
+                }
                 decisionHandler(.cancel)
                 return
             }
             
-            if let baseURL = parent.baseURL,
-               targetURL.host == baseURL.host,
-               targetURL.scheme == baseURL.scheme {
+            if RssWebImageSupport.shouldAllowMainFrameNavigation(
+                targetURL: targetURL,
+                navigationType: navigationAction.navigationType,
+                baseURL: parent.baseURL
+            ) {
                 decisionHandler(.allow)
                 return
             }
@@ -349,15 +303,7 @@ struct HtmlWebView: UIViewRepresentable {
         }
         
         func updateHeight(from webView: WKWebView) {
-            webView.evaluateJavaScript("""
-                Math.max(
-                  document.body.scrollHeight,
-                  document.body.offsetHeight,
-                  document.documentElement.clientHeight,
-                  document.documentElement.scrollHeight,
-                  document.documentElement.offsetHeight
-                )
-                """) { height, _ in
+            webView.evaluateJavaScript(RssWebImageSupport.contentHeightJavaScriptExpression()) { height, _ in
                 DispatchQueue.main.async {
                     self.setHeight(height)
                 }
@@ -388,10 +334,14 @@ struct HtmlWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = route.dataStore
+        config.setURLSchemeHandler(context.coordinator.imageSchemeHandler, forURLScheme: RssWebImageSupport.mediaScheme)
         config.userContentController.add(context.coordinator, name: heightMessageName)
         let webview = WKWebView(frame: .zero, configuration: config)
         webview.navigationDelegate = context.coordinator
         route.bind(webview)
+        route.onStop { [weak handler = context.coordinator.imageSchemeHandler] in
+            handler?.close()
+        }
         webview.scrollView.bounces = false
         webview.scrollView.isScrollEnabled = false
         
@@ -412,6 +362,7 @@ struct HtmlWebView: UIViewRepresentable {
     }
     
     static func dismantleUIView(_ uiView: WKWebView, coordinator: Coordinator) {
+        coordinator.imageSchemeHandler.close()
         uiView.stopLoading()
         uiView.navigationDelegate = nil
         uiView.loadHTMLString("", baseURL: nil)
@@ -420,15 +371,18 @@ struct HtmlWebView: UIViewRepresentable {
     
     private func loadHTMLIfNeeded(in webview: WKWebView, context: Context) {
         guard route.isValid, let html = htmlString else { return }
-        let renderedHTML = getHtmlData(html: html, scheme: (forceColorScheme ?? colorScheme))
-        guard context.coordinator.renderedHTML != renderedHTML ||
-                context.coordinator.renderedBaseURL != baseURL else {
+        let effectiveScheme = forceColorScheme ?? colorScheme
+        context.coordinator.imageSchemeHandler.baseURL = baseURL
+        guard context.coordinator.renderedSourceHTML != html ||
+                context.coordinator.renderedBaseURL != baseURL ||
+                context.coordinator.renderedColorScheme != effectiveScheme else {
             return
         }
-        
-        context.coordinator.renderedHTML = renderedHTML
+
+        context.coordinator.renderedSourceHTML = html
         context.coordinator.renderedBaseURL = baseURL
-        dynamicHeight = 1
+        context.coordinator.renderedColorScheme = effectiveScheme
+        let renderedHTML = getHtmlData(html: html, scheme: effectiveScheme)
         webview.loadHTMLString(renderedHTML, baseURL: baseURL)
     }
     
@@ -441,7 +395,8 @@ struct HtmlWebView: UIViewRepresentable {
     }
     
     func getHtmlData(html: String, scheme: ColorScheme) -> String {
-        """
+        let rewrittenHtml = RssWebImageSupport.rewriteHTMLImages(html, baseURL: baseURL)
+        return """
         <!doctype html>
         <html>
         <head>
@@ -471,41 +426,14 @@ struct HtmlWebView: UIViewRepresentable {
           <script>
             function reportFlareHeight() {
               window.requestAnimationFrame(function() {
-                const height = Math.max(
-                  document.body.scrollHeight,
-                  document.body.offsetHeight,
-                  document.documentElement.clientHeight,
-                  document.documentElement.scrollHeight,
-                  document.documentElement.offsetHeight
-                );
+                const height = \(RssWebImageSupport.contentHeightJavaScriptExpression());
                 if (height > 0 && window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.\(heightMessageName)) {
                   window.webkit.messageHandlers.\(heightMessageName).postMessage(height);
                 }
               });
             }
 
-            function bindFlareImageClicks() {
-              const images = document.querySelectorAll('.markdown-body img');
-              images.forEach((img) => {
-                img.loading = 'lazy';
-                img.addEventListener('load', reportFlareHeight, { once: false });
-                img.addEventListener('error', reportFlareHeight, { once: false });
-                if (img.dataset.flareClickable === 'true') {
-                  return;
-                }
-                img.dataset.flareClickable = 'true';
-                img.addEventListener('click', function(event) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  const src = img.currentSrc || img.src;
-                  if (!src) {
-                    return;
-                  }
-                  window.location.href = 'flare-media-image://open?url=' + encodeURIComponent(src);
-                });
-              });
-              reportFlareHeight();
-            }
+            \(RssWebImageSupport.imageEnhancementScript(onLayoutChange: "reportFlareHeight()"))
 
             document.addEventListener('DOMContentLoaded', function() {
               bindFlareImageClicks();
@@ -516,13 +444,14 @@ struct HtmlWebView: UIViewRepresentable {
         </head>
         <body>
         <article class="markdown-body">
-          \(html)
+          \(rewrittenHtml)
         </article>
         <script>
           bindFlareImageClicks();
           if (window.ResizeObserver) {
             const observer = new ResizeObserver(reportFlareHeight);
-            observer.observe(document.documentElement);
+            const article = document.querySelector('.markdown-body');
+            if (article) { observer.observe(article); }
             observer.observe(document.body);
           }
           reportFlareHeight();

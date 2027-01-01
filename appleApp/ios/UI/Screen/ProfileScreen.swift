@@ -4,9 +4,11 @@ import FlareAppleUI
 import FlareAppleCore
 import Combine
 import Perception
+
 struct ProfileScreen: View {
     @Environment(\.timelineAccountID) private var accountID
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.splitColumnPolicy) private var columnPolicy
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.openURL) private var openURL
@@ -16,192 +18,131 @@ struct ProfileScreen: View {
     let onFollowingClick: (MicroBlogKey) -> Void
     let onFansClick: (MicroBlogKey) -> Void
     let onProfileInsight: (MicroBlogKey) -> Void
+    let onProfileShare: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     @StateObject private var presenter: KotlinPresenter<ProfileState>
-    @State private var selectedTab: Int = 0
+    @State private var tabSelection = ProfileTabSelection()
     @State private var showToolbarTabPicker = false
     @State private var isProfileHeaderVisible = true
     @State private var isInlineTabPickerVisible = true
     @State private var showBlockedProfileContent = false
+    @State private var currentLayout = ProfileLayoutPolicy(size: .zero, isRegularWidth: false)
     @Environment(\.timelineAppearance.timelineDisplayMode) private var timelineDisplayMode
-    
+
     var body: some View {
-        ZStack {
-            if horizontalSizeClass == .regular {
-                regularBody
+        let isSplit = currentLayout.mode.isSplit
+        GeometryReader { proxy in
+            let division = proxy.activeDivisionFrame
+            let layout = ProfileLayoutPolicy(
+                size: proxy.size,
+                isRegularWidth: horizontalSizeClass == .regular,
+                columnPolicy: columnPolicy,
+                division: division,
+                layoutDirection: layoutDirection
+            )
+            Group {
+                switch layout.mode {
+                case .compact:
+                    compatBody
+                case .horizontalSplit:
+                    horizontalSplitBody(proxy: proxy, layout: layout)
+                case let .verticalSplit(primaryHeight, spacing):
+                    verticalSplitBody(proxy: proxy, layout: layout, primaryHeight: primaryHeight, spacing: spacing)
+                }
             }
-            else {
-                compatBody
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: division)
+            .backportOnChange(of: layout, initial: true) { _, newLayout in
+                currentLayout = newLayout
             }
         }
-        .flareTextBackground(timelineDisplayMode == .plain && horizontalSizeClass == .compact ? .flareSystemBackground : .flareSystemGroupedBackground)
-        .background(Color(timelineDisplayMode == .plain && horizontalSizeClass == .compact ? .clear : .systemGroupedBackground))
+        .flareTextBackground(timelineDisplayMode == .plain && !isSplit ? .flareSystemBackground : .flareSystemGroupedBackground)
+        .background(Color(timelineDisplayMode == .plain && !isSplit ? .clear : .systemGroupedBackground))
         .navigationBarTitleDisplayMode(.inline)
+
+        .onSuccessOf(of: presenter.state.tabs) { tabs in
+            tabSelection.update(availableIDs: tabs.cast(ProfileState.Tab.self).map(\.id))
+        }
         .backportOnChange(of: isBlockedProfile) { _, isBlocked in
             if !isBlocked {
                 showBlockedProfileContent = false
             }
         }
         .toolbar {
-            // iOS 15 的 ToolbarContentBuilder 没有 buildIf，条件搬进 ToolbarItem 内部
             ToolbarItem(placement: .principal) {
-                if horizontalSizeClass == .compact, !isProfileHeaderVisible, !shouldGateBlockedProfile, case .success(let userState) = onEnum(of: presenter.state.userState) {
+                if !isSplit && !isProfileHeaderVisible && !shouldGateBlockedProfile, case .success(let userState) = onEnum(of: presenter.state.userState) {
                     RichText(text: userState.data.name)
                 }
             }
-            
-            ToolbarItem(placement: .automatic) {
-                if !shouldGateBlockedProfile, horizontalSizeClass == .regular, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
+
+            ToolbarItemGroup(placement: .automatic) {
+                if !shouldGateBlockedProfile && currentLayout.showsToolbarInlineTabs, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
                     let tabs = tabState.data.cast(ProfileState.Tab.self)
                     if tabs.count > 1 {
-                        ForEach(0..<tabs.count, id: \.self) { index in
-                            let tab = tabs[index]
+                        let tabIDs = tabs.map(\.id)
+                        let selectedIndex = tabSelection[indexIn: tabIDs]
+                        ForEach(Array(tabs.enumerated()), id: \.element.id) { index, tab in
                             Button {
                                 withAnimation(.interactiveSpring()) {
-                                    selectedTab = index
+                                    tabSelection[indexIn: tabIDs] = index
                                 }
                             } label: {
                                 Text(profileTabTitle(for: tab))
-                                    // iOS 15 回退：View 级 .fontWeight 是 iOS 16 API，
-                                    // 先用 Text 自带的 .fontWeight（iOS 13 起可用）。
-                                    .fontWeight(selectedTab == index ? .bold : .regular)
-                                    .foregroundStyle(selectedTab == index ? Color.accentColor : .primary)
+                                    .fontWeight(selectedIndex == index ? .bold : .regular)
+                                    .foregroundStyle(selectedIndex == index ? Color.accentColor : .primary)
                             }
                         }
                     }
                 }
             }
+
             ToolbarItem(placement: .primaryAction) {
-                if !shouldGateBlockedProfile, horizontalSizeClass == .compact, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
+                if !shouldGateBlockedProfile && !isSplit && !currentLayout.showsToolbarInlineTabs, case .success(let tabState) = onEnum(of: presenter.state.tabs) {
                     let tabs = tabState.data.cast(ProfileState.Tab.self)
-                    if tabs.count > 1, showToolbarTabPicker {
-                        profileTabPicker(tabs: tabs)
+                    if tabs.count > 1 && showToolbarTabPicker {
+                        ProfileTabPicker(tabs: tabs, selectedTab: $tabSelection[indexIn: tabs.map(\.id)])
                             .pickerStyle(.menu)
                             .fixedSize()
                     }
                 }
             }
-            ToolbarItem(placement: .primaryAction) {
-                if agentEnabled || !presenter.state.actions.isEmpty {
-                    if agentEnabled, case .success(let userState) = onEnum(of: presenter.state.userState) {
-                        Button {
-                            onProfileInsight(userState.data.key)
-                        } label: {
-                            Image(fontAwesome: .robot)
-                        }
-                        .accessibilityLabel(Text(String(localized: "profile_insight_title", defaultValue: "Profile insight")))
-                    }
-                    if !presenter.state.actions.isEmpty {
-                        StatusActionsView(
-                            data: presenter.state.actions,
-                            useText: false,
-                            allowSpacer: false,
-                            applyPostActionLayout: false,
-                            isDetail: true
-                        )
-                    }
-                }
-            }
-        }
-    }
-    
-    var regularBody: some View {
-        GeometryReader { proxy in
-            let division = profileDivision(in: proxy)
-            let layout = ProfileLayoutPolicy(
-                width: proxy.size.width,
-                division: division,
-                layoutDirection: layoutDirection
-            )
-            HStack(spacing: 0) {
-                ScrollView {
-                    ProfileHeader(
-                        user: presenter.state.userState,
-                        relation: presenter.state.relationState,
-                        followButtonState: presenter.state.followButtonState,
-                        isMe: presenter.state.isMe,
-                        bannerTopInset: layout.usesCard ? 0 : proxy.safeAreaInsets.top,
-                        onFollowClick: { user, followButtonState in
-                            handleFollowAction(user: user, followButtonState: followButtonState)
-                        },
-                        onFollowingClick: onFollowingClick,
-                        onFansClick: onFansClick
-                    )
-                    .padding(.bottom)
-                    .flareTextBackground(layout.usesCard ? .flareSecondarySystemGroupedBackground : .flareSystemBackground)
-                    .background(layout.usesCard ? Color.flareSecondarySystemGroupedBackground : Color(.systemBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: layout.usesCard ? 32 : 0, style: .continuous))
-                }
-                .flareScrollContentTopMarginZero()
-                .padding(.leading, layout.usesCard ? 16 : 0)
-                .frame(width: layout.profileWidth)
-                .background {
-                    if !layout.usesCard {
-                        Color(.systemBackground).ignoresSafeArea(edges: .vertical)
-                    }
-                }
-                .ignoresSafeArea(.container, edges: layout.usesCard ? [] : .top)
 
-                Divider()
-                    .frame(width: layout.columnSpacing)
-                    .opacity(layout.usesCard ? 0 : 1)
-                    .background(layout.usesCard ? Color.clear : Color(.systemBackground))
-                    .ignoresSafeArea(.container, edges: .vertical)
-
-                if shouldGateBlockedProfile {
-                    BlockedProfileGate {
-                        showBlockedProfileContent = true
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    StateView(state: presenter.state.tabs) { tabsArray in
-                        let tabs = tabsArray.cast(ProfileState.Tab.self)
-                        profileTimelineCollection(
-                            tabs: tabs,
-                            showsProfileAccessories: false
-                        )
-                    } errorContent: { error in
-                        ListErrorView(error: error) {
-                            presenter.state.retryTabs()
-                        }
-                    } loadingContent: {
-                        GeometryReader { proxy in
-                            ScrollView {
-                                LazyVStack(spacing: 0) {
-                                    ProfileTabsLoadingPlaceholder()
-                                    ProfileTimelineUIKitLoadingPlaceholder(
-                                        columnCount: TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width)
-                                    )
-                                }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if loadedProfile != nil || agentEnabled || !presenter.state.actions.isEmpty {
+                    if let user = loadedProfile {
+                        if agentEnabled {
+                            Button {
+                                onProfileInsight(user.key)
+                            } label: {
+                                Image(fontAwesome: .robot)
                             }
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                            .accessibilityLabel(Text(String(localized: "profile_insight_title", defaultValue: "Profile insight")))
                         }
+                        Button {
+                            onProfileShare(user.key)
+                        } label: {
+                            Image(fontAwesome: .shareNodes)
+                        }
+                        .accessibilityLabel(Text("fx_share"))
+                    }
+                    if let group = presenter.state.actions.first as? ActionMenu.Group {
+                        ProfileToolbarMenu(group: group)
                     }
                 }
             }
-            .modifier(TimelineListBackground(
-                columnPolicy: layout.usesCard ? .adaptive : .single
-            ))
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: division)
         }
     }
-
-    private func profileDivision(in proxy: GeometryProxy) -> CGRect? {
-        // iOS 15 回退：reservedRegions(kind:) 是 iOS 27.1 API，当前 SDK 无此符号。
-        // 拿不到分栏信息时返回 nil，按单列布局，不影响既有折叠逻辑。
-        return nil
-    }
     
-    @ViewBuilder
-    var compatBody: some View {
-        if shouldGateBlockedProfile {
+    private func horizontalSplitBody(proxy: GeometryProxy, layout: ProfileLayoutPolicy) -> some View {
+        HStack(spacing: 0) {
             ScrollView {
                 ProfileHeader(
                     user: presenter.state.userState,
                     relation: presenter.state.relationState,
                     followButtonState: presenter.state.followButtonState,
                     isMe: presenter.state.isMe,
+                    bannerTopInset: layout.usesCard ? 0 : proxy.safeAreaInsets.top,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
                     onFollowClick: { user, followButtonState in
                         handleFollowAction(user: user, followButtonState: followButtonState)
                     },
@@ -209,6 +150,144 @@ struct ProfileScreen: View {
                     onFansClick: onFansClick
                 )
                 .padding(.bottom)
+                .flareTextBackground(layout.usesCard ? .flareSecondarySystemGroupedBackground : .flareSystemBackground)
+                .background(layout.usesCard ? Color.flareSecondarySystemGroupedBackground : Color(.systemBackground))
+                .clipShape(RoundedRectangle(cornerRadius: layout.usesCard ? 32 : 0, style: .continuous))
+            }
+            .flareScrollContentTopMarginZero()
+            .padding(.leading, layout.usesCard ? 16 : 0)
+            .frame(width: layout.profileWidth)
+            .background {
+                if !layout.usesCard {
+                    Color(.systemBackground).ignoresSafeArea(edges: .vertical)
+                }
+            }
+            .ignoresSafeArea(.container, edges: layout.usesCard ? [] : .top)
+
+            Divider()
+                .frame(width: layout.columnSpacing)
+                .opacity(layout.usesCard ? 0 : 1)
+                .background(layout.usesCard ? Color.clear : Color(.systemBackground))
+                .ignoresSafeArea(.container, edges: .vertical)
+
+            splitSecondaryContent(layout: layout, isVerticalSplit: false)
+        }
+        .modifier(TimelineListBackground(
+            columnPolicy: layout.usesCard ? .adaptive : .single
+        ))
+    }
+
+    private func verticalSplitBody(
+        proxy: GeometryProxy,
+        layout: ProfileLayoutPolicy,
+        primaryHeight: CGFloat,
+        spacing: CGFloat
+    ) -> some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                ProfileHeader(
+                    user: presenter.state.userState,
+                    relation: presenter.state.relationState,
+                    followButtonState: presenter.state.followButtonState,
+                    isMe: presenter.state.isMe,
+                    bannerTopInset: proxy.safeAreaInsets.top,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
+                    onFollowClick: { user, followButtonState in
+                        handleFollowAction(user: user, followButtonState: followButtonState)
+                    },
+                    onFollowingClick: onFollowingClick,
+                    onFansClick: onFansClick
+                )
+                .padding(.bottom)
+                .flareTextBackground(.flareSystemBackground)
+                .background(Color(.systemBackground))
+            }
+            .flareScrollContentTopMarginZero()
+            .frame(height: primaryHeight)
+            .frame(maxWidth: .infinity)
+            .background {
+                Color(.systemBackground).ignoresSafeArea(edges: .top)
+            }
+            .ignoresSafeArea(.container, edges: .top)
+
+            Divider()
+                .frame(height: spacing)
+                .frame(maxWidth: .infinity)
+                .background(Color(.systemBackground))
+
+            splitSecondaryContent(layout: layout, isVerticalSplit: true)
+        }
+        .modifier(TimelineListBackground(columnPolicy: .single))
+    }
+
+    @ViewBuilder
+    private func splitSecondaryContent(layout: ProfileLayoutPolicy, isVerticalSplit: Bool) -> some View {
+        if shouldGateBlockedProfile {
+            BlockedProfileGate {
+                showBlockedProfileContent = true
+            }
+            .padding(.horizontal)
+            .padding(.top, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            StateView(state: presenter.state.tabs) { tabsArray in
+                let tabs = tabsArray.cast(ProfileState.Tab.self)
+                VStack(spacing: 0) {
+                    if layout.showsInlinePaneTabs && tabs.count > 1 {
+                        ProfileTabBar(
+                            tabs: tabs,
+                            selectedTab: $tabSelection[indexIn: tabs.map(\.id)]
+                        )
+                        .environment(\.profileUsesPlainStyle, true)
+                        .background(Color(.systemBackground))
+                    }
+                    profileTimelineCollection(
+                        tabs: tabs,
+                        showsProfileAccessories: false,
+                        ignoredVerticalSafeAreaEdges: isVerticalSplit || (layout.showsInlinePaneTabs && tabs.count > 1) ? .bottom : .vertical
+                    )
+                }
+            } errorContent: { error in
+                ListErrorView(error: error) {
+                    presenter.state.retryTabs()
+                }
+            } loadingContent: {
+                GeometryReader { paneProxy in
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ProfileTabsLoadingPlaceholder()
+                            ProfileTimelineUIKitLoadingPlaceholder(
+                                columnCount: columnPolicy.columnCount(for: paneProxy.size.width)
+                            )
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                }
+            }
+        }
+    }
+    
+    @ViewBuilder
+    var compatBody: some View {
+        let usesCard = FlareTabBarStyle(timelineDisplayMode: timelineDisplayMode) == .pill
+        if shouldGateBlockedProfile {
+            ScrollView {
+                ProfileHeader(
+                    user: presenter.state.userState,
+                    relation: presenter.state.relationState,
+                    followButtonState: presenter.state.followButtonState,
+                    isMe: presenter.state.isMe,
+                    accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                    onEditAccountClick: editAccountAction,
+                    onFollowClick: { user, followButtonState in
+                        handleFollowAction(user: user, followButtonState: followButtonState)
+                    },
+                    onFollowingClick: onFollowingClick,
+                    onFansClick: onFansClick
+                )
+                .padding(.bottom, usesCard ? 0 : nil)
+                .profileAccessory(usesCard: usesCard, isHeader: true)
                 BlockedProfileGate {
                     showBlockedProfileContent = true
                 }
@@ -241,14 +320,19 @@ struct ProfileScreen: View {
                             relation: presenter.state.relationState,
                             followButtonState: presenter.state.followButtonState,
                             isMe: presenter.state.isMe,
+                            accountSettingsAvailability: presenter.state.accountSettingsAvailability,
+                            onEditAccountClick: editAccountAction,
                             onFollowClick: { user, followButtonState in
                                 handleFollowAction(user: user, followButtonState: followButtonState)
                             },
                             onFollowingClick: onFollowingClick,
                             onFansClick: onFansClick
                         )
+                        .profileAccessory(usesCard: usesCard, isHeader: true)
                         ProfileTabsLoadingPlaceholder()
+                            .profileAccessory(usesCard: usesCard, isHeader: false)
                         ProfileTimelineUIKitLoadingPlaceholder(columnCount: 1)
+                            .padding(.top, usesCard ? FlarePillTabMetrics.cardSpacing : 0)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -260,20 +344,22 @@ struct ProfileScreen: View {
 
     private func profileTimelineCollection(
         tabs: [ProfileState.Tab],
-        showsProfileAccessories: Bool
+        showsProfileAccessories: Bool,
+        ignoredVerticalSafeAreaEdges: Edge.Set = .vertical
     ) -> some View {
         GeometryReader { proxy in
             ProfileTimelineCollectionView(
                 profileState: presenter.state,
                 tabs: tabs,
-                selectedTab: $selectedTab,
+                selectedTab: $tabSelection[indexIn: tabs.map(\.id)],
                 showsProfileAccessories: showsProfileAccessories,
-                timelineColumnCount: TimelineColumnPolicy.adaptive.columnCount(for: proxy.size.width),
+                timelineColumnCount: columnPolicy.columnCount(for: proxy.size.width),
                 onFollowClick: { user, followButtonState in
                     handleFollowAction(user: user, followButtonState: followButtonState)
                 },
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick,
+                onEditAccount: onEditAccount,
                 onHeaderVisibilityChanged: { visible in
                     guard showsProfileAccessories else { return }
                     DispatchQueue.main.async {
@@ -293,12 +379,7 @@ struct ProfileScreen: View {
             )
             .id(accountID)
         }
-        .ignoresSafeArea(edges: .vertical)
-    }
-
-    @ViewBuilder
-    private func profileTabPicker(tabs: [ProfileState.Tab]) -> some View {
-        ProfileTabPicker(tabs: tabs, selectedTab: $selectedTab)
+        .ignoresSafeArea(edges: ignoredVerticalSafeAreaEdges)
     }
 
     private func updateToolbarTabPickerVisibility() {
@@ -326,6 +407,23 @@ struct ProfileScreen: View {
         }
     }
 
+    private var editAccountAction: (() -> Void)? {
+        guard case .success(let myAccountKeyState) = onEnum(of: presenter.state.myAccountKey) else {
+            return nil
+        }
+        let myAccountKey = myAccountKeyState.data
+        return {
+            onEditAccount(myAccountKey)
+        }
+    }
+
+    private var loadedProfile: UiProfile? {
+        if case .success(let userState) = onEnum(of: presenter.state.userState) {
+            return userState.data
+        }
+        return nil
+    }
+
     private var isBlockedProfile: Bool {
         if case .success(let relationState) = onEnum(of: presenter.state.relationState) {
             return relationState.data.blocking
@@ -336,7 +434,64 @@ struct ProfileScreen: View {
     private var shouldGateBlockedProfile: Bool {
         isBlockedProfile && !showBlockedProfileContent
     }
+
+    private var hasCompactStickyTabBar: Bool {
+        guard !currentLayout.mode.isSplit, !shouldGateBlockedProfile,
+              case .success(let tabState) = onEnum(of: presenter.state.tabs) else {
+            return false
+        }
+        return tabState.data.count > 1
+    }
 }
+
+enum ProfileNavigationBarChrome {
+    /// Compact profiles with a sticky inline tab bar paint one unified glass background
+    /// across the navigation bar and tab row, so the system bar background stays hidden.
+    /// Single-tab / tabless profiles have no sticky tab bar and use the system bar chrome
+    /// just like Post detail.
+    static func toolbarBackgroundVisibility(
+        isSplit: Bool,
+        hasStickyTabBar: Bool
+    ) -> Visibility {
+        !isSplit && hasStickyTabBar ? .hidden : .automatic
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func profileAccessory(usesCard: Bool, isHeader: Bool) -> some View {
+        if usesCard {
+            self
+                .environment(\.profileUsesPlainStyle, true)
+                .modifier(ProfileCompactHeaderCard(enabled: isHeader))
+                .frame(maxWidth: .infinity)
+        } else {
+            self
+                .environment(\.profileUsesPlainStyle, true)
+                .frame(maxWidth: .infinity)
+                .flareTextBackground(.flareSystemBackground)
+                .background(Color.flareSystemBackground)
+        }
+    }
+}
+
+/// Compact card timelines keep the banner full-bleed and show the rest of the profile
+/// header as a post-style card. The bottom padding plus the pill row's own inset keeps
+/// equal space above and below the tabs.
+private struct ProfileCompactHeaderCard: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .environment(\.profileHeaderCardBelowBanner, true)
+                .padding(.bottom, FlarePillTabMetrics.cardSpacing)
+        } else {
+            content
+        }
+    }
+}
+
 
 private struct BlockedProfileGate: View {
     let onShow: () -> Void
@@ -386,7 +541,7 @@ private struct ProfileTimelineUIKitLoadingPlaceholder: View {
                     isMultipleColumn: true
                 )
             }
-            .padding(.horizontal, TimelineUIKitLayoutMetrics.horizontalInset)
+            .padding(.horizontal, TimelineHorizontalInsets.multiColumnGrid)
         } else {
             LazyVStack(spacing: TimelineUIKitLayoutMetrics.rowSpacing) {
                 placeholderCards(
@@ -396,7 +551,7 @@ private struct ProfileTimelineUIKitLoadingPlaceholder: View {
             }
             .padding(
                 .horizontal,
-                isPlainTimelineDisplayMode ? 0 : TimelineUIKitLayoutMetrics.horizontalInset
+                isPlainTimelineDisplayMode ? 0 : TimelineHorizontalInsets.card
             )
         }
     }
@@ -415,7 +570,6 @@ private struct ProfileTimelineUIKitLoadingPlaceholder: View {
                     isMultipleColumn: isMultipleColumn
                 )
             } else {
-                // iOS 15 回退：用纯 SwiftUI 的骨架块替代 UIKit 占位卡。
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.secondary.opacity(0.15))
                     .frame(height: 132)
@@ -424,7 +578,6 @@ private struct ProfileTimelineUIKitLoadingPlaceholder: View {
     }
 }
 
-// iOS 15 回退：UIViewRepresentable.sizeThatFits(_:uiView:context:) 是 iOS 16 API。
 @available(iOS 16.0, *)
 private struct TimelineUIKitPlaceholderCard: UIViewRepresentable {
     let index: Int
@@ -470,15 +623,12 @@ private struct ProfileProgressTabBar: View {
     let progress: ProfileTabSelectionProgress
 
     var body: some View {
-        // iOS 15 回退：@Perceptible 属性必须在 withPerceptionTracking 作用域内读取才会被登记。
         WithPerceptionTracking {
-
-        ProfileTabBar(
-            tabs: tabs,
-            selectedTab: $selectedTab,
-            selectionProgress: progress.pagePosition
-        )
-    
+            ProfileTabBar(
+                tabs: tabs,
+                selectedTab: $selectedTab,
+                selectionProgress: progress.pagePosition
+            )
         }
     }
 }
@@ -492,11 +642,13 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     let onFollowClick: (UiProfile, FollowButtonState) -> Void
     let onFollowingClick: (MicroBlogKey) -> Void
     let onFansClick: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     let onHeaderVisibilityChanged: (Bool) -> Void
     let onPickerVisibilityChanged: (Bool) -> Void
 
     @Environment(\.timelineAppearance) private var timelineAppearance
     @Environment(\.globalAppearance) private var globalAppearance
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.translateConfig) private var translateConfig
     @Environment(\.networkKind) private var networkKind
     @Environment(\.openURL) private var openURL
@@ -524,7 +676,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     private func apply(to controller: ProfileTimelinePagerViewController, context: Context) {
         let appearance = TimelineUIKitAppearance(
             timeline: timelineAppearance,
-            fontSizeDiff: globalAppearance.fontSizeDiff,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize),
+            postLineSpacing: globalAppearance.postLineSpacing,
             showOriginalWithTranslation: translateConfig.showOriginalWithTranslation
         )
         let accessories = context.coordinator.updateAccessories(
@@ -533,11 +686,13 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             tabs: tabs,
             selectedTab: $selectedTab,
             timelineAppearance: timelineAppearance,
+            dynamicTypeSize: dynamicTypeSize,
             openURL: openURL,
             horizontalSizeClass: horizontalSizeClass,
             onFollowClick: onFollowClick,
             onFollowingClick: onFollowingClick,
-            onFansClick: onFansClick
+            onFansClick: onFansClick,
+            onEditAccount: onEditAccount
         )
         controller.onHeaderVisibilityChanged = onHeaderVisibilityChanged
         controller.onPickerVisibilityChanged = onPickerVisibilityChanged
@@ -547,7 +702,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
         }
         controller.setAccessories(header: accessories.header, picker: accessories.picker)
         controller.setBackgroundColor(
-            appearance.usesCardBackground || timelineColumnCount > 1
+            !appearance.isPlainTimelineDisplayMode || timelineColumnCount > 1
                 ? .systemGroupedBackground
                 : .systemBackground
         )
@@ -558,19 +713,6 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             selectedTabBinding.wrappedValue = index
         }
 
-        guard !tabs.isEmpty else {
-            controller.setPages([], selectedIndex: 0)
-            context.coordinator.prunePages(validIDs: [])
-            return
-        }
-
-        let clampedIndex = min(max(selectedTab, 0), tabs.count - 1)
-        if clampedIndex != selectedTab {
-            DispatchQueue.main.async {
-                selectedTab = clampedIndex
-            }
-        }
-        let validIDs = Set(tabs.map(profileTimelineID(for:)))
         let coordinator = context.coordinator
         let pageConfigurations = tabs.map { tab in
             ProfileTimelinePageConfiguration(
@@ -587,8 +729,8 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                 }
             )
         }
-        controller.setPages(pageConfigurations, selectedIndex: clampedIndex)
-        context.coordinator.prunePages(validIDs: validIDs)
+        controller.setPages(pageConfigurations, selectedIndex: selectedTab)
+        coordinator.prunePages(validIDs: Set(pageConfigurations.map(\.id)))
     }
 
     final class Coordinator {
@@ -648,11 +790,13 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             tabs: [ProfileState.Tab],
             selectedTab: Binding<Int>,
             timelineAppearance: TimelineAppearance,
+            dynamicTypeSize: DynamicTypeSize,
             openURL: OpenURLAction,
             horizontalSizeClass: UserInterfaceSizeClass?,
             onFollowClick: @escaping (UiProfile, FollowButtonState) -> Void,
             onFollowingClick: @escaping (MicroBlogKey) -> Void,
-            onFansClick: @escaping (MicroBlogKey) -> Void
+            onFansClick: @escaping (MicroBlogKey) -> Void,
+            onEditAccount: @escaping (MicroBlogKey) -> Void
         ) -> (header: UIView?, picker: UIView?) {
             guard showsProfileAccessories else {
                 headerSignature = nil
@@ -663,22 +807,48 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             let newHeaderSignature = ProfileHeaderAccessorySignature(
                 profileState: profileState,
                 timelineAppearance: timelineAppearance,
-                horizontalSizeClass: horizontalSizeClass
+                dynamicTypeSize: dynamicTypeSize,
+                horizontalSizeClass: horizontalSizeClass,
+                showsTimelineDivider: tabs.count == 1
             )
             if headerSignature != newHeaderSignature {
                 headerSignature = newHeaderSignature
+                // Card timelines render the compact header as a post-style card; plain keeps the full-bleed sheet.
+                let usesCardHeader = FlareTabBarStyle(timelineDisplayMode: timelineAppearance.timelineDisplayMode) == .pill
+                headerView.setBaseBackgroundColor(usesCardHeader ? nil : .systemBackground)
+                pickerView.setBaseBackgroundColor(usesCardHeader ? nil : .systemBackground)
                 headerView.update(
                     AnyView(
-                        ProfileHeader(
-                            user: profileState.userState,
-                            relation: profileState.relationState,
-                            followButtonState: profileState.followButtonState,
-                            isMe: profileState.isMe,
-                            onFollowClick: onFollowClick,
-                            onFollowingClick: onFollowingClick,
-                            onFansClick: onFansClick
-                        )
+                        VStack(spacing: 0) {
+                            let editAction: (() -> Void)? = {
+                                guard case .success(let keyState) = onEnum(of: profileState.myAccountKey) else {
+                                    return nil
+                                }
+                                let key = keyState.data
+                                return {
+                                    onEditAccount(key)
+                                }
+                            }()
+                            ProfileHeader(
+                                user: profileState.userState,
+                                relation: profileState.relationState,
+                                followButtonState: profileState.followButtonState,
+                                isMe: profileState.isMe,
+                                accountSettingsAvailability: profileState.accountSettingsAvailability,
+                                onEditAccountClick: editAction,
+                                onFollowClick: onFollowClick,
+                                onFollowingClick: onFollowingClick,
+                                onFansClick: onFansClick
+                            )
+                            .modifier(ProfileCompactHeaderCard(enabled: usesCardHeader))
+                            if newHeaderSignature.showsTimelineDivider && !usesCardHeader {
+                                Divider()
+                                    .padding(.top, 8)
+                            }
+                        }
+                        .dynamicTypeSize(dynamicTypeSize)
                         .environment(\.timelineAppearance, timelineAppearance)
+                        .environment(\.profileUsesPlainStyle, true)
                         .environment(\.openURL, openURL)
                         .environment(\.horizontalSizeClass, horizontalSizeClass)
                     )
@@ -689,6 +859,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                 let newPickerSignature = ProfilePickerAccessorySignature(
                     tabs: tabs,
                     timelineAppearance: timelineAppearance,
+                    dynamicTypeSize: dynamicTypeSize,
                     horizontalSizeClass: horizontalSizeClass
                 )
                 if pickerSignature != newPickerSignature {
@@ -700,7 +871,9 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
                                 selectedTab: selectedTab,
                                 progress: tabSelectionProgress
                             )
+                                .dynamicTypeSize(dynamicTypeSize)
                                 .environment(\.timelineAppearance, timelineAppearance)
+                                .environment(\.profileUsesPlainStyle, true)
                                 .environment(\.openURL, openURL)
                                 .environment(\.horizontalSizeClass, horizontalSizeClass)
                         )
@@ -725,11 +898,11 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
             pageRecords[tabID] = record
             let controller = record.controller
             controller.appearance = appearance
-            // 主页/Profile 也随滚动隐藏底栏（之前只有主时间线接了；毛象/微博主页都走这里）。
             controller.autoHidesChrome = true
-            controller.usesGroupedBackgroundOverride = appearance.usesCardBackground || timelineColumnCount > 1
+            controller.usesGroupedBackgroundOverride = !appearance.isPlainTimelineDisplayMode || timelineColumnCount > 1
             controller.networkKind = networkKind
             controller.extendsContentUnderTopBars = extendsContentUnderTopBars
+            controller.timelineCardTopSpacing = extendsContentUnderTopBars ? FlarePillTabMetrics.cardSpacing : 0
             controller.topScrollIndicatorInset = 0
             controller.suppressInitialRefreshIndicator = true
             controller.restoresScrollAnchorOnSnapshotChanges = false
@@ -807,7 +980,7 @@ private struct ProfileTimelineCollectionView: UIViewControllerRepresentable {
     }
 }
 
-private struct ProfileTimelinePageConfiguration {
+struct ProfileTimelinePageConfiguration {
     let id: String
     let makeController: () -> UITimelineCollectionViewController
 }
@@ -868,7 +1041,12 @@ private final class ProfileTimelinePageViewController: UIViewController {
             controller.view.bottomAnchor.constraint(equalTo: view.bottomAnchor),
         ])
         controller.didMove(toParent: self)
+        setContentScrollView(controller.timelineScrollView, for: .all)
         return controller
+    }
+
+    override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        timelineController?.timelineScrollView ?? super.contentScrollView(for: edge)
     }
 }
 
@@ -898,7 +1076,7 @@ private final class ProfileAccessoryScrollView: UIScrollView {
     }
 }
 
-private final class ProfileTimelinePagerViewController: UIViewController,
+final class ProfileTimelinePagerViewController: UIViewController,
     UIPageViewControllerDataSource,
     UIPageViewControllerDelegate,
     UIScrollViewDelegate {
@@ -928,6 +1106,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
     private var isApplyingAccessoryOffsetToTimeline = false
     private var isStoppingAccessoryScroll = false
     private weak var externallyScrollingPage: UITimelineCollectionViewController?
+    private weak var registeredHostController: UIViewController?
     private weak var pageScrollView: UIScrollView?
     private var pageScrollObservation: NSKeyValueObservation?
     private var idlePageOffsetX: CGFloat?
@@ -960,6 +1139,10 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         accessoryScrollView.backgroundColor = .clear
         accessoryScrollView.clipsToBounds = true
         accessoryScrollView.contentInsetAdjustmentBehavior = .never
+        if #available(iOS 26.0, *) {
+            accessoryScrollView.topEdgeEffect.isHidden = true
+            accessoryScrollView.bottomEdgeEffect.isHidden = true
+        }
         accessoryScrollView.showsHorizontalScrollIndicator = false
         accessoryScrollView.showsVerticalScrollIndicator = false
         accessoryScrollView.alwaysBounceVertical = true
@@ -982,6 +1165,28 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         super.viewDidLayoutSubviews()
         layoutAccessories()
         updateIdlePageOffsetIfNeeded()
+    }
+
+    override func didMove(toParent parent: UIViewController?) {
+        super.didMove(toParent: parent)
+        syncContentScrollView()
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        syncContentScrollView()
+    }
+
+    override func willMove(toParent parent: UIViewController?) {
+        super.willMove(toParent: parent)
+        if parent == nil, let host = registeredHostController {
+            host.setContentScrollView(nil, for: .all)
+            registeredHostController = nil
+        }
+    }
+
+    override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        currentPage?.timelineScrollView ?? super.contentScrollView(for: edge)
     }
 
     override func viewSafeAreaInsetsDidChange() {
@@ -1010,6 +1215,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         }
         guard isViewLoaded else { return }
         installAccessoryViews()
+        syncContentScrollView()
         view.setNeedsLayout()
         reportVisibility(effectiveOffsetY: currentPage?.effectiveContentOffsetY ?? 0)
     }
@@ -1020,8 +1226,6 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         view.backgroundColor = color
         pageViewController.view.backgroundColor = color
         pages.forEach { $0.setBackgroundColor(color) }
-        setBaseBackgroundColor(color, for: headerView)
-        setBaseBackgroundColor(color, for: pickerView)
         updateAccessoryAppearance(navigationTitleVisible: lastHeaderVisibility == false)
     }
 
@@ -1048,7 +1252,11 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         guard !pages.isEmpty else {
             currentIndex = 0
             accessoryScrollView.isScrollEnabled = false
-            pageViewController.setViewControllers(nil, direction: .forward, animated: false)
+            if !previousIDs.isEmpty {
+                // UIPageViewController requires one controller when replacing its visible page.
+                pageViewController.setViewControllers([UIViewController()], direction: .forward, animated: false)
+            }
+            syncContentScrollView()
             finishPageTransition(at: 0)
             reportVisibility(effectiveOffsetY: 0)
             return
@@ -1058,7 +1266,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         let targetIndex = min(max(selectedIndex, 0), pages.count - 1)
         view.setNeedsLayout()
         let pagesChanged = previousIDs != pages.map(\.id)
-        selectPage(at: targetIndex, animated: !pagesChanged && view.window != nil)
+        selectPage(at: targetIndex, pagesChanged: pagesChanged)
     }
 
     func pageViewController(
@@ -1089,6 +1297,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
               let index = index(of: visiblePage) else { return }
         currentIndex = index
         let timeline = activate(visiblePage)
+        syncContentScrollView()
         updateAccessoryFrames(effectiveOffsetY: timeline.effectiveContentOffsetY)
         finishPageTransition(at: index)
         if completed {
@@ -1122,23 +1331,25 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         return pages[currentIndex].timelineController
     }
 
-    private func selectPage(at index: Int, animated: Bool) {
+    private func selectPage(at index: Int, pagesChanged: Bool) {
         guard pages.indices.contains(index) else { return }
         let target = pages[index]
         let targetTimeline = activate(target)
         let visiblePage = pageViewController.viewControllers?.first as? ProfileTimelinePageViewController
         let sourceIndex = visiblePage.flatMap(index(of:)) ?? currentIndex
-        if visiblePage === target {
+        if visiblePage === target && !pagesChanged {
             currentIndex = index
+            syncContentScrollView()
             updateAccessoryFrames(effectiveOffsetY: targetTimeline.effectiveContentOffsetY)
             if pageTransition == nil {
                 reportPagePosition(CGFloat(index))
             }
             return
         }
-        if let visiblePage {
+        if let visiblePage, visiblePage !== target {
             synchronizeInitialOffset(from: visiblePage, to: targetTimeline)
         }
+        let animated = !pagesChanged && view.window != nil
         let direction: UIPageViewController.NavigationDirection = index >= sourceIndex ? .forward : .reverse
         if animated {
             beginPageTransition(from: sourceIndex, to: index, isProgrammatic: true)
@@ -1147,6 +1358,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
             reportPagePosition(CGFloat(index))
         }
         currentIndex = index
+        syncContentScrollView()
         pageViewController.setViewControllers(
             [target],
             direction: direction,
@@ -1157,6 +1369,7 @@ private final class ProfileTimelinePagerViewController: UIViewController,
                     as? ProfileTimelinePageViewController else { return }
             let visibleTimeline = self.activate(visiblePage)
             self.currentIndex = self.index(of: visiblePage) ?? index
+            self.syncContentScrollView()
             self.updateAccessoryFrames(effectiveOffsetY: visibleTimeline.effectiveContentOffsetY)
             self.finishPageTransition(at: self.currentIndex)
         }
@@ -1525,105 +1738,34 @@ private final class ProfileTimelinePagerViewController: UIViewController,
         }
     }
 
-    private func setBaseBackgroundColor(_ color: UIColor, for view: UIView?) {
-        if let accessory = view as? ProfileHostedAccessoryView {
-            accessory.setBaseBackgroundColor(color)
-        } else {
-            view?.backgroundColor = color
+    private var usesUnifiedCollapsedGlass: Bool {
+        headerView != nil && pickerView != nil
+    }
+
+    private func syncContentScrollView() {
+        let scrollView = currentPage?.timelineScrollView
+        pageViewController.setContentScrollView(scrollView, for: .all)
+        setContentScrollView(scrollView, for: .all)
+
+        // Only compact single-column profiles (where this pager owns the full-screen
+        // scroll container under the navigation bar) should bind the hosting controller's
+        // content scroll view; split panes share the host with a separate header pane.
+        let targetHost = headerView != nil ? parent : nil
+        if let previousHost = registeredHostController, previousHost !== targetHost {
+            previousHost.setContentScrollView(nil, for: .all)
+            registeredHostController = nil
+        }
+        if let host = targetHost {
+            host.setContentScrollView(scrollView, for: .all)
+            registeredHostController = host
         }
     }
 
     private func updateAccessoryAppearance(navigationTitleVisible: Bool) {
         headerView?.alpha = navigationTitleVisible ? 0 : 1
-        collapsedGlassView.isHidden = !navigationTitleVisible || headerView == nil
+        collapsedGlassView.isHidden = !navigationTitleVisible || !usesUnifiedCollapsedGlass
         if let picker = pickerView as? ProfileHostedAccessoryView {
             picker.setBaseBackgroundHidden(navigationTitleVisible)
-        }
-    }
-}
-
-private struct ProfileHeaderAccessorySignature: Equatable {
-    let userState: String
-    let relationState: String
-    let followButtonState: String
-    let isMeState: String
-    let appearance: TimelineUIKitAppearance
-    let horizontalSizeClass: UserInterfaceSizeClass?
-
-    init(
-        profileState: ProfileState,
-        timelineAppearance: TimelineAppearance,
-        horizontalSizeClass: UserInterfaceSizeClass?
-    ) {
-        userState = Self.userStateSignature(profileState.userState)
-        relationState = Self.relationStateSignature(profileState.relationState)
-        followButtonState = Self.followButtonStateSignature(profileState.followButtonState)
-        isMeState = Self.isMeStateSignature(profileState.isMe)
-        appearance = TimelineUIKitAppearance(timeline: timelineAppearance)
-        self.horizontalSizeClass = horizontalSizeClass
-    }
-
-    private static func userStateSignature(_ state: UiState<UiProfile>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            [
-                "success",
-                String(describing: success.data.key),
-                success.data.name.raw,
-                success.data.handle.display,
-                success.data.avatar?.url ?? "",
-                success.data.banner?.url ?? "",
-                success.data.description_?.raw ?? "",
-                String(describing: success.data.matrices.fansCount),
-                String(describing: success.data.matrices.followsCount),
-                String(describing: success.data.matrices.statusesCount),
-            ].joined(separator: "|")
-        }
-    }
-
-    private static func relationStateSignature(_ state: UiState<UiRelation>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            [
-                "success",
-                String(success.data.following),
-                String(success.data.isFans),
-                String(success.data.blocking),
-                String(success.data.blockedBy),
-                String(success.data.muted),
-                String(success.data.hasPendingFollowRequestFromYou),
-                String(success.data.hasPendingFollowRequestToYou),
-            ].joined(separator: "|")
-        }
-    }
-
-    private static func followButtonStateSignature(_ state: UiState<FollowButtonState>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            "success|\(success.data.id)"
-        }
-    }
-
-    private static func isMeStateSignature(_ state: UiState<KotlinBoolean>) -> String {
-        switch onEnum(of: state) {
-        case .error:
-            "error"
-        case .loading:
-            "loading"
-        case .success(let success):
-            "success|\(success.data.boolValue)"
         }
     }
 }
@@ -1631,15 +1773,21 @@ private struct ProfileHeaderAccessorySignature: Equatable {
 private struct ProfilePickerAccessorySignature: Equatable {
     let tabs: [String]
     let appearance: TimelineUIKitAppearance
+    let dynamicTypeSize: DynamicTypeSize
     let horizontalSizeClass: UserInterfaceSizeClass?
 
     init(
         tabs: [ProfileState.Tab],
         timelineAppearance: TimelineAppearance,
+        dynamicTypeSize: DynamicTypeSize,
         horizontalSizeClass: UserInterfaceSizeClass?
     ) {
         self.tabs = tabs.map(profileTimelineID(for:))
-        appearance = TimelineUIKitAppearance(timeline: timelineAppearance)
+        appearance = TimelineUIKitAppearance(
+            timeline: timelineAppearance,
+            preferredContentSizeCategory: FlareDynamicType.contentSizeCategory(for: dynamicTypeSize)
+        )
+        self.dynamicTypeSize = dynamicTypeSize
         self.horizontalSizeClass = horizontalSizeClass
     }
 }
@@ -1647,8 +1795,8 @@ private struct ProfilePickerAccessorySignature: Equatable {
 private final class ProfileHostedAccessoryView: UIView {
     private let host = UIHostingController(rootView: AnyView(EmptyView()))
     private let ignoresSafeArea: Bool
-    private var baseBackgroundColor = UIColor.clear
     private var hidesBaseBackground = false
+    private var baseBackgroundColor: UIColor? = .systemBackground
 
     init(ignoresSafeArea: Bool) {
         self.ignoresSafeArea = ignoresSafeArea
@@ -1675,17 +1823,17 @@ private final class ProfileHostedAccessoryView: UIView {
         setNeedsLayout()
     }
 
-    func setBaseBackgroundColor(_ color: UIColor) {
-        baseBackgroundColor = color
-        self.flareSetTextBackground(hidesBaseBackground ? nil : color)
-        backgroundColor = hidesBaseBackground ? .clear : color
-    }
-
     func setBaseBackgroundHidden(_ hidden: Bool) {
         guard hidesBaseBackground != hidden else { return }
         hidesBaseBackground = hidden
-        self.flareSetTextBackground(hidden ? nil : baseBackgroundColor)
-        backgroundColor = hidden ? .clear : baseBackgroundColor
+        updateBaseBackground()
+    }
+
+    /// Plain profiles paint a system-background sheet; card profiles let the grouped page show through.
+    func setBaseBackgroundColor(_ color: UIColor?) {
+        guard baseBackgroundColor != color else { return }
+        baseBackgroundColor = color
+        updateBaseBackground()
     }
 
     override func didMoveToWindow() {
@@ -1700,7 +1848,7 @@ private final class ProfileHostedAccessoryView: UIView {
     }
 
     private func commonInit() {
-        backgroundColor = .clear
+        updateBaseBackground()
         host.view.backgroundColor = .clear
         host.view.translatesAutoresizingMaskIntoConstraints = false
         if #available(iOS 16.0, *) {
@@ -1716,6 +1864,12 @@ private final class ProfileHostedAccessoryView: UIView {
             host.view.trailingAnchor.constraint(equalTo: trailingAnchor),
             host.view.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+    }
+
+    private func updateBaseBackground() {
+        let color = hidesBaseBackground ? nil : baseBackgroundColor
+        self.flareSetTextBackground(color)
+        backgroundColor = color ?? .clear
     }
 
     private func findParentViewController() -> UIViewController? {
@@ -1755,7 +1909,9 @@ extension ProfileScreen {
         userKey: MicroBlogKey?,
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void,
-        onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in }
+        onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
+        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in }
     ) {
         self.init(
             accountType: accountType,
@@ -1763,6 +1919,8 @@ extension ProfileScreen {
             onFollowingClick: onFollowingClick,
             onFansClick: onFansClick,
             onProfileInsight: onProfileInsight,
+            onProfileShare: onProfileShare,
+            onEditAccount: onEditAccount,
             presenter: .init(presenter: ProfilePresenter(accountType: accountType, userKey: userKey))
         )
     }
@@ -1774,6 +1932,8 @@ struct ProfileWithUserNameAndHostScreen: View {
     let onFollowingClick: (MicroBlogKey) -> Void
     let onFansClick: (MicroBlogKey) -> Void
     let onProfileInsight: (MicroBlogKey) -> Void
+    let onProfileShare: (MicroBlogKey) -> Void
+    let onEditAccount: (MicroBlogKey) -> Void
     
     init(
         userName: String,
@@ -1781,12 +1941,16 @@ struct ProfileWithUserNameAndHostScreen: View {
         accountType: AccountType,
         onFollowingClick: @escaping (MicroBlogKey) -> Void,
         onFansClick: @escaping (MicroBlogKey) -> Void,
-        onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in }
+        onProfileInsight: @escaping (MicroBlogKey) -> Void = { _ in },
+        onProfileShare: @escaping (MicroBlogKey) -> Void = { _ in },
+        onEditAccount: @escaping (MicroBlogKey) -> Void = { _ in }
     ) {
         self.accountType = accountType
         self.onFollowingClick = onFollowingClick
         self.onFansClick = onFansClick
         self.onProfileInsight = onProfileInsight
+        self.onProfileShare = onProfileShare
+        self.onEditAccount = onEditAccount
         self._presenter = .init(wrappedValue: .init(presenter: ProfileWithUserNameAndHostPresenter(userName: userName, host: host, accountType: accountType)))
     }
     var body: some View {
@@ -1796,7 +1960,9 @@ struct ProfileWithUserNameAndHostScreen: View {
                 userKey: user.key,
                 onFollowingClick: onFollowingClick,
                 onFansClick: onFansClick,
-                onProfileInsight: onProfileInsight
+                onProfileInsight: onProfileInsight,
+                onProfileShare: onProfileShare,
+                onEditAccount: onEditAccount
             )
         } loadingContent: {
             ProgressView()

@@ -8,13 +8,34 @@ import UIKit
 import NavigationBackport
 
 extension Notification.Name {
+    static let tabTapped = Notification.Name("tabTapped")
     static let tabDoubleTapped = Notification.Name("tabDoubleTapped")
+}
+
+extension EnvironmentValues {
+    @Entry var tabBarNotificationCenter: NotificationCenter? = nil
+}
+
+@MainActor
+final class TabBarScrollToTopObserver {
+    private weak var center: NotificationCenter?
+    private var subscription: AnyCancellable?
+
+    func observe(_ center: NotificationCenter?, scrollToTop: @escaping () -> Void) {
+        guard self.center !== center else { return }
+        self.center = center
+        subscription = center?.publisher(for: .tabTapped).sink { _ in scrollToTop() }
+    }
 }
 
 @available(iOS 18.0, *)
 struct FlareRoot: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.globalAppearance) private var globalAppearance
+    @Environment(\.timelineAppearance) private var timelineAppearance
+    @Environment(\.appSettings) private var appSettings
+    @Environment(\.aiConfig) private var aiConfig
+    @Environment(\.translateConfig) private var translateConfig
     @StateObject private var homeTabsPresenter = KotlinPresenter(presenter: HomeTabsPresenter())
     @StateObject private var notificationBadgePresenter = KotlinPresenter(presenter: AllNotificationBadgePresenter())
     @StateObject private var secondaryTabsPresenter = KotlinPresenter(presenter: SecondaryTabsPresenter())
@@ -22,104 +43,165 @@ struct FlareRoot: View {
     @ObservedObject private var instagramStore = InstagramStore.shared
     @State private var inAppNotification = SwiftInAppNotification.shared
     @State var selectedTab: String?
-    @State private var reloginRoute: Route?
+    @State private var loginRoute: Route?
+
+    // iPhone Duo also has a regular width when unfolded; these shortcuts are iPad-only.
+    private var showsSidebarShortcuts: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular
+    }
     
     var body: some View {
         StateView(state: homeTabsPresenter.state.tabs) { tabs in
             let items = tabs.cast(HomeTabsPresenterStateHomeTabs.self)
-            TabView(selection: $selectedTab) {
-                ForEach(items, id: \.name) { tab in
-                    Tab(value: homeTabKey(tab), role: homeTabRoute(tab) == .discover ? .some(.search) : .none) {
-                        Router { onNavigate in
-                            homeTabRoute(tab).view(onNavigate: onNavigate, goBack: {})
-                        }
-                    } label: {
-                        Label {
-                            Text(homeTabTitle(tab))
-                        } icon: {
-                            Image(fontAwesome: homeTabIcon(tab))
-                        }
-                        .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
-                    }
-                    .badge(homeTabRoute(tab) == .notification ? Int(notificationBadgePresenter.state.count) : 0)
-                }
-                if showsInstagramMainTab {
-                    Tab(value: "route:instagram") {
-                        Router { onNavigate in
-                            Route.instagram.view(onNavigate: onNavigate, goBack: {})
-                        }
-                    } label: {
-                        Label {
-                            Text("Instagram")
-                        } icon: {
-                            Image(fontAwesome: .photoFilm)
-                        }
-                        .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
-                    }
-                }
-                if showsWereadMainTab {
-                    Tab(value: "route:weread") {
-                        Router { onNavigate in
-                            Route.weread.view(onNavigate: onNavigate, goBack: {})
-                        }
-                    } label: {
-                        Label {
-                            Text("微信读书")
-                        } icon: {
-                            Image(fontAwesome: .bookmark)
-                        }
-                        .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
-                    }
-                }
-                // iPhone Duo also has a regular width when unfolded; these shortcuts are iPad-only.
-                if UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .regular {
-                    if case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) {
-                        let items = data.data.cast(SecondaryTabsPresenter.Item.self)
-                        ForEach(items, id: \.accountKey) { item in
-                            let tabs = item.tabs.compactMap { tab in
-                                route(for: tab, accountKey: item.accountKey).map { (tab: tab, route: $0) }
+            FlareRootSessionChallengeScope { launchSessionChallenge in
+                TabView(selection: $selectedTab) {
+                    ForEach(items, id: \.name) { tab in
+                        Tab(value: homeTabKey(tab), role: homeTabRoute(tab) == .discover ? .some(.search) : .none) {
+                            propagateThemeEnvironment(
+                                Router { onNavigate in
+                                    homeTabRoute(tab).view(onNavigate: onNavigate, goBack: {})
+                                },
+                                launchSessionChallenge: launchSessionChallenge
+                            )
+                        } label: {
+                            Label {
+                                Text(homeTabTitle(tab))
+                            } icon: {
+                                Image(fontAwesome: homeTabIcon(tab))
                             }
-                            TabSection {
-                                ForEach(tabs, id: \.tab) { destination in
-                                    secondarySidebarShortcut(destination.tab, route: destination.route)
-                                }
-                            } header: {
-                                StateView(state: item.user) { user in
-                                    UserOnelineView(data: user)
-                                } errorContent: { _ in
-                                    Text("account_management_title")
-                                } loadingContent: {
-                                    Text("account_management_title")
-                                }
+                            .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
+                        }
+                        .badge(homeTabRoute(tab) == .notification ? Int(notificationBadgePresenter.state.count) : 0)
+                    }
+                    if showsInstagramMainTab {
+                        Tab(value: "route:instagram") {
+                            propagateThemeEnvironment(
+                                Router { onNavigate in
+                                    Route.instagram.view(onNavigate: onNavigate, goBack: {})
+                                },
+                                launchSessionChallenge: launchSessionChallenge
+                            )
+                        } label: {
+                            Label {
+                                Text("Instagram")
+                            } icon: {
+                                Image(fontAwesome: .photoFilm)
                             }
-                            .tabPlacement(.sidebarOnly)
+                            .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
                         }
                     }
-                    ForEach(SecondarySidebarStaticRoute.allCases.filter { route in
-                        !route.isPhoneLiteHidden
+                    if showsWereadMainTab {
+                        Tab(value: "route:weread") {
+                            propagateThemeEnvironment(
+                                Router { onNavigate in
+                                    Route.weread.view(onNavigate: onNavigate, goBack: {})
+                                },
+                                launchSessionChallenge: launchSessionChallenge
+                            )
+                        } label: {
+                            Label {
+                                Text("微信读书")
+                            } icon: {
+                                Image(fontAwesome: .bookmark)
+                            }
+                            .adaptiveLabelStyle(globalAppearance.showBottomBarLabels || horizontalSizeClass == .regular)
+                        }
+                    }
+                    if showsSidebarShortcuts {
+                        if case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) {
+                            let items = data.data.cast(SecondaryTabsPresenter.Item.self)
+                            ForEach(items, id: \.accountKey) { item in
+                                let tabs = item.tabs.compactMap { tab in
+                                    route(for: tab, accountKey: item.accountKey).map { (tab: tab, route: $0) }
+                                }
+                                TabSection {
+                                    ForEach(tabs, id: \.tab) { destination in
+                                        secondarySidebarShortcut(
+                                            destination.tab,
+                                            route: destination.route,
+                                            launchSessionChallenge: launchSessionChallenge
+                                        )
+                                    }
+                                } header: {
+                                    StateView(state: item.user) { user in
+                                        UserOnelineView(data: user)
+                                    } errorContent: { _ in
+                                        Text("account_management_title")
+                                    } loadingContent: {
+                                        Text("account_management_title")
+                                    }
+                                }
+                                .tabPlacement(.sidebarOnly)
+                            }
+                        }
+                        ForEach(SecondarySidebarStaticRoute.allCases.filter { route in
+                            !route.isPhoneLiteHidden
                             && (route != .agentHistory || aiAgentEnabledPresenter.state.enabled)
-                    }, id: \.self) { route in
-                        secondarySidebarStaticRoute(route)
+                        }, id: \.self) { route in
+                            secondarySidebarStaticRoute(
+                                route,
+                                launchSessionChallenge: launchSessionChallenge
+                            )
+                        }
                     }
                 }
+                .modifier(IPadCompactTabBarModifier(primaryTabIDs: items.map(\.name)))
+                .modifier(TabBarTapModifier(onDoubleTap: {
+                    NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
+                }))
+                .tabViewStyle(.sidebarAdaptable)
+                .tabViewSidebarBottomBar {
+                    if showsSidebarShortcuts {
+                        VStack(spacing: 6) {
+                            Divider()
+                                .padding(.horizontal, 36)
+                            Button {
+                                loginRoute = .serviceSelect
+                            } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "plus")
+                                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                        .frame(width: 24)
+                                        .accessibilityHidden(true)
+                                    Text("add_account")
+                                }
+                                .padding(.horizontal, 36)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                        }
+                    }
+                }
+                .modifier(
+                    TabBarMinimizeModifier(
+                        minimizesOnScroll: globalAppearance.bottomBarBehavior.minimizesBarsOnScroll
+                    )
+                )
+                .background(Color(.systemGroupedBackground))
             }
-            .modifier(IPadCompactTabBarModifier(primaryTabIDs: items.map(\.name)))
-            .modifier(TabBarDoubleTapModifier {
-                NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
-            })
-            .tabViewStyle(.sidebarAdaptable)
-            .background(Color(.systemGroupedBackground))
-            .sheet(item: $reloginRoute) { route in
+            .flareSessionChallengeHost(collectGlobalPrompts: true) { relogin in
+                loginRoute = .relogin(relogin.accountKey, relogin.platformId)
+            }
+            .sheet(item: $loginRoute) { route in
                 NBNavigationStack {
                     route.view(
-                        onNavigate: { reloginRoute = $0 },
-                        goBack: { reloginRoute = nil }
+                        onNavigate: { loginRoute = $0 },
+                        goBack: { loginRoute = nil }
                     )
+                    .toolbar {
+                        if case .serviceSelect = route {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Cancel", role: .cancel) {
+                                    loginRoute = nil
+                                }
+                            }
+                        }
+                    }
                 }
             }
             .onAppear {
                 inAppNotification.onRelogin = { toast in
-                    reloginRoute = .relogin(toast.accountKey, toast.platformId)
+                    loginRoute = .relogin(toast.accountKey, toast.platformId)
                 }
             }
         } loadingContent: {
@@ -127,39 +209,32 @@ struct FlareRoot: View {
         }
     }
 
-    /// Instagram 账号是 SecondaryTabsPresenter 里的快捷入口，不在 Kotlin
-    /// HomeTabsPresenter 的三态枚举里。这里只在真的有 Instagram 账号时补一个
-    /// 主 tab，避免没登录的用户看到空页面。
-    private var hasInstagramAccount: Bool {
-        // 侧栏进 IG 网页登录只写原生 Store，不建 Kotlin 账号；两条路都要认。
-        if instagramStore.isLoggedIn { return true }
-        guard case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) else { return false }
-        let items = data.data.cast(SecondaryTabsPresenter.Item.self)
-        return items.contains { $0.accountKey.host == "instagram.com" }
-    }
-
-    /// 用户要求：底栏原本给 Instagram 的位置改放微信读书，Instagram 收到「标签页」
-    /// （iPhone 上是左上角头像打开的 SecondaryTabsScreen，那里本来就有 Instagram 入口）。
-    /// 因此 IG 主 tab 只在 iPad 紧凑宽度保留——iPad 常规宽度有侧栏，紧凑宽度没有
-    /// 侧栏、.sidebarOnly 的 IG 入口点不到，删掉会真的进不去 IG。
-    private var showsInstagramMainTab: Bool {
-        guard hasInstagramAccount else { return false }
-        return UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .compact
-    }
-
-    /// 微信读书占原来 Instagram 的底栏位置：iPhone 常驻，iPad 只在紧凑宽度
-    /// （没有侧栏）时补一个。15PM 精简包刻意不含微读，保持一致。
-    /// 不按登录态隐藏：未登录时书架页本身就是登录入口。
-    private var showsWereadMainTab: Bool {
-        guard !FlareBuildVariant.isPhoneLite else { return false }
-        guard UIDevice.current.userInterfaceIdiom == .pad else { return true }
-        return horizontalSizeClass == .compact
+    // iOS 18's TabView { Tab(...) } does not reliably propagate updates to custom
+    // @Environment values injected above TabView into already-mounted Tab contents.
+    private func propagateThemeEnvironment<Content: View>(
+        _ content: Content,
+        launchSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
+    ) -> some View {
+        content
+            .environment(\.aiConfig, aiConfig)
+            .environment(\.translateConfig, translateConfig)
+            .environment(\.appSettings, appSettings)
+            .environment(\.globalAppearance, globalAppearance)
+            .environment(\.timelineAppearance, timelineAppearance)
+            .environment(\.launchSessionChallenge, launchSessionChallenge)
     }
 
     @TabContentBuilder<String?>
-    private func secondarySidebarShortcut(_ tab: SecondaryTabsPresenter.Tab, route: Route) -> some TabContent<String?> {
+    private func secondarySidebarShortcut(
+        _ tab: SecondaryTabsPresenter.Tab,
+        route: Route,
+        launchSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
+    ) -> some TabContent<String?> {
         Tab(value: "secondary:\(tab.hashValue)") {
-            SidebarRouteScreen(route: route)
+            propagateThemeEnvironment(
+                SidebarRouteScreen(route: route),
+                launchSessionChallenge: launchSessionChallenge
+            )
         } label: {
             Label {
                 Text(tab.title.text)
@@ -171,9 +246,15 @@ struct FlareRoot: View {
     }
 
     @TabContentBuilder<String?>
-    private func secondarySidebarStaticRoute(_ route: SecondarySidebarStaticRoute) -> some TabContent<String?> {
+    private func secondarySidebarStaticRoute(
+        _ route: SecondarySidebarStaticRoute,
+        launchSessionChallenge: ((SessionChallengeException, @escaping () -> Void) -> Void)?
+    ) -> some TabContent<String?> {
         Tab(value: route.selectionValue) {
-            SidebarRouteScreen(route: route.route)
+            propagateThemeEnvironment(
+                SidebarRouteScreen(route: route.route),
+                launchSessionChallenge: launchSessionChallenge
+            )
         } label: {
             Label {
                 Text(route.title)
@@ -182,6 +263,32 @@ struct FlareRoot: View {
             }
         }
         .tabPlacement(.sidebarOnly)
+    }
+    private var hasInstagramAccount: Bool {
+        if instagramStore.isLoggedIn { return true }
+        guard case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) else { return false }
+        let items = data.data.cast(SecondaryTabsPresenter.Item.self)
+        return items.contains { $0.accountKey.host == "instagram.com" }
+    }
+
+    private var showsInstagramMainTab: Bool {
+        guard hasInstagramAccount else { return false }
+        return UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .compact
+    }
+
+    private var showsWereadMainTab: Bool {
+        guard !FlareBuildVariant.isPhoneLite else { return false }
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return true }
+        return horizontalSizeClass == .compact
+    }
+}
+
+private struct FlareRootSessionChallengeScope<Content: View>: View {
+    @Environment(\.launchSessionChallenge) private var launchSessionChallenge
+    @ViewBuilder let content: (((SessionChallengeException, @escaping () -> Void) -> Void)?) -> Content
+
+    var body: some View {
+        content(launchSessionChallenge)
     }
 }
 private extension View {
@@ -193,6 +300,15 @@ private extension View {
             self.labelStyle(.iconOnly)
         }
     }
+
+    @ViewBuilder
+    func flareTabBarBackgroundVisible() -> some View {
+        if #available(iOS 16.0, *) {
+            self.toolbarBackground(.visible, for: .tabBar)
+        } else {
+            self
+        }
+    }
 }
 struct BackportFlareRoot: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -202,27 +318,25 @@ struct BackportFlareRoot: View {
     @StateObject private var secondaryTabsPresenter = KotlinPresenter(presenter: SecondaryTabsPresenter())
     @ObservedObject private var instagramStore = InstagramStore.shared
     @State private var inAppNotification = SwiftInAppNotification.shared
+    @State private var tabBarNotifications = NotificationCenter()
     @State var selectedTab: String?
     @State private var reloginRoute: Route?
     
     var body: some View {
         StateView(state: homeTabsPresenter.state.tabs) { tabs in
             let items = tabs.cast(HomeTabsPresenterStateHomeTabs.self)
+            let activeTab = items.first { homeTabKey($0) == selectedTab }.map(homeTabKey) ?? items.first.map(homeTabKey)
             TabView(selection: $selectedTab) {
                 ForEach(items, id: \.name) { tab in
                     Router { onNavigate in
                         homeTabRoute(tab).view(onNavigate: onNavigate, goBack: {})
                     }
+                    .environment(\.tabBarNotificationCenter, homeTabKey(tab) == activeTab ? tabBarNotifications : nil)
+                    .flareTabBarBackgroundVisible()
                     .tabItem {
                         Label {
                             Text(homeTabTitle(tab))
                         } icon: {
-                            // iOS 15 回退：FontAwesome 资源是同为 3300×2200 画布的
-                            // symbolset，但各字形留白不一致，tabItem 直接吃固有尺寸
-                            // → 大小不一、高低不齐；给个别图标补 .resizable() 后
-                            // 甚至整幅渲染失败（通知 tab 的铃铛直接消失，用户看不到
-                            // 消息入口）。改用 iOS 13 起就有的 SF Symbols：tabItem
-                            // 会自动统一尺寸与基线，与系统 tab bar 完全一致。
                             Image(systemName: homeTabSystemIcon(tab))
                         }
                         .adaptiveLabelStyle(globalAppearance.showBottomBarLabels)
@@ -259,10 +373,14 @@ struct BackportFlareRoot: View {
                     .tag("route:weread")
                 }
             }
-            .modifier(TabBarDoubleTapModifier {
-                NotificationCenter.default.post(name: .tabDoubleTapped, object: selectedTab)
-            })
+            .modifier(BackportTabBarTapModifier(
+                onTap: { tabBarNotifications.post(name: .tabTapped, object: nil) },
+                onDoubleTap: { tabBarNotifications.post(name: .tabDoubleTapped, object: activeTab) }
+            ))
             .background(Color(.systemGroupedBackground))
+            .flareSessionChallengeHost(collectGlobalPrompts: true) { relogin in
+                reloginRoute = .relogin(relogin.accountKey, relogin.platformId)
+            }
             .sheet(item: $reloginRoute) { route in
                 NBNavigationStack {
                     route.view(
@@ -280,7 +398,6 @@ struct BackportFlareRoot: View {
             SplashScreen()
         }
     }
-
     private var hasInstagramAccount: Bool {
         if instagramStore.isLoggedIn { return true }
         guard case .success(let data) = onEnum(of: secondaryTabsPresenter.state.items) else { return false }
@@ -288,67 +405,15 @@ struct BackportFlareRoot: View {
         return items.contains { $0.accountKey.host == "instagram.com" }
     }
 
-    /// 底栏原来给 Instagram 的位置改放微信读书；Instagram 收到左上角头像打开的
-    /// 标签页（SecondaryTabsScreen）里。只有 iPad 紧凑宽度没有侧栏入口，才保留 IG tab。
     private var showsInstagramMainTab: Bool {
         guard hasInstagramAccount else { return false }
         return UIDevice.current.userInterfaceIdiom == .pad && horizontalSizeClass == .compact
     }
 
-    /// 微信读书占原来 Instagram 的底栏位置：iPhone 常驻，iPad 只在紧凑宽度
-    /// （没有侧栏）时补一个。15PM 精简包刻意不含微读，保持一致。
-    /// 不按登录态隐藏：未登录时书架页本身就是登录入口。
     private var showsWereadMainTab: Bool {
         guard !FlareBuildVariant.isPhoneLite else { return false }
         guard UIDevice.current.userInterfaceIdiom == .pad else { return true }
         return horizontalSizeClass == .compact
-    }
-}
-
-@MainActor
-private final class TabBarDoubleTapTarget: NSObject, UIGestureRecognizerDelegate {
-    private var action: () -> Void = {}
-
-    private lazy var recognizer: UITapGestureRecognizer = {
-        let recognizer = UITapGestureRecognizer(target: self, action: #selector(handleDoubleTap))
-        recognizer.numberOfTapsRequired = 2
-        recognizer.cancelsTouchesInView = false
-        recognizer.delaysTouchesEnded = false
-        recognizer.delegate = self
-        return recognizer
-    }()
-
-    func install(on tabBar: UITabBar, action: @escaping () -> Void) {
-        self.action = action
-        guard recognizer.view !== tabBar else { return }
-        tabBar.addGestureRecognizer(recognizer)
-    }
-
-    @objc private func handleDoubleTap() {
-        DispatchQueue.main.async { [weak self] in
-            self?.action()
-        }
-    }
-
-    func gestureRecognizer(
-        _ gestureRecognizer: UIGestureRecognizer,
-        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
-    ) -> Bool {
-        true
-    }
-}
-
-private struct TabBarDoubleTapModifier: ViewModifier {
-    @State private var target = TabBarDoubleTapTarget()
-    let action: () -> Void
-
-    func body(content: Content) -> some View {
-        // iOS 15 回退：原本只 introspect iOS 17，导致 6S(iOS15.8.8) 上
-        // 双击 tab 手势永不安装 → 首页 tab 双击刷新/回顶全部失效。
-        // 放宽到 iOS 15~18（SwiftUIIntrospect 在这些版本都能拿到 UITabBarController）。
-        content.introspect(.tabView, on: .iOS(.v15, .v16, .v17, .v18)) { tabBarController in
-            target.install(on: tabBarController.tabBar, action: action)
-        }
     }
 }
 
@@ -388,12 +453,6 @@ private func homeTabIcon(_ tab: HomeTabsPresenterStateHomeTabs) -> FontAwesomeIc
         return .house
     }
 }
-
-/// iOS 15 回退：底部 tab 栏专用图标（SF Symbols）。
-/// FontAwesome symbolset 在 iOS 15 的 tabItem 里按固有尺寸渲染，各字形留白不一致
-/// 会大小不一、高低不齐；个别图标补 .resizable() 后甚至整幅渲染失败
-/// （通知 tab 的铃铛直接消失）。SF Symbols 由 tabItem 自动统一尺寸与基线。
-/// 这三个符号 iOS 13 起就有，iPhone 6S（iOS 15）原生支持。
 private func homeTabSystemIcon(_ tab: HomeTabsPresenterStateHomeTabs) -> String {
     switch tab {
     case .notifications:
@@ -428,7 +487,6 @@ private enum SecondarySidebarStaticRoute: CaseIterable {
     case agentHistory
     case settings
 
-    /// 15PM 精简版不展示的板块（代码保留，只是不放入侧边栏）。
     var isPhoneLiteHidden: Bool {
         guard FlareBuildVariant.isPhoneLite else { return false }
         switch self {
@@ -520,6 +578,20 @@ private enum SecondarySidebarStaticRoute: CaseIterable {
             return .robot
         case .settings:
             return .gear
+        }
+    }
+}
+
+// iOS 15 回退：共享 TabBarTapModifier 的 introspect 只覆盖 iOS 17+，
+// 6S(iOS15.8.8) 上单击回顶/双击刷新手势不会安装，这里放宽到 iOS 15~27。
+private struct BackportTabBarTapModifier: ViewModifier {
+    @State private var target = TabBarTapTarget()
+    var onTap: (() -> Void)? = nil
+    let onDoubleTap: () -> Void
+
+    func body(content: Content) -> some View {
+        content.introspect(.tabView, on: .iOS(.v15, .v16, .v17, .v18, .v26, .v27)) { tabBarController in
+            target.install(on: tabBarController.tabBar, onTap: onTap, onDoubleTap: onDoubleTap)
         }
     }
 }

@@ -15,6 +15,7 @@ struct MediaViewerShareContext {
 struct MediaViewerScreen: View {
     @Environment(\.globalAppearance.showPostInMediaViewer) private var showPostInMediaViewer
     @Environment(\.timelineAppearance.postActionStyle) private var postActionStyle
+    @Environment(\.timelineAppearance.postActionLayout) private var postActionLayout
     @Environment(\.openURL) private var openURL
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -30,10 +31,11 @@ struct MediaViewerScreen: View {
     let quotes: [UiTimelineV2.Post]
 
     @StateObject private var imageTranslation: KotlinPresenter<ImageTranslationPresenterState>
+    @StateObject private var playbackSettings = KotlinPresenter(presenter: VideoPlaybackSettingsPresenter())
     @State private var selectedIndex: Int
     @State private var isPlaying: Bool = true
     @State private var videoState: VideoState = .idle
-    @State private var playbackTimes: [String: CMTime] = [:]
+    @State private var playbackTimeStore = VideoPlaybackTimeStore()
     @State private var opacity: CGFloat = 1
     @State private var dismissTransform = MediaViewerDismissTransform()
     @State private var isDismissing = false
@@ -44,12 +46,15 @@ struct MediaViewerScreen: View {
     @State private var didApplyInitialSelection = false
     @State private var isPreparingShare = false
     @State private var playbackRate: Float = 1
+    @State private var isFastPlayback = false
     @State private var isLandscapeViewing = false
-    /// 「查看这条帖子」的全文 sheet 是否展开（点底部紧凑卡片打开）。
-    /// iOS 15 回退：PresentationDetent 是 iOS 16 API，.sheet 在 iOS 15 只有
-    /// 全屏 large 一档——原来的 detent sheet 会把整张图片盖住，所以折叠态
-    /// 改用 ZStack 内的底部紧凑卡片，只有展开阅读才用全屏 sheet。
     @State private var postExpanded = false
+    @State private var landscapeTransition = MediaViewerLandscapeTransitionState()
+    @State private var postSheetPresented = false
+    @State private var postSummary = MediaViewerPostSummaryState()
+    @State private var postDetent: FlareSheetDetent = .height(120)
+    @State private var postSummaryMeasureGeneration = 0
+    @State private var postSheetSettleGeneration = 0
 
     init(
         medias: [any UiMedia],
@@ -169,7 +174,8 @@ struct MediaViewerScreen: View {
                             config.preloadAmount = 1
                         }
 
-                        if shouldShowBottomOverlay, !showPostCard {
+                        if (shouldShowBottomOverlay && !showPostCard && !postSheetPresented && !reservesPostSheet && !isDismissing)
+                            || (shouldShowFloatingFastPlaybackOverlay && !showPostCard) {
                             bottomOverlay
                                 .offset(
                                     y: MediaViewerDismissGesturePolicy.verticalOffset(
@@ -185,7 +191,7 @@ struct MediaViewerScreen: View {
             .ignoresSafeArea()
 
             MediaViewerDismissGestureHost(
-                enabled: !postExpanded,
+                enabled: !postExpanded && !isPostSheetExpanded,
                 chromeTapEnabled: true,
                 chromeVisible: chromeVisible,
                 onChanged: updateDismissGesture,
@@ -195,12 +201,7 @@ struct MediaViewerScreen: View {
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .ignoresSafeArea()
-            // 关键修复：让这个全屏覆盖层在 iOS 15 上也可靠地透传触摸。
-            // 上游仅靠 point(inside:) 返回 false，但 iOS 15 的 SwiftUI 宿主视图不尊重该覆写，
-            // 导致整屏触摸被覆盖层截走——横滑翻页 / 捏合缩放 / 点按隐藏底栏全部失效，
-            // 而下滑关闭仍可工作（关闭手势挂在 UIWindow 上、独立收触摸）。
-            // .allowsHitTesting(false) 由 SwiftUI 跨版本可靠地关闭底层宿主视图的命中，
-            // 触摸遂透传给下方 LazyPager；窗口级关闭手势不受影响。
+            // Window recognizers handle input; the SwiftUI host must not block the pager on iOS 17.
             .allowsHitTesting(false)
 
             // The clear view only gives the bar a top edge. The bar itself slides by its height.
@@ -214,6 +215,10 @@ struct MediaViewerScreen: View {
                         .transition(.move(edge: .top).combined(with: .opacity))
                         .allowsHitTesting(!isDismissing)
                 }
+            }
+            .zIndex(3)
+            if postExpanded || isPostSheetExpanded {
+                expandedPostScrim
             }
             if showPostCard, let post {
                 compactPostCard(post)
@@ -235,6 +240,7 @@ struct MediaViewerScreen: View {
         .ugoiraExportStatus()
         .onAppear {
             applyInitialSelectionIfNeeded()
+            playbackRate = selectedPlaybackSpeed?.rate ?? 1
         }
         .backportOnChange(of: mediaSignature) { _, _ in
             applyInitialSelectionIfNeeded()
@@ -242,24 +248,100 @@ struct MediaViewerScreen: View {
         .backportOnChange(of: selectedIndex) { _, _ in
             isPlaying = true
             videoState = .idle
-            playbackRate = 1
+            playbackRate = selectedPlaybackSpeed?.rate ?? 1
+            isFastPlayback = false
         }
         .backportOnChange(of: isLandscapeViewing) { _, newValue in
-            MediaOrientationController.setLandscape(newValue)
+            applyOrientationAction(
+                landscapeTransition.requestLandscape(
+                    newValue,
+                    isCurrentlyLandscape: MediaOrientationController.isLandscape
+                )
+            )
         }
         .onDisappear {
             imageTranslation.presenter.close()
-            if isLandscapeViewing {
-                MediaOrientationController.setLandscape(false)
-            }
+            applyOrientationAction(landscapeTransition.disappear(isLandscapeViewing: isLandscapeViewing))
         }
         .sheet(isPresented: $postExpanded) {
             postDetailSheet
         }
-        .imageTranslationErrorAlert(state: imageTranslation.state, media: selectedMedia, enabled: !postExpanded)
+        .backportOnChange(of: shouldShowPostSheet) { _, visible in
+            guard !visible else { return }
+            if postSheetPresented {
+                landscapeTransition.beginPostSheetDismissal()
+                postSheetPresented = false
+            }
+            postSummary.reset()
+            postSummaryMeasureGeneration = 0
+            postSheetSettleGeneration = 0
+        }
+        .flareOnGeometry({ proxy in proxy.size.width > proxy.size.height }, action: { isWide in
+            guard !isWide, let generation = landscapeTransition.portraitWaitGeneration else { return }
+            MediaOrientationController.whenRotationCompletes {
+                landscapeTransition.portraitRotationDidSettle(generation: generation)
+            }
+        })
+        // Fallback if UIKit/SwiftUI cancels an unpresented sheet without firing onDismiss.
+        .task(id: landscapeTransition.isDismissingPostSheet) {
+            guard landscapeTransition.isDismissingPostSheet else { return }
+            try? await Task.sleep(nanoseconds: 750_000_000)
+            guard !Task.isCancelled else { return }
+            applyOrientationAction(landscapeTransition.postSheetDidDismiss())
+        }
+        // Fallback when the scene stays wide after requesting portrait (e.g., iPad multitasking).
+        .task(id: landscapeTransition.portraitWaitGeneration) {
+            guard let generation = landscapeTransition.portraitWaitGeneration else { return }
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            landscapeTransition.portraitRotationDidSettle(generation: generation)
+        }
+        .task(id: postSummaryMeasureGeneration) {
+            guard postSummaryMeasureGeneration > 0 else { return }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard !Task.isCancelled else { return }
+            presentPostSheet()
+        }
+        .task(id: postSheetSettleGeneration) {
+            guard postSheetSettleGeneration > 0 else { return }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
+            if let height = postSummary.finishPresentation() {
+                applyMeasuredPostSummaryHeight(height)
+            }
+        }
+        .background(alignment: .top) {
+            if shouldShowPostSheet, !postSheetPresented, let post {
+                postSummary(for: post)
+                    .frame(maxWidth: .infinity)
+                    .flareOnGeometry({ proxy in proxy.size }, action: { size in
+                        guard size.width > 1 else { return }
+                        applyMeasuredPostSummaryHeight(size.height)
+                    })
+                    .opacity(0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .sheet(isPresented: $postSheetPresented, onDismiss: {
+            applyOrientationAction(landscapeTransition.postSheetDidDismiss())
+        }) {
+            mediaPostSheet
+                .onAppear {
+                    landscapeTransition.postSheetDidAppear(isPresented: postSheetPresented)
+                }
+                .imageTranslationErrorAlert(state: imageTranslation.state, media: selectedMedia, enabled: postSheetPresented)
+        }
+        .imageTranslationErrorAlert(state: imageTranslation.state, media: selectedMedia, enabled: !postExpanded && !postSheetPresented)
         .background(.black.opacity(opacity))
         .background(ClearFullScreenBackground())
         .flareNavigationBarHidden()
+        .alert(
+            Text("media_playback_speed_save_error", bundle: .main),
+            isPresented: Binding(get: { playbackSettings.state.saveFailed }, set: { if !$0 { playbackSettings.state.clearError() } })
+        ) {
+            Button("OK", role: .cancel) { playbackSettings.state.clearError() }
+        }
     }
 
     @ViewBuilder
@@ -277,13 +359,20 @@ struct MediaViewerScreen: View {
                 }
             )
         case .video(let video):
-            if medias.indices.contains(selectedIndex), medias[selectedIndex].url == video.url {
+            if medias.indices.contains(selectedIndex), medias[selectedIndex].url == video.url,
+               let selectedSpeed = playbackSettings.state.speedFor(media: video) {
                 StatusMediaVideoView(
                     data: video,
                     play: $isPlaying,
                     videoState: $videoState,
-                    time: timeBinding(for: video.url),
-                    playbackRate: $playbackRate
+                    timeStore: playbackTimeStore,
+                    playbackRate: $playbackRate,
+                    normalPlaybackRate: selectedSpeed.rate,
+                    onFastPlaybackChanged: { active in
+                        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+                            isFastPlayback = active
+                        }
+                    }
                 )
             } else {
                 NetworkImage(data: video.preview)
@@ -301,7 +390,14 @@ struct MediaViewerScreen: View {
     private var topOverlay: some View {
         HStack(spacing: 8) {
             topOverlayButton(width: 44, action: {
-                dismiss()
+                if postExpanded {
+                    postExpanded = false
+                } else if isPostSheetExpanded {
+                    collapsePostSheet()
+                } else {
+                    landscapeTransition.beginViewerDismissal()
+                    dismiss()
+                }
             }) {
                 Image(fontAwesome: .xmark)
             }
@@ -382,10 +478,24 @@ struct MediaViewerScreen: View {
 
     @ViewBuilder
     private var bottomOverlay: some View {
+        let topPadding: CGFloat = showsPostSummaryVideoControls && !showsPostSummaryPageIndicator ? 12 : 16
         if #available(iOS 26.0, *) {
             bottomOverlayContent
+                .padding(.top, topPadding)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .backport
+                .glassEffect(.tinted(.init(.systemGroupedBackground).opacity(0.5)), in: .rect(corners: .concentric, isUniform: true), fallbackBackground: .regularMaterial)
                 .padding()
-                .padding()
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+        } else if #available(iOS 17.0, *) {
+            bottomOverlayContent
+                .padding(.top, topPadding)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 16)
+                .safeAreaPadding(.bottom)
+                .backport
+                .glassEffect(.regular, in: .rect(cornerRadius: 24, style: .continuous), fallbackBackground: .regularMaterial)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
         } else {
             bottomOverlayContent
@@ -394,9 +504,17 @@ struct MediaViewerScreen: View {
         }
     }
 
+    private var showsPostSummaryPageIndicator: Bool {
+        (chromeVisible || showData) && !isLandscapeViewing && medias.count > 1
+    }
+
+    private var showsPostSummaryVideoControls: Bool {
+        selectedMediaIsVideo && selectedPlaybackSpeed != nil
+    }
+
     private var bottomOverlayContent: some View {
         VStack(spacing: 8) {
-            if (chromeVisible || showData), !isLandscapeViewing, medias.count > 1 {
+            if showsPostSummaryPageIndicator {
                 if post == nil, medias.count > 10 {
                     MediaPageSlider(count: medias.count, page: $selectedIndex)
                 } else {
@@ -404,12 +522,16 @@ struct MediaViewerScreen: View {
                 }
             }
 
-            if let selectedMedia, case .video = onEnum(of: selectedMedia) {
+            if let selectedMedia, case .video(let video) = onEnum(of: selectedMedia), let selectedSpeed = selectedPlaybackSpeed {
                 VideoControlView(
                     isPlaying: $isPlaying,
-                    currentTime: timeBinding(for: selectedMedia.url),
+                    timeStore: playbackTimeStore,
+                    mediaURL: selectedMedia.url,
                     videoState: videoState,
-                    playbackRate: $playbackRate
+                    playbackRate: playbackRate,
+                    selectedSpeed: selectedSpeed,
+                    isFastPlayback: isFastPlayback,
+                    onSpeedSelected: video.kind == .video ? { playbackSettings.state.selectSpeed(speed: $0) } : nil
                 )
                 .id(selectedMedia.url)
             }
@@ -420,13 +542,37 @@ struct MediaViewerScreen: View {
     /// 折叠态紧凑帖子卡片的显示条件。点图片切换 showData 时它跟着隐藏/出现，
     /// 这就是「点击图片就不显示」的开关。
     private var showPostCard: Bool {
-        showPostInMediaViewer && post != nil && showData && !isLandscapeViewing && !isDismissing
+        if #available(iOS 16.0, *) {
+            return false
+        }
+        return showPostInMediaViewer && post != nil && showData && !isLandscapeViewing && !isDismissing
     }
 
-    /// 折叠态紧凑帖子卡片：iOS 15 上 .sheet 只有全屏 large detent，
-    /// 原来的 detent sheet（用户信息 + 互动按钮，约 140pt，在 iOS 15 上更是
-    /// 直接全屏）会把图片挡得严严实实。这里压成一条 ~54pt 的底部卡片：
-    /// 页面指示器/视频控制 + 小头像 + 名称 + 互动按钮，点卡片展开全文。
+    private var reservesPostSheet: Bool {
+        guard #available(iOS 16.0, *) else { return false }
+        return showPostInMediaViewer && post != nil && !isLandscapeViewing && !isDismissing
+    }
+
+    private var shouldShowPostSheet: Bool {
+        reservesPostSheet && showData && !landscapeTransition.blocksPostSheetPresentation
+    }
+
+    private func applyOrientationAction(_ action: MediaViewerOrientationAction) {
+        switch action {
+        case .none:
+            return
+        case .setLandscape(true):
+            MediaOrientationController.setLandscape(true)
+        case .setLandscape(false):
+            let generation = landscapeTransition.portraitWaitGeneration
+            MediaOrientationController.setLandscape(false) {
+                if let generation {
+                    landscapeTransition.portraitRotationDidSettle(generation: generation)
+                }
+            }
+        }
+    }
+
     @ViewBuilder
     private func compactPostCard(_ post: UiTimelineV2.Post) -> some View {
         VStack(spacing: 0) {
@@ -497,7 +643,55 @@ struct MediaViewerScreen: View {
         }
     }
 
-    /// 展开态：全屏阅读这条帖子（点紧凑卡片打开）。
+    private var isPostSheetExpanded: Bool {
+        postSheetPresented && postDetent == .large
+    }
+
+    private func collapsePostSheet() {
+        withAnimation {
+            postDetent = .height(postSummary.height)
+        }
+    }
+
+    private func presentPostSheet() {
+        guard postSummary.hasMeasurement, shouldShowPostSheet, !postSheetPresented else { return }
+        postDetent = .height(postSummary.height)
+        landscapeTransition.postSheetWillPresent()
+        postSheetPresented = true
+        postSummary.beginPresentation()
+        postSheetSettleGeneration += 1
+    }
+
+    private func applyMeasuredPostSummaryHeight(_ height: CGFloat) {
+        guard shouldShowPostSheet else { return }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            guard postSummary.measure(height), postDetent != .large else { return }
+            postDetent = .height(postSummary.height)
+        }
+        guard postSummary.hasMeasurement, !postSheetPresented else { return }
+        postSummaryMeasureGeneration += 1
+    }
+
+    private var expandedPostScrim: some View {
+        Color.black.opacity(0.32)
+            .ignoresSafeArea()
+            .onTapGesture { collapsePostSheet() }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(Text("media_post_collapse"))
+            .zIndex(4)
+    }
+
+    private func showsPostActions(for post: UiTimelineV2.Post) -> Bool {
+        StatusPostLayoutMetrics.hasVisiblePostActions(
+            actions: Array(post.actions),
+            postActionStyle: postActionStyle,
+            postActionLayout: postActionLayout,
+            isDetail: true,
+            forceHideActions: postActionStyle == .hidden
+        )
+    }
     @ViewBuilder
     private var postDetailSheet: some View {
         if let post {
@@ -537,6 +731,91 @@ struct MediaViewerScreen: View {
         }
     }
 
+    @ViewBuilder
+    private var mediaPostSheet: some View {
+        if let post {
+            let showsActions = showsPostActions(for: post)
+            let content = VStack(spacing: 0) {
+                if postDetent == .large {
+                    ScrollView {
+                        StatusView(
+                            data: post,
+                            isDetail: true,
+                            isClickable: false,
+                            showAttachments: false,
+                            forceHideActions: postActionStyle == .hidden,
+                            showParents: false,
+                            quotes: quotes
+                        )
+                        .padding(.horizontal)
+                        .padding(.bottom, StatusPostLayoutMetrics.bottomPadding(showsActions: showsActions))
+                    }
+                    .padding(.top, 24)
+                } else {
+                    postSummary(for: post)
+                        .flareOnGeometry({ proxy in proxy.size }, action: { size in
+                            guard size.width > 1 else { return }
+                            applyMeasuredPostSummaryHeight(size.height)
+                        })
+                        .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+                }
+            }
+
+            Group {
+                if #available(iOS 26.0, *) {
+                    content
+                } else {
+                    content.flarePresentationBackgroundMaterial(regular: postDetent == .large)
+                }
+            }
+            #if DEBUG
+            .mediaViewerTestSheetLayout(isCompact: postDetent != .large)
+            #endif
+            .mediaViewerPresentationDetents(height: postSummary.height, selection: $postDetent)
+            .flarePresentationCompactAdaptationNone()
+            .flarePresentationDragIndicatorVisible()
+            .flarePresentationContentInteractionResizes()
+            .flarePresentationBackgroundInteractionEnabled()
+            .interactiveDismissDisabled()
+            .preferredColorScheme(.dark)
+        }
+    }
+
+    private func postSummary(for post: UiTimelineV2.Post) -> some View {
+        let showsActions = showsPostActions(for: post)
+        return VStack(spacing: 8) {
+            bottomOverlayContent
+            VStack(spacing: 0) {
+                if let user = post.user {
+                    UserCompatView(data: user, subtitle: post.authorSubtitle, trailing: { EmptyView() }) {
+                        user.onClicked(ClickContext(launcher: AppleUriLauncher(openUrl: openURL)))
+                    }
+                    .environment(\.isPostContent, true)
+                }
+                if showsActions {
+                    StatusActionsView(
+                        data: Array(post.actions),
+                        useText: false,
+                        topPadding: post.user != nil ? StatusPostLayoutMetrics.actionsSpacing : 0,
+                        isDetail: true,
+                        postKey: String(describing: post.statusKey)
+                    )
+                    .padding(.horizontal, -4)
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(
+            .top,
+            MediaViewerPostSummaryState.topPadding(
+                showsVideoControls: showsPostSummaryVideoControls,
+                showsPageIndicator: showsPostSummaryPageIndicator
+            )
+        )
+        .padding(.bottom, StatusPostLayoutMetrics.bottomPadding(showsActions: showsActions))
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
     private var pagerSelectedIndex: Binding<Int> {
         Binding(
             get: {
@@ -551,17 +830,6 @@ struct MediaViewerScreen: View {
                 }
                 protectInitialPagerSelection = false
                 selectedIndex = nextIndex
-            }
-        )
-    }
-
-    private func timeBinding(for url: String?) -> Binding<CMTime> {
-        guard let url else { return .constant(.zero) }
-        return Binding(
-            get: { playbackTimes[url] ?? CMTime(seconds: MediaPlaybackMemory.shared.position(for: url), preferredTimescale: 600) },
-            set: {
-                playbackTimes[url] = $0
-                VideoPlaybackSession.setPosition(for: url, seconds: $0.seconds)
             }
         )
     }
@@ -584,8 +852,17 @@ struct MediaViewerScreen: View {
         return chromeVisible && !isLandscapeViewing && (medias.count > 1)
     }
 
+    private var shouldShowFloatingFastPlaybackOverlay: Bool {
+        selectedMediaIsVideo && isFastPlayback && !postSheetPresented && !shouldShowPostSheet && !isDismissing
+    }
+
     private var mediaSignature: String {
         medias.map { $0.url }.joined(separator: "\n")
+    }
+
+    private var selectedPlaybackSpeed: VideoPlaybackSpeed? {
+        guard let selectedMedia, case .video(let video) = onEnum(of: selectedMedia) else { return nil }
+        return playbackSettings.state.speedFor(media: video)
     }
 
     private func applyInitialSelectionIfNeeded() {
@@ -622,17 +899,29 @@ struct MediaViewerScreen: View {
 
     private func endDismissGesture(_ pan: MediaViewerDismissPan) -> Bool {
         guard !isDismissing else { return true }
-        guard MediaViewerDismissGesturePolicy.shouldDismiss(
-            translationY: pan.translation.y,
-            velocityY: pan.velocity.y,
-            containerHeight: pan.containerSize.height
-        ) else {
+        let shouldDismiss: Bool
+        if let edge = pan.overscrollEdge {
+            shouldDismiss = MediaViewerDismissGesturePolicy.shouldDismissOverscroll(
+                translationY: pan.translation.y,
+                velocityY: pan.velocity.y,
+                containerHeight: pan.containerSize.height,
+                edge: edge
+            )
+        } else {
+            shouldDismiss = MediaViewerDismissGesturePolicy.shouldDismiss(
+                translationY: pan.translation.y,
+                velocityY: pan.velocity.y,
+                containerHeight: pan.containerSize.height
+            )
+        }
+        guard shouldDismiss else {
             cancelDismissGesture()
             return false
         }
 
         isDismissing = true
-        let direction = MediaViewerDismissGesturePolicy.dismissDirection(
+        landscapeTransition.beginViewerDismissal()
+        let direction = pan.overscrollEdge ?? MediaViewerDismissGesturePolicy.dismissDirection(
             translationY: pan.translation.y,
             velocityY: pan.velocity.y
         )
@@ -827,6 +1116,8 @@ private struct MediaViewerDismissPan {
     let velocity: CGPoint
     let startLocation: CGPoint
     let containerSize: CGSize
+    /// Set when a tall image's scroll drag was continued past its top (1) or bottom (-1) edge.
+    var overscrollEdge: CGFloat? = nil
 }
 
 private struct MediaViewerDismissGestureHost: UIViewRepresentable {
@@ -894,6 +1185,12 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
         private var chromeTapRecognizer: UITapGestureRecognizer?
         private var panStartLocation: CGPoint = .zero
         private var panDidBegin = false
+        /// A tall image's own scroll view, watched so a drag that reaches its edge can turn into a dismiss.
+        private weak var overscrollScrollView: UIScrollView?
+        private weak var overscrollZoomScrollView: UIScrollView?
+        private var overscrollEdge: CGFloat?
+        private var overscrollBaseLocation: CGPoint = .zero
+        private var overscrollStartLocation: CGPoint = .zero
 
         init(
             onChanged: @escaping (MediaViewerDismissPan) -> Void,
@@ -948,6 +1245,8 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
             touchedZoomScrollViewInitialOffset = nil
             panRecognizer = nil
             chromeTapRecognizer = nil
+            cancelOverscrollHandoff()
+            observeOverscroll(of: nil, zoomScrollView: nil)
         }
 
         @objc private func handleChromeTap(_ recognizer: UITapGestureRecognizer) {
@@ -1045,6 +1344,9 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
                 return !chromeVisible || MediaViewerDismissGesturePolicy.touchesPager(touchedView)
             }
             guard enabled else { return false }
+            guard !MediaViewerDismissGesturePolicy.touchesInteractiveControl(touchedView) else {
+                return false
+            }
             let touchedScrollViews = ancestorScrollViews(from: touch.view)
             touchedZoomScrollView = touchedScrollViews.first {
                 $0.maximumZoomScale > $0.minimumZoomScale
@@ -1053,6 +1355,15 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
                 MediaViewerDismissGesturePolicy.hasScrollableVerticalContent($0)
             }
             touchedZoomScrollViewInitialOffset = touchedZoomScrollView?.contentOffset
+            // Only a tall image scrolling inside the pager's zoom view hands its edge drag to the dismiss.
+            if let vertical = touchedVerticalScrollView,
+               let zoom = touchedZoomScrollView,
+               vertical !== zoom,
+               vertical.isDescendant(of: zoom) {
+                observeOverscroll(of: vertical, zoomScrollView: zoom)
+            } else {
+                observeOverscroll(of: nil, zoomScrollView: nil)
+            }
             return true
         }
 
@@ -1087,6 +1398,138 @@ private struct MediaViewerDismissGestureHost: UIViewRepresentable {
             MediaViewerDismissGesturePolicy.allowsSimultaneousRecognition(
                 chromeTap: gestureRecognizer === chromeTapRecognizer,
                 otherIsTap: otherGestureRecognizer is UITapGestureRecognizer
+            )
+        }
+
+        private func observeOverscroll(of scrollView: UIScrollView?, zoomScrollView: UIScrollView?) {
+            // The watched page went away mid-handoff (LazyPager reuse, or the image switching layout),
+            // so no end event will arrive. Release the media instead of leaving it part-way dismissed.
+            if overscrollEdge != nil, overscrollScrollView == nil {
+                cancelOverscrollHandoff()
+            }
+            // Never swap the watched view in the middle of a handoff.
+            guard overscrollEdge == nil else { return }
+            overscrollZoomScrollView = zoomScrollView
+            guard overscrollScrollView !== scrollView else { return }
+            overscrollScrollView?.panGestureRecognizer.removeTarget(
+                self,
+                action: #selector(handleOverscrollPan(_:))
+            )
+            overscrollScrollView = scrollView
+            // Added after UIScrollView's own target, so it runs after the scroll view applied each pan
+            // update. Pinning the offset and stopping deceleration on release both rely on that order.
+            scrollView?.panGestureRecognizer.addTarget(self, action: #selector(handleOverscrollPan(_:)))
+        }
+
+        private func cancelOverscrollHandoff() {
+            guard overscrollEdge != nil else { return }
+            overscrollEdge = nil
+            onCancelled()
+        }
+
+        /// A tall image's scroll drag that reaches an edge keeps going as a dismiss in the same gesture.
+        /// The image stays pinned to that edge while the finger past it drives the dismiss transform.
+        @objc private func handleOverscrollPan(_ recognizer: UIPanGestureRecognizer) {
+            guard let sourceView,
+                  let scrollView = recognizer.view as? UIScrollView,
+                  scrollView === overscrollScrollView else { return }
+            let location = recognizer.location(in: sourceView)
+            let velocity = recognizer.velocity(in: sourceView)
+
+            switch recognizer.state {
+            case .began, .changed:
+                if let edge = overscrollEdge {
+                    // A second finger is a pinch, not a dismiss.
+                    guard recognizer.numberOfTouches <= 1 else {
+                        cancelOverscrollHandoff()
+                        return
+                    }
+                    let edgeOffsetY = MediaViewerDismissGesturePolicy.edgeOffsetY(in: scrollView, edge: edge)
+                    guard let translationY = MediaViewerDismissGesturePolicy.overscrollTranslationY(
+                        locationY: location.y,
+                        baseLocationY: overscrollBaseLocation.y,
+                        edge: edge
+                    ) else {
+                        // The finger came back past the edge: the image scrolls again, from the edge
+                        // by only the distance the finger moved back past it.
+                        overscrollEdge = nil
+                        scrollView.contentOffset.y = edgeOffsetY - (location.y - overscrollBaseLocation.y)
+                        onChanged(overscrollPan(translationY: 0, location: location, velocity: velocity, edge: edge))
+                        return
+                    }
+                    if scrollView.contentOffset.y != edgeOffsetY {
+                        scrollView.contentOffset.y = edgeOffsetY
+                    }
+                    onChanged(overscrollPan(translationY: translationY, location: location, velocity: velocity, edge: edge))
+                } else {
+                    guard enabled, !panDidBegin, recognizer.numberOfTouches <= 1, overscrollZoomIsAtMinimum,
+                          let edge = MediaViewerDismissGesturePolicy.overscrollEdge(
+                              in: scrollView,
+                              fingerVelocityY: velocity.y
+                          ) else { return }
+                    let edgeOffsetY = MediaViewerDismissGesturePolicy.edgeOffsetY(in: scrollView, edge: edge)
+                    let alreadyPulled = MediaViewerDismissGesturePolicy.overscrollAmount(
+                        contentOffsetY: scrollView.contentOffset.y,
+                        edgeOffsetY: edgeOffsetY,
+                        edge: edge
+                    )
+                    overscrollEdge = edge
+                    overscrollStartLocation = location
+                    // Start from the rubber-band distance so the media does not jump at the handoff.
+                    overscrollBaseLocation = CGPoint(x: location.x, y: location.y - alreadyPulled * edge)
+                    scrollView.contentOffset.y = edgeOffsetY
+                    onChanged(overscrollPan(
+                        translationY: alreadyPulled * edge,
+                        location: location,
+                        velocity: velocity,
+                        edge: edge
+                    ))
+                }
+            case .ended:
+                guard let edge = overscrollEdge else { return }
+                overscrollEdge = nil
+                let didDismiss = onEnded(overscrollPan(
+                    translationY: location.y - overscrollBaseLocation.y,
+                    location: location,
+                    velocity: velocity,
+                    edge: edge
+                ))
+                // Stop the scroll view's bounce at the edge, but keep a deliberate fling back into the image.
+                if MediaViewerDismissGesturePolicy.shouldStopScrollAtEdgeOnRelease(
+                    didDismiss: didDismiss,
+                    velocityY: velocity.y,
+                    edge: edge
+                ) {
+                    let edgeOffsetY = MediaViewerDismissGesturePolicy.edgeOffsetY(in: scrollView, edge: edge)
+                    scrollView.setContentOffset(CGPoint(x: scrollView.contentOffset.x, y: edgeOffsetY), animated: false)
+                }
+            case .cancelled, .failed:
+                cancelOverscrollHandoff()
+            default:
+                break
+            }
+        }
+
+        private var overscrollZoomIsAtMinimum: Bool {
+            guard let zoom = overscrollZoomScrollView else { return true }
+            return zoom.zoomScale <= zoom.minimumZoomScale + 0.001
+        }
+
+        private func overscrollPan(
+            translationY: CGFloat,
+            location: CGPoint,
+            velocity: CGPoint,
+            edge: CGFloat
+        ) -> MediaViewerDismissPan {
+            MediaViewerDismissPan(
+                translation: CGPoint(
+                    x: translationY == 0 ? 0 : location.x - overscrollBaseLocation.x,
+                    y: translationY
+                ),
+                velocity: velocity,
+                startLocation: overscrollStartLocation,
+                containerSize: sourceView?.bounds.size ?? .zero,
+                overscrollEdge: edge
             )
         }
 
@@ -1254,5 +1697,27 @@ private struct MediaPageSlider: View {
 
     private func clampedPage(_ value: Int, maxPage: Int) -> Int {
         min(max(value, 0), maxPage)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func mediaViewerPresentationDetents(
+        height: CGFloat,
+        selection: Binding<FlareSheetDetent>
+    ) -> some View {
+        if #available(iOS 16.0, *) {
+            self.presentationDetents(
+                [.height(height), .large],
+                selection: Binding<PresentationDetent>(
+                    get: { selection.wrappedValue == .large ? .large : .height(height) },
+                    set: { detent in
+                        selection.wrappedValue = detent == .large ? .large : .height(height)
+                    }
+                )
+            )
+        } else {
+            self
+        }
     }
 }

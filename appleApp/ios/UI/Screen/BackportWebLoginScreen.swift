@@ -7,113 +7,101 @@ import NavigationBackport
 
 struct BackportWebLoginScreen: View {
     @Environment(\.dismiss) var dismiss
-    @State private var viewModel: BackportWebLoginViewModel?
-    /// WebView 是否还在加载。x.com 在 iPhone 6S 上首屏可能要十几秒，
-    /// 没有指示时看起来就像「点进去一片白屏」。
-    @State private var isLoading = true
+    let session: WebLoginSession
+    private var viewModel: BackportWebLoginViewModel? { session.viewModel as? BackportWebLoginViewModel }
     /// 诊断日志面板开关。
     @State private var showDebugLog = false
-    private let onCookie: ([HTTPCookie]) -> Void
-    let url: String
-    init(
-        onCookie: @escaping ([HTTPCookie]) -> Void,
-        url: String
-    ) {
-        self.url = url
-        self.onCookie = onCookie
-    }
 
     var body: some View {
+        let initialOrigin = webLoginHTTPSOrigin(URL(string: session.url))
         NBNavigationStack {
-            // iOS 15 回退：viewModel 是 @Perceptible，NBNavigationStack 的内容闭包
-            // 是惰性求值的，必须把读取点包进 WithPerceptionTracking，否则
-            // canShowWebView 置 true 时视图不会重算，登录网页迟迟不出现。
-            WithPerceptionTracking {
-                if let viewModel, viewModel.canShowWebView {
-                    ZStack {
-                        BackportWebView(
-                            url: URL(string: url),
-                            configuration: viewModel.configuration,
-                            isLoading: $isLoading
-                        ) { webView in
-                            webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1"
-                            // uiDelegate 与 navigationDelegate 都由 WKDelegate 承担：
-                            // window.open 的拦截在 uiDelegate，URL 策略在 navigationDelegate。
-                            webView.uiDelegate = viewModel.delegate
-                            webView.navigationDelegate = viewModel.delegate
-                            // 供「重试」按钮 reload 用。
-                            viewModel.webView = webView
-                        }
-                        if isLoading {
+            ProxyWebContent.content(proxy: session.proxy) { route in
+                // iOS 15 回退：viewModel 是 @Perceptible，NBNavigationStack 的内容闭包
+                // 是惰性求值的，必须把读取点包进 WithPerceptionTracking，否则
+                // 加载状态/错误状态变化时视图不会重算。
+                WithPerceptionTracking {
+                    Group {
+                        if let viewModel, viewModel.route === route {
+                            ZStack {
+                                BackportWebView(webView: viewModel.webView)
+                                    .task { await viewModel.pollCookies() }
+                                if viewModel.isLoading {
+                                    ProgressView()
+                                        .progressViewStyle(.circular)
+                                }
+                                // 加载失败时给出可见的错误与重试入口，不再是一片纯白。
+                                if let loadError = viewModel.loadError {
+                                    VStack(spacing: 12) {
+                                        Image(systemName: "exclamationmark.icloud")
+                                            .font(.system(size: 40))
+                                            .foregroundStyle(.secondary)
+                                        Text("加载失败")
+                                            .font(.headline)
+                                        Text(loadError)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .multilineTextAlignment(.center)
+                                        Button {
+                                            viewModel.loadError = nil
+                                            viewModel.webView.reload()
+                                        } label: {
+                                            Text("重试")
+                                        }
+                                        .buttonStyle(.borderedProminent)
+                                    }
+                                    .padding(24)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(Color(.secondarySystemBackground))
+                                }
+                                // 诊断入口：X 登录「输入邮箱后走不到下一步」这类 JS 流程卡死，
+                                // 只能靠页面内部的 fetch/XHR/window.open 事件定位。
+                                VStack {
+                                    Spacer()
+                                    HStack {
+                                        Spacer()
+                                        Button {
+                                            showDebugLog = true
+                                        } label: {
+                                            Text("诊断")
+                                                .font(.caption2)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(.black.opacity(0.55))
+                                                .foregroundStyle(.white)
+                                                .clipShape(Capsule())
+                                        }
+                                        .padding(12)
+                                    }
+                                }
+                                .allowsHitTesting(true)
+                            }
+                        } else {
                             ProgressView()
-                                .progressViewStyle(.circular)
                         }
-                        // 加载失败时给出可见的错误与重试入口，不再是一片纯白。
-                        if let loadError = viewModel.loadError {
-                            VStack(spacing: 12) {
-                                Image(systemName: "exclamationmark.icloud")
-                                    .font(.system(size: 40))
-                                    .foregroundStyle(.secondary)
-                                Text("加载失败")
-                                    .font(.headline)
-                                Text(loadError)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.center)
-                                Button {
-                                    viewModel.loadError = nil
-                                    viewModel.webView?.reload()
-                                } label: {
-                                    Text("重试")
-                                }
-                                .buttonStyle(.borderedProminent)
-                            }
-                            .padding(24)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .background(Color(.secondarySystemBackground))
-                        }
-                        // 诊断入口：X 登录「输入邮箱后走不到下一步」这类 JS 流程卡死，
-                        // 只能靠页面内部的 fetch/XHR/window.open 事件定位。
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Spacer()
-                                Button {
-                                    showDebugLog = true
-                                } label: {
-                                    Text("诊断")
-                                        .font(.caption2)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .background(.black.opacity(0.55))
-                                        .foregroundStyle(.white)
-                                        .clipShape(Capsule())
-                                }
-                                .padding(12)
-                            }
-                        }
-                        .allowsHitTesting(true)
-                    }
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) {
-                            Button {
-                                dismiss()
-                            } label: {
-                                Label {
-                                    Text("Cancel")
-                                } icon: {
-                                    Image(systemName: "xmark")
-                                }
-                            }
-                        }
-                    }
-                } else if viewModel != nil {
-                    // 清空旧网站数据期间的等待指示，避免又是「一片白」。
-                    VStack {
-                        ProgressView()
-                            .progressViewStyle(.circular)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .task(id: ObjectIdentifier(route)) { [session] in
+                    let viewModel = session.viewModel as? BackportWebLoginViewModel
+                    guard route.isValid, viewModel?.route !== route else { return }
+                    session.viewModel = BackportWebLoginViewModel(
+                        onCookie: { [weak session] cookies in
+                            session?.checkCookies(cookies)
+                        },
+                        onUserAgent: { [weak session] userAgent in
+                            session?.updateUserAgent(userAgent)
+                        },
+                        url: session.url,
+                        route: route
+                    )
+                }
+            }
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    WebLoginOriginLabel(current: viewModel?.currentOrigin ?? initialOrigin ?? "", initial: initialOrigin)
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Label("Cancel", systemImage: "xmark") }
                 }
             }
         }
@@ -125,22 +113,6 @@ struct BackportWebLoginScreen: View {
                 viewModel?.hostController = controller
             })
         )
-        .task {
-            // Initialize after state is installed so view rebuilds don't clear cookies again.
-            guard viewModel == nil else { return }
-            let model = BackportWebLoginViewModel(onCookie: onCookie, url: url)
-            viewModel = model
-            // 与上游行为对齐：先把全部网站数据清空，完成后才显示 WebView。
-            // 之前「按 host 定向异步删 cookie + 立即显示」有两个问题：
-            // ① 域名后缀匹配方向有漏洞（cookie 在 .weibo.cn、登录 URL 在子域时漏删，
-            //    新浪 SSO 域更是完全漏掉），第二个账号登录时旧登录态残留；
-            // ② 删除是异步的，页面加载经常 race 赢删除——读到的还是上一个账号的
-            //    cookie，Kotlin 侧 canResume 直接通过，sheet 一弹出就被关掉，
-            //    表现为「点登录闪一下然后回到登录界面」。
-            model.clearAllWebsiteData {
-                model.canShowWebView = true
-            }
-        }
         .onDisappear {
             // 登录流程结束（成功/取消）时关掉还挂着的 window.open 子窗口。
             if let child = viewModel?.hostController?.presentedViewController as? ChildWebViewController {
@@ -263,12 +235,15 @@ private struct HostingControllerFinder: UIViewRepresentable {
 }
 
 class WKDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+    let route: WebViewProxyRoute
     let decidePolicy: () -> Void
-    /// 加载失败时把错误送到界面（ViewModel 初始化完成后赋值）。
+    var onOriginChange: (String) -> Void = { _ in }
+    /// 加载失败/开始时把状态送到界面（ViewModel 初始化完成后赋值）。
     weak var owner: BackportWebLoginViewModel?
 
-    init(decidePolicy: @escaping () -> Void
+    init(route: WebViewProxyRoute, decidePolicy: @escaping () -> Void
     ) {
+        self.route = route
         self.decidePolicy = decidePolicy
     }
 
@@ -288,26 +263,59 @@ class WKDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
 
     // MARK: - 导航策略
 
-    /// target=_blank / window.open：iOS 15 的系统默认行为是新开一个模态 WebView，
-    /// 以高斯模糊背景的 pageSheet 呈现。X 的登录流程（输入邮箱后的下一步、
-    /// 「继续使用谷歌」）会把用户带进这个遮罩，而 sheet 一被下拉关闭，
-    /// 整个登录流程就断在这里——表现为「点了下一步一直卡住/等不到密码界面」。
-    /// 这里把新窗口请求拉回同一个 WebView 加载。
-    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationResponsePolicy {
-        guard navigationAction.targetFrame == nil else { return .allow }
-        let request = navigationAction.request
-        log("targetFrame==nil 导航: \(request.httpMethod ?? "?") \(request.url?.absoluteString ?? "nil")")
-        // 只接管 http/https：javascript:/about:blank/data: 等 scheme 拉回主 WebView
-        // 只会静默失败，还会把原导航 cancel 掉，页面就停在原地不动。
-        guard let scheme = request.url?.scheme?.lowercased(),
-              scheme == "http" || scheme == "https" else {
+    func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
+        guard route.isValid else { return .cancel }
+        log("导航: \(navigationAction.request.httpMethod ?? "?") \(navigationAction.request.url?.absoluteString ?? "nil")")
+        guard navigationAction.targetFrame?.isMainFrame != false else {
+            return .allow
+        }
+        guard let origin = webLoginHTTPSOrigin(navigationAction.request.url) else {
             return .cancel
         }
-        // 用原始请求加载：登录流程里的 POST 表单（方法、body、header）不能丢，
-        // 只取 url 会把 POST 降级成 GET，登录态直接断。
-        webView.load(request)
-        return .cancel
+        onOriginChange(origin)
+        return .allow
     }
+
+    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
+        guard route.isValid else { return .cancel }
+        log("响应: \(navigationResponse.response.url?.absoluteString ?? "nil")")
+        decidePolicy()
+        return webLoginHTTPSOrigin(navigationResponse.response.url) == nil ? .cancel : .allow
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        log("开始加载: \(webView.url?.absoluteString ?? "nil")")
+        owner?.isLoading = true
+        owner?.loadError = nil
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        log("加载完成: \(webView.url?.absoluteString ?? "nil")")
+        owner?.isLoading = false
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        reportError(error)
+        route.report(error)
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        reportError(error)
+        route.report(error)
+    }
+
+    private func reportError(_ error: Error) {
+        let nsError = error as NSError
+        // window.open 拦截是我们主动 cancel 的导航，不算加载失败。
+        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
+            return
+        }
+        log("加载失败: \(error.localizedDescription)")
+        owner?.isLoading = false
+        owner?.loadError = error.localizedDescription
+    }
+
+    // MARK: - WKUIDelegate（window.open / 子窗口）
 
     /// window.open：创建真正的子窗口并全屏呈现。系统默认的模态 pageSheet
     /// （高斯模糊）一被下拉关闭流程就断；自己的 fullScreen VC 可控可关。
@@ -355,38 +363,6 @@ class WKDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageH
         }
     }
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigationResponse: WKNavigationResponse) async -> WKNavigationResponsePolicy {
-        log("响应: \(navigationResponse.response.url?.absoluteString ?? "nil")")
-        decidePolicy()
-        return .allow
-    }
-
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        log("开始加载: \(webView.url?.absoluteString ?? "nil")")
-    }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        log("加载完成: \(webView.url?.absoluteString ?? "nil")")
-    }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        reportError(error)
-    }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        reportError(error)
-    }
-
-    private func reportError(_ error: Error) {
-        let nsError = error as NSError
-        // window.open 拦截是我们主动 cancel 的导航，不算加载失败。
-        if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled {
-            return
-        }
-        log("加载失败: \(error.localizedDescription)")
-        owner?.loadError = error.localizedDescription
-    }
-
     // MARK: - JS 诊断回传
 
     /// 登录页注入的脚本把 js_error / promise_reject / fetch / xhr /
@@ -417,46 +393,47 @@ private final class MessageHandlerProxy: NSObject, WKScriptMessageHandler {
 }
 
 @Perceptible
-final class BackportWebLoginViewModel {
-    var canShowWebView = false
+final class BackportWebLoginViewModel: WebLoginPageModel {
+    let route: WebViewProxyRoute
+    let url: String
+    let onCookie: ([HTTPCookie]) -> Void
+    let onUserAgent: (String?) -> Void
+    var currentOrigin: String
+    /// WebView 是否还在加载。x.com 在 iPhone 6S 上首屏可能要十几秒，
+    /// 没有指示时看起来就像「点进去一片白屏」。
+    var isLoading = true
     /// 最近一次加载失败的用户可读信息；nil 表示正常。
     var loadError: String?
     /// 登录页内部事件流水（诊断用），最多保留 80 条。
     var debugLog: [String] = []
-    let url: String
-    let onCookie: ([HTTPCookie]) -> Void
-    let delegate: WKDelegate
-    /// 登录页使用的数据仓库，cookie 的写入与读取必须走同一个实例。
-    let dataStore = WKWebsiteDataStore.default()
-    /// 配置改为 stored 属性：原来是计算属性，body 每求值一次就新建一个
-    /// WKWebViewConfiguration，视图重算时 WebView 会按新配置重建、登录态丢失。
-    let configuration: WKWebViewConfiguration
-    /// 「重试」用：保存对当前 WebView 的弱引用，不参与 Perception 追踪。
-    @PerceptionIgnored weak var webView: WKWebView?
     /// window.open 子窗口的呈现宿主（登录屏的 UIHostingController）。
     @PerceptionIgnored weak var hostController: UIViewController?
-    @PerceptionIgnored private var observers = [NSKeyValueObservation]()
-    init(
-        onCookie: @escaping ([HTTPCookie]) -> Void,
-        url: String
-    ) {
-        self.onCookie = onCookie
-        self.url = url
-        self.delegate = WKDelegate {
-            WKWebsiteDataStore.default().httpCookieStore.getAllCookies { (cookies) in
-                onCookie(cookies)
+    @PerceptionIgnored private var userAgentResolved = false
+    @PerceptionIgnored private var evaluatingUserAgent = false
+    @PerceptionIgnored private var userAgentTask: Task<Void, Never>?
+    @PerceptionIgnored private lazy var delegate: WKDelegate = {
+        let delegate = WKDelegate(route: route) { [weak self] in
+            guard let self else { return }
+            self.triggerUserAgentRefresh()
+            route.dataStore.httpCookieStore.getAllCookies { cookies in
+                guard self.route.isValid else { return }
+                self.onCookie(cookies)
             }
         }
-        // 用默认（持久化）仓库：X/微博的登录流程依赖 sessionStorage 与带凭证的
-        // XHR，非持久化仓库在部分 iOS 15 上会让登录 POST 静默失败，表现为
-        // 「点了下一步一直卡住」。
+        delegate.onOriginChange = { [weak self] origin in
+            self?.currentOrigin = origin
+        }
+        delegate.owner = self
+        return delegate
+    }()
+    @PerceptionIgnored private(set) lazy var webView: WKWebView = {
         let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = route.dataStore
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         // iOS 15 回退：WKPreferences.javaScriptCanOpenWindowsAutomatically 默认 false，
         // window.open 会被静默拦掉（页面像卡住）。打开后 window.open 会走
         // uiDelegate 的 createWebViewWith，由 WKDelegate 创建真子窗口。
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
-        configuration.websiteDataStore = dataStore
         // 诊断脚本：documentStart 注入，把页面内部的 JS 错误 / fetch / XHR /
         // window.open / 表单提交事件回传到 native（见 WKDelegate.userContentController）。
         let userContentController = WKUserContentController()
@@ -467,23 +444,67 @@ final class BackportWebLoginViewModel {
                 forMainFrameOnly: false
             )
         )
-        userContentController.add(MessageHandlerProxy(delegate: self.delegate), name: "flareLoginDebug")
+        userContentController.add(MessageHandlerProxy(delegate: delegate), name: "flareLoginDebug")
         configuration.userContentController = userContentController
-        self.configuration = configuration
-        // 全部存储属性就绪后，把失败回调接到自己身上。
-        self.delegate.owner = self
+        let webView = BackportWebViewContainer(frame: .zero, configuration: configuration)
+        webView.customUserAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/15.0 Mobile/15E148 Safari/604.1"
+        // uiDelegate 与 navigationDelegate 都由 WKDelegate 承担：
+        // window.open 的拦截在 uiDelegate，URL 策略在 navigationDelegate。
+        webView.uiDelegate = delegate
+        webView.navigationDelegate = delegate
+        route.onStop { [weak self, weak webView] in
+            self?.userAgentTask?.cancel()
+            webView?.navigationDelegate = nil
+            webView?.uiDelegate = nil
+        }
+        route.bind(webView)
+        // iOS 15 回退：不在懒加载初始化里立即 load，等 BackportWebViewContainer
+        // 进入窗口层级（didMoveToWindow）后再发起请求，避免 x.com 首屏白屏。
+        if route.isValid, let requestURL = URL(string: url), webLoginHTTPSOrigin(requestURL) != nil {
+            webView.pendingRequest = URLRequest(url: requestURL)
+        }
+        userAgentTask = Task { @MainActor [weak self, weak webView] in
+            await self?.refreshUserAgent(using: webView)
+        }
+        return webView
+    }()
+
+    init(
+        onCookie: @escaping ([HTTPCookie]) -> Void,
+        onUserAgent: @escaping (String?) -> Void,
+        url: String,
+        route: WebViewProxyRoute
+    ) {
+        self.route = route
+        self.onCookie = onCookie
+        self.onUserAgent = onUserAgent
+        self.url = url
+        self.currentOrigin = webLoginHTTPSOrigin(URL(string: url)) ?? ""
     }
 
-    /// 与上游一致：清空全部网站数据（cookie/localStorage/sessionStorage 等），
-    /// 完成后才让登录页显示 WebView。定向删除既会漏域又有 race，见 screen 内注释。
-    func clearAllWebsiteData(completion: @escaping () -> Void) {
-        let dataStore = WKWebsiteDataStore.default()
-        dataStore.fetchDataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()) { records in
-            dataStore.removeData(
-                ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(),
-                for: records,
-                completionHandler: completion
-            )
+    private func triggerUserAgentRefresh() {
+        guard !userAgentResolved, !evaluatingUserAgent, route.isValid else { return }
+        userAgentTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.refreshUserAgent(using: self.webView)
+        }
+    }
+
+    func refreshUserAgent(using targetWebView: WKWebView?) async {
+        guard !userAgentResolved, !evaluatingUserAgent, route.isValid, let targetWebView else { return }
+        evaluatingUserAgent = true
+        defer { evaluatingUserAgent = false }
+        guard let ua = try? await targetWebView.evaluateJavaScript("navigator.userAgent") as? String else { return }
+        let trimmed = ua.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        userAgentResolved = true
+        onUserAgent(trimmed)
+    }
+
+    func getCookies() {
+        route.dataStore.httpCookieStore.getAllCookies { cookies in
+            guard self.route.isValid else { return }
+            self.onCookie(cookies)
         }
     }
 
@@ -494,17 +515,14 @@ final class BackportWebLoginViewModel {
         }
     }
 
-    deinit {
-        observers.removeAll()
-    }
-    private static func cookieHeaderString(from cookies: [HTTPCookie], for url: URL?) -> String {
-        let host = url?.host?.lowercased()
-        let filtered = cookies.filter { cookie in
-            guard let host else { return true }
-            let domain = cookie.domain.lowercased()
-            return domain == host || (domain.hasPrefix(".") && (domain.hasSuffix(host) || host.hasSuffix(domain)))
+    func pollCookies() async {
+        await refreshUserAgent(using: webView)
+        while !Task.isCancelled && route.isValid {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard !Task.isCancelled && route.isValid else { return }
+            await refreshUserAgent(using: webView)
+            getCookies()
         }
-        return filtered.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
     }
 
     /// 登录页内部事件采集脚本。注入时机 atDocumentStart，先于页面自身脚本执行，

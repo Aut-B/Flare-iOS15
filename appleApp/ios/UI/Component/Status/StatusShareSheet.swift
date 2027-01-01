@@ -2,15 +2,11 @@ import SwiftUI
 import UIKit
 import Combine
 import KotlinSharedUI
+import SwiftUIBackports
 import UniformTypeIdentifiers
 import FlareAppleCore
 import FlareAppleUI
 import Kingfisher
-
-private enum SharePreviewStyle: Hashable {
-    case card
-    case content
-}
 
 struct StatusShareSheet: View {
     let statusKey: MicroBlogKey
@@ -20,17 +16,7 @@ struct StatusShareSheet: View {
     let fixvxShareUrl: String?
     let onCrossPost: (ComposePrefill) -> Void
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.dismiss) private var dismiss
     @StateObject private var presenter: KotlinPresenter<StatusSharePresenterState>
-    @State private var theme: ColorScheme? = nil
-    @State private var previewStyle: SharePreviewStyle = .card
-    @StateObject private var renderer = ScreenshotRenderCoordinator()
-    @State private var showPreview = false
-
-    /// 渲染出来的长图。真正持有它的是 `renderer`，这里只是转发一下，
-    /// 让下面所有用到 `image` 的地方保持原样。
-    private var image: UIImage? { renderer.image }
 
     init(
         statusKey: MicroBlogKey,
@@ -53,22 +39,78 @@ struct StatusShareSheet: View {
         )
     }
 
-    /// 选中评论的指纹，用来触发重新渲染。
-    private var selectionSignature: String {
-        presenter.state.selectedReplies.map { "\($0.statusKey.id)|\($0.statusKey.host)" }.joined(separator: ",")
+    var body: some View {
+        StatusShareSheetContent(
+            statusKey: statusKey,
+            shareUrl: shareUrl,
+            fxShareUrl: fxShareUrl,
+            fixvxShareUrl: fixvxShareUrl,
+            onCrossPost: onCrossPost,
+            state: presenter.state
+        )
+    }
+}
+
+struct StatusShareSheetContent: View {
+    let statusKey: MicroBlogKey
+    let shareUrl: String
+    let fxShareUrl: String?
+    let fixvxShareUrl: String?
+    let onCrossPost: (ComposePrefill) -> Void
+    let state: StatusSharePresenterState
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.timelineAppearance) private var timelineAppearance
+    @Environment(\.translateConfig) private var translateConfig
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @State private var theme: ColorScheme? = nil
+    @State private var previewStyle: SharePreviewStyle = .card
+    @State private var renderAttempt = 0
+    @StateObject private var renderer = ScreenshotRenderCoordinator()
+    @State private var showPreview = false
+
+    /// 长截图的渲染指纹。状态、主题、版式、选中的评论、字号等任何一项变化都会换 revision，
+    /// 由 `.task(id:)` 触发重新渲染。
+    private var previewRevision: String {
+        let statusHash: Int32 = if case .success(let data) = onEnum(of: state.status) { data.data.renderHash } else { 0 }
+        return "\(statusHash)-\(Array(state.selectedReplies).map { $0.renderHash })-\(String(describing: theme ?? colorScheme))-\(previewStyle)-\(renderAttempt)-\(timelineAppearance.hash)-\(translateConfig.showOriginalWithTranslation)-\(dynamicTypeSize)"
     }
 
+    /// 渲染出来的长图。真正持有它的是 `renderer`，这里只是转发一下，
+    /// 让下面所有用到 `image` 的地方保持原样。
+    private var image: UIImage? { renderer.image }
+
+    /// 选中的评论（长截图会把它们一起画进去）。
     private var selectedComments: [UiTimelineV2] {
-        Array(presenter.state.selectedReplies)
+        Array(state.selectedReplies)
     }
 
     var body: some View {
         List {
-            StateView(state: presenter.state.status) { data in
+            StateView(state: state.status) { data in
+                ViewBox {
+                    previewView(data: data)
+                        .padding()
+                        .allowsHitTesting(false)
+                }
+                .frame(height: 360)
+                .listRowSeparator(.hidden)
+                .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
+                .flareTextBackground(.flareSystemGroupedBackground)
+                .listRowBackground(Color.clear)
+
                 previewSection
                     .listRowSeparator(.hidden)
                     .listRowInsets(.init(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
+
+                if let renderError = renderer.renderError {
+                    Section {
+                        Text(renderError)
+                        Button("share_replies_retry") { renderAttempt += 1 }
+                    }
+                }
 
                 Section {
                     // 截图放在最前面：这是这个面板的主功能。
@@ -92,33 +134,6 @@ struct StatusShareSheet: View {
                         Label("save_screenshot", systemImage: "arrow.down.circle")
                     }
                     .disabled(image == nil || !renderer.isFinal)
-
-                    Button {
-                        presenter.state.selectReplies()
-                    } label: {
-                        HStack(spacing: 12) {
-                            Label {
-                                Text("share_replies_title")
-                            } icon: {
-                                Image(systemName: "text.bubble")
-                            }
-                            Spacer(minLength: 0)
-                            Group {
-                                if presenter.state.loading {
-                                    ProgressView()
-                                } else {
-                                    Text(String(format: String(localized: "share_replies_count"), Int(presenter.state.selectedCount)))
-                                }
-                            }
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            Image(systemName: "chevron.right")
-                                .font(.footnote)
-                                .foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
 
                     // 保存博文里带的原图（不是截图）。长按图片也有同样入口，
                     // 这里放一份是因为长按不容易被发现。
@@ -168,15 +183,32 @@ struct StatusShareSheet: View {
                     }
                 }
 
-                Picker("appearance_theme", selection: $theme) {
-                    Text("appearance_theme_system").tag(nil as ColorScheme?)
-                    Text("appearance_theme_light").tag(Optional(ColorScheme.light))
-                    Text("appearance_theme_dark").tag(Optional(ColorScheme.dark))
-                }
+                Section {
+                    Picker("appearance_layout_group_title", selection: $previewStyle) {
+                        Text("appearance_timeline_display_mode_card").tag(SharePreviewStyle.card)
+                        Text("status_share_sheet_preview_content").tag(SharePreviewStyle.content)
+                    }
 
-                Picker("appearance_layout_group_title", selection: $previewStyle) {
-                    Text("appearance_timeline_display_mode_card").tag(SharePreviewStyle.card)
-                    Text("status_share_sheet_preview_content").tag(SharePreviewStyle.content)
+                    Picker("appearance_theme", selection: $theme) {
+                        Text("appearance_theme_system").tag(nil as ColorScheme?)
+                        Text("appearance_theme_light").tag(Optional(ColorScheme.light))
+                        Text("appearance_theme_dark").tag(Optional(ColorScheme.dark))
+                    }
+
+                    Button {
+                        state.selectReplies()
+                    } label: {
+                        HStack {
+                            Text("share_replies_title")
+                                .foregroundStyle(.primary)
+                            Spacer()
+                            Text(String(format: String(localized: "share_replies_count"), Int(state.selectedCount)))
+                                .flareSecondaryText()
+                            Image(systemName: "chevron.forward")
+                                .font(.caption.weight(.semibold))
+                                .flareTertiaryText()
+                        }
+                    }
                 }
             } loadingContent: {
                 TimelinePlaceholderView()
@@ -199,10 +231,13 @@ struct StatusShareSheet: View {
         }
         .navigationTitle("fx_share")
         .sheet(isPresented: Binding(
-            get: { presenter.state.selecting },
-            set: { if !$0 { presenter.state.cancelSelection() } }
+            get: { state.selecting },
+            set: { if !$0 { state.cancelSelection() } }
         )) {
-            StatusShareReplyPicker(state: presenter.state)
+            StatusShareReplyPicker(state: state)
+                .environment(\.timelineAppearance, timelineAppearance)
+                .environment(\.translateConfig, translateConfig)
+                .flareSharePresentationDetents()
         }
         .sheet(isPresented: $showPreview) {
             ScrollView {
@@ -215,30 +250,16 @@ struct StatusShareSheet: View {
             }
             .background(Color(.systemBackground))
         }
-        .onSuccessOf(of: presenter.state.status) { data in
-            render(data: data)
-        }
-        .backportOnChange(of: theme) { _, _ in
-            if case .success(let data) = onEnum(of: presenter.state.status) {
-                render(data: data.data)
-            }
-        }
-        .backportOnChange(of: previewStyle) { _, _ in
-            if case .success(let data) = onEnum(of: presenter.state.status) {
-                render(data: data.data)
-            }
-        }
-        .backportOnChange(of: selectionSignature) { _, _ in
-            if case .success(let data) = onEnum(of: presenter.state.status) {
-                render(data: data.data)
-            }
+        .task(id: previewRevision) {
+            guard case .success(let data) = onEnum(of: state.status) else { return }
+            render(data: data.data)
         }
     }
 
     private func render(data: UiTimelineV2) {
-        var sources = Self.sources(of: data)
+        var sources = StatusShareSheet.sources(of: data)
         for comment in selectedComments {
-            sources.merge(Self.sources(of: comment))
+            sources.merge(StatusShareSheet.sources(of: comment))
         }
         renderer.render(
             item: data,
@@ -248,6 +269,19 @@ struct StatusShareSheet: View {
             urls: sources.urls,
             headers: sources.headers
         )
+    }
+
+    @ViewBuilder
+    private func previewView(data: UiTimelineV2) -> some View {
+        ShareSheetCardContainer(
+            previewStyle: previewStyle,
+            theme: theme ?? colorScheme,
+            appliesContentPadding: true
+        ) {
+            StatusShareContent(data: data, statusKey: statusKey, replies: Array(state.selectedReplies))
+        }
+        .environment(\.timelineAppearance, timelineAppearance)
+        .environment(\.translateConfig, translateConfig)
     }
 
     /// 已经渲染好的长图预览。点一下可以放大看细节，确认没问题再保存/分享。
@@ -430,6 +464,8 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
     /// 图里的配图是不是都到位了。第一帧可能还有图没下下来，
     /// 这时候允许保存就会存出一张缺图的截图。
     @Published private(set) var isFinal = false
+    /// 渲染彻底失败（两帧都没出图）时给 UI 的错误文案，点重试会重新触发渲染。
+    @Published private(set) var renderError: String?
 
     private var task: Task<Void, Never>?
     /// 上一次成功出图时的请求指纹。store 重发同一条数据（onSuccess 反复触发）时
@@ -461,6 +497,7 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
         lastRequestKey = requestKey
         task?.cancel()
         isFinal = false
+        renderError = nil
 
         // 第一帧的素材：纯内存查表，不碰网络。
         let cached = ScreenshotImageLoader.cached(urls: urls)
@@ -511,6 +548,9 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
                 if let full { self.image = full }
             }
             self.isFinal = true
+            if self.image == nil {
+                self.renderError = String(localized: "share_screenshot_failed")
+            }
         }
     }
 
@@ -530,7 +570,7 @@ private final class ScreenshotRenderCoordinator: ObservableObject {
         )
         .environment(\.screenshotImages, images)
         .environment(\.colorScheme, colorScheme)
-        .snapshot(
+        .screenshot(
             colorScheme: colorScheme,
             // 第一帧只是让用户先看到东西，1x 渲染快一个数量级（像素少 7 倍）。
             // 原图到位后第二帧才按 2.8x 出成品。
@@ -573,9 +613,25 @@ private enum ScreenshotRenderMetrics {
     }
 }
 
+private extension View {
+    @ViewBuilder
+    func flareSharePresentationDetents() -> some View {
+        if #available(iOS 16.0, *) {
+            self.presentationDetents([.large])
+        } else {
+            self
+        }
+    }
+}
+
 extension View {
+    /// 自定义长截图入口。
+    ///
+    /// 不叫 `snapshot`：上游 `ShareSheetSupport.swift` 里已有
+    /// `snapshot(colorScheme:dynamicTypeSize:)`，同名重载会让单参
+    /// `.snapshot(colorScheme:)` 产生歧义（StatusShareTests / ProfileShareTests 大量调用）。
     @MainActor
-    func snapshot(
+    func screenshot(
         colorScheme: ColorScheme,
         delay: TimeInterval = 0.05,
         scaleOverride: CGFloat? = nil,
