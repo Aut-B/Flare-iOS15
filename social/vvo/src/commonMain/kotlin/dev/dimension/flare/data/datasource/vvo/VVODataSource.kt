@@ -2,6 +2,7 @@ package dev.dimension.flare.data.datasource.vvo
 
 import androidx.paging.ExperimentalPagingApi
 import androidx.paging.Pager
+import dev.dimension.flare.common.CacheData
 import dev.dimension.flare.common.FileItem
 import dev.dimension.flare.common.MemCacheable
 import dev.dimension.flare.common.decodeJson
